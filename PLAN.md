@@ -246,11 +246,42 @@ threshold; prophets/heretics from gene extremes + events; ideology pages.
 
 ---
 
-## Phase 4 · Civilization & conflict (+ full Director)
+## Phase 4 · Civilization & conflict (+ full Director) — **IMPLEMENTED** ✅ (v1 complete)
 
 **Goal:** clans federate into nations; settlements/cities by density; conflict from resource
 scarcity or ideological distance between neighboring polities → raids/war; deaths/heroes/
 martyrs feed the chronicle; the full Director reliably surfaces a dramatic arc per session.
+
+> **Status (2026-12-11):** all Phase-4 tasks (4.1–4.8) done; acceptance criteria met. v1 is
+> COMPLETE. `npm run verify` green (format + lint incl. determinism rule + typecheck + **210**
+> Vitest tests, up from 162). **New ADR-0014** records the concrete Phase-4 decisions
+> (federation = thresholded union-find over tunable clan alliances; settlements = local-maximum
+> density blobs with camp→aldea→ciudad tiers; war triggers = scarcity + faith distance + feud
+> with tunable weights; full Director = featured-arc selection + presentation-only pacing +
+> seeded drought/abundance pressure). **New modules:** `src/sim/{polity,settlement,war,nation-page,
+> settlement-page}.ts`; `src/ui/{nation-drawer,settlement-drawer}.ts`; extended `director`
+> (`selectFeaturedArc`/`pacingSuggestion`/`decidePressure`), `config`, `events`, `culturegen`
+> (polity/settlement names), `living-world` (polity/settlement/war systems + war hostilities +
+> seeded pressure + pages), `read-model`, the Canvas2D renderer (realm borders+banners,
+> settlement/city markers, war indicators, color-by-nation), `controls`/`strings` (realm count +
+> featured headline + pressure badge), `biography`/`clan-saga`/`ideology-page` (+ realm links),
+> and the chronicle grammar (Spanish polity/settlement/war events). **New tests:**
+> `tests/{polity,settlement,war,civilization-regression}.test.ts` + Director Phase-4 units.
+> **Tuned knobs** (`src/sim/config.ts`): polityCadence 450, polityAllianceThreshold 0.5,
+> polityMinClans 2, polityContinuityJaccard 0.25, alliance weights (faith 0.5 / affinity 0.35 /
+> rival 0.3 / proximity 0.45), clanNeighbourDistance 340; settlementCadence 300,
+> settlementMinDensity 8, aldea 4/13, ciudad 10/20; warCadence 150, war weights (scarcity 0.55 /
+> ideology 0.7 / feud 0.85), tension gain 0.7, thresholds border 0.5 / raid 1.1 / war 1.8,
+> exhaustion 16, victory ratio 1.7, polityNeighbourDistance 680, warSackChance 0.35; Director
+> pressure gap 2400 / stagnation 0.26 / chance 0.6 / duration 1500 (drought ×0.35, abundance ×2.2).
+> **Measured macro dynamics** (headless, 7+ seeds, ~13–18k ticks, pop ~250–290): every seed
+> federates **≥1 realm within ~450 ticks**, grows **≥1 ciudad within ~3–4k ticks**, and declares
+> **≥1 war that resolves** (victory/exhaustion/peace), with raids, heroes, and sackings. Example
+> arc (seed "demo-4"): the realm **Hasaehaern** goes to war with **Trokmialfek** (@t1650) and wins
+> by exhaustion then victory, sacking settlements, while cities **Feshzio** and **Rindti** rise.
+> Determinism, sim/render separation, and speed/pause hash-invariance all preserved; polity/
+> settlement/war state + seeded pressure folded into the world hash. Headless perf ~1.2 ms/tick at
+> ~210 beings — ample 60fps headroom.
 
 ### Tasks
 4.1 **Settlements/cities** (derived by density, ADR-0007): spatial clustering of individuals →
@@ -302,3 +333,29 @@ martyrs feed the chronicle; the full Director reliably surfaces a dramatic arc p
 - **Cross-engine bit-exactness** if any transcendental math leaks into the sim path — guarded
   by the lint rule + `simMath` helpers, but needs vigilance.
 - **Spanish morphology quality** in templates (agreement/conjugation) — ongoing authoring cost.
+
+---
+
+## v1 status — **COMPLETE** (Phases 0–4) ✅
+
+All five v1 phases are implemented, green (210 Vitest tests, lint incl. the determinism rule,
+typecheck, Prettier — `npm run verify`), and left uncommitted for human review. The full stack
+runs: a seeded, deterministic, 60fps-capable browser terrarium where beings live, bond into
+clans, carry beliefs that cluster into ideologies, federate into nations, build cities, and go
+to war — all narrated in evocative Spanish and surfaced by a deterministic Director as a
+featured storyline.
+
+### Deferred to v2 (explicit non-goals of v1, architecture already allows them)
+- **Fauna / multiple species.** The ECS is data-over-types (ADR-0003) so species and behaviors
+  are data + systems; adding non-human agents does not require rewriting the core.
+- **Player intervention.** v1 is a pure observer (terrario); the sim/render seam (ADR-0004) and
+  deterministic loop keep an interaction layer additive.
+- **Web Worker sim thread.** Not needed for the v1 perf budget (headless ~1.2 ms/tick at ~210
+  beings); the pure, tick-driven, projection-only boundary is Worker-ready if a future heavier
+  world needs it (ADR-0005 anticipates this; would be ADR-gated).
+- **WebGL/PixiJS renderer.** Canvas 2D meets the v1 budget; the `Renderer` seam (ADR-0004)
+  allows a drop-in GPU backend later.
+- **Persistence beyond the seed.** Worlds are reproducible from the URL seed; no save/load.
+- **Richer heraldry / deeper diplomacy** (alliances between realms as first-class, trade,
+  vassalage), **naval/terrain**, and **LLM-free deeper grammar** are natural v2 narrative
+  expansions on top of the derived-view foundation.

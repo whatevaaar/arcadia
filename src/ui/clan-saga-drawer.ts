@@ -24,6 +24,8 @@ export interface ClanSagaCallbacks {
   onFocusMember(slot: number): void;
   /** Open a rival clan's saga. */
   onOpenClan(clanId: number): void;
+  /** Open the nation page for the clan's realm (Phase 4); polityId >= 0. */
+  onOpenRealm(polityId: number): void;
 }
 
 export class ClanSagaDrawer implements Disposable {
@@ -75,6 +77,21 @@ export class ClanSagaDrawer implements Disposable {
       `${UI_STRINGS.sagaSize}: ${saga.size} · ` +
       `${UI_STRINGS.sagaCulture}: ${cultureLabel(saga.dominantCulture)}`;
     this.root.appendChild(summary);
+
+    // Realm line (Phase 4): the realm this clan is federated into (clan sagas
+    // show their realm, brief §chronicle), clickable → nation page.
+    const realmLine = document.createElement('div');
+    realmLine.className = 'arcadia-saga-summary';
+    if (saga.polityId >= 0 && saga.polityName !== '') {
+      const realm = document.createElement('span');
+      realm.className = 'arcadia-clickable';
+      realm.textContent = `${UI_STRINGS.bioRealm}: ${saga.polityName}`;
+      realm.addEventListener('click', () => this.callbacks.onOpenRealm(saga.polityId));
+      realmLine.appendChild(realm);
+    } else {
+      realmLine.textContent = `${UI_STRINGS.bioRealm}: ${UI_STRINGS.bioNoRealm}`;
+    }
+    this.root.appendChild(realmLine);
 
     // Growth curve (size over time), a tiny sparkline of bars.
     if (saga.sizeHistory.length > 1) {

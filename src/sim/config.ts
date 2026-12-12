@@ -184,6 +184,98 @@ export interface WorldConfig {
   /** Director salience above which a dying adherent counts as a martyr. */
   readonly martyrSalienceThreshold: number;
 
+  // --- Civilization: polities / nations (Phase 4, ADR-0014) -------------------
+  /** Polity (federation) recompute cadence (ticks); coarser than clans. */
+  readonly polityCadence: number;
+  /** Faith proximity weight in the clan-clan alliance strength. */
+  readonly allianceFaithWeight: number;
+  /** Inter-clan affinity/kinship weight in the alliance strength. */
+  readonly allianceAffinityWeight: number;
+  /** Common-rival weight in the alliance strength (my enemy's enemy). */
+  readonly allianceCommonRivalWeight: number;
+  /** Territorial-proximity weight: only near clans can federate. */
+  readonly allianceProximityWeight: number;
+  /** Distance (world units) within which two clans are "neighbours" for alliance. */
+  readonly clanNeighbourDistance: number;
+  /** Alliance strength above which two clans are federated into one polity. */
+  readonly polityAllianceThreshold: number;
+  /** Minimum member clans for a federation to be a named polity (>=2). */
+  readonly polityMinClans: number;
+  /** Jaccard overlap (member clans) above which a polity keeps its identity. */
+  readonly polityContinuityJaccard: number;
+  /** Max population-history samples per polity (nation-page curve). */
+  readonly polityHistoryCap: number;
+
+  // --- Civilization: settlements / cities (Phase 4, ADR-0014) -----------------
+  /** Settlement (density-blob) recompute cadence (ticks). */
+  readonly settlementCadence: number;
+  /** Grid cell size for density-blob detection (coarser than the sim grid). */
+  readonly settlementCellSize: number;
+  /** Min beings in a grid cell neighbourhood to seed a settlement blob. */
+  readonly settlementMinDensity: number;
+  /** Distance within which a new blob inherits a prior settlement's identity. */
+  readonly settlementMatchRadius: number;
+  /** Persistence (recomputes) + population to promote camp -> aldea. */
+  readonly aldeaMinAge: number;
+  readonly aldeaMinPopulation: number;
+  /** Persistence (recomputes) + population to promote aldea -> ciudad. */
+  readonly ciudadMinAge: number;
+  readonly ciudadMinPopulation: number;
+  /** Max population-history samples per settlement. */
+  readonly settlementHistoryCap: number;
+  /** How long (ticks) a "sacked" mark lingers on a settlement. */
+  readonly sackDurationTicks: number;
+
+  // --- Conflict: war (Phase 4, ADR-0014) --------------------------------------
+  /** War (conflict escalation) recompute cadence (ticks). */
+  readonly warCadence: number;
+  /** Trigger weights (owner-confirmed): scarcity + faith distance + feud. */
+  readonly warScarcityWeight: number;
+  readonly warIdeologyWeight: number;
+  readonly warFeudWeight: number;
+  /** Per-cadence tension gain scale. */
+  readonly warTensionGain: number;
+  /** Tension retention per cadence when a pair is calm (decay). */
+  readonly warTensionRetain: number;
+  /** Tension thresholds for border-tension / raid / war. */
+  readonly borderTensionThreshold: number;
+  readonly raidThreshold: number;
+  readonly warThreshold: number;
+  /** Min ticks in a phase before it can de-escalate. */
+  readonly warMinPhaseTicks: number;
+  /** War effort accrued per cadence while fighting (drives exhaustion). */
+  readonly warEffortPerCadence: number;
+  /** Total effort above which a war ends by exhaustion. */
+  readonly warExhaustionEffort: number;
+  /** Effort imbalance ratio above which the stronger side wins. */
+  readonly warVictoryRatio: number;
+  /** Tension below which an active war cools to peace. */
+  readonly warPeaceThreshold: number;
+  /** Distance within which two realms' territories are "neighbouring" (contest). */
+  readonly polityNeighbourDistance: number;
+  /** Per-cadence chance a being in a hot war acts hostilely (scaled by intensity
+   * + aggression gene). Drives casualties — kept modest so war bleeds, not wipes. */
+  readonly warCasualtyRate: number;
+  /** Director salience above which a war casualty is narrated a hero/martyr. */
+  readonly warHeroSalienceThreshold: number;
+  /** Per-war-cadence chance an open war sacks a defender settlement (conquest). */
+  readonly warSackChance: number;
+
+  // --- Full Director: pacing + seeded environmental pressure (Phase 4) --------
+  /** Trailing drama-window length (director cadences) for stagnation detection. */
+  readonly dramaWindowSamples: number;
+  /** Min ticks between seeded pressure injections. */
+  readonly pressureMinGapTicks: number;
+  /** Trailing drama average below which the world is deemed stagnant. */
+  readonly pressureStagnationDrama: number;
+  /** Probability of injecting pressure when stagnant + eligible (seeded). */
+  readonly pressureInjectChance: number;
+  /** How long (ticks) an injected drought/abundance lasts. */
+  readonly pressureDurationTicks: number;
+  /** Resource-regen multiplier during a drought (<1) / abundance (>1). */
+  readonly droughtRegenFactor: number;
+  readonly abundanceRegenFactor: number;
+
   // --- Bounded memory ----------------------------------------------------------
   /** Max notable events retained per being (ring buffer). */
   readonly memoryCapacity: number;
@@ -315,6 +407,85 @@ export const DEFAULT_WORLD_CONFIG: WorldConfig = {
   // Only genuinely prominent adherents become martyrs (salience peaks ~4-6); a
   // high bar keeps martyrdom a rare, meaningful event, not constant noise.
   martyrSalienceThreshold: 4.2,
+
+  // --- Civilization: polities / nations (Phase 4; tuned for a watchable demo) --
+  // Polities recompute every 450 ticks (~15 s): coarser than clans (150) so a
+  // realm is a slow, legible structure. Clans federate when allied — a weighted
+  // blend of shared faith, inter-clan affinity, and a common rival, GATED by
+  // territorial proximity (only near clans can federate). The threshold + min
+  // clans were tuned so 1-3 realms form within a couple of minutes, not instantly
+  // and not never.
+  polityCadence: 450,
+  allianceFaithWeight: 0.5,
+  allianceAffinityWeight: 0.35,
+  allianceCommonRivalWeight: 0.3,
+  allianceProximityWeight: 0.45,
+  clanNeighbourDistance: 340,
+  polityAllianceThreshold: 0.5,
+  polityMinClans: 2,
+  // A low continuity bar so a realm keeps its identity even as member clans shift
+  // (realms are stickier than clans) — this lets a declared war run to resolution
+  // instead of the realm re-forming under a new id mid-war.
+  polityContinuityJaccard: 0.25,
+  polityHistoryCap: 64,
+
+  // --- Civilization: settlements / cities (Phase 4) ---------------------------
+  // Settlements recompute every 300 ticks (~10 s). A density blob needs a cluster
+  // of beings in a coarse cell neighbourhood; it promotes to an aldea then a
+  // ciudad by persistence + population. Tuned so camps appear within a minute, a
+  // few aldeas form, and at least one ciudad is reached within a multi-minute run.
+  settlementCadence: 300,
+  settlementCellSize: 110,
+  settlementMinDensity: 8,
+  settlementMatchRadius: 150,
+  aldeaMinAge: 4,
+  aldeaMinPopulation: 13,
+  ciudadMinAge: 10,
+  ciudadMinPopulation: 20,
+  settlementHistoryCap: 64,
+  sackDurationTicks: 900,
+
+  // --- Conflict: war (Phase 4; the three owner-confirmed triggers) ------------
+  // Wars escalate every 150 ticks (~5 s). Tension is a weighted blend of resource
+  // scarcity, ideological distance, and inherited clan feud — ALL THREE readable,
+  // with tunable weights. Thresholds + effort were tuned so a war reliably erupts
+  // AND resolves (victory/exhaustion/peace) within a multi-minute run across seeds.
+  warCadence: 150,
+  warScarcityWeight: 0.55,
+  warIdeologyWeight: 0.7,
+  warFeudWeight: 0.85,
+  // A higher gain + lower thresholds so neighbouring realms with any of the three
+  // pressures reliably climb to open war within a couple of minutes (then resolve).
+  warTensionGain: 0.7,
+  warTensionRetain: 0.92,
+  borderTensionThreshold: 0.5,
+  raidThreshold: 1.1,
+  warThreshold: 1.8,
+  warMinPhaseTicks: 300,
+  warEffortPerCadence: 1,
+  // Declared wars resolve (victory/exhaustion) within a readable span.
+  warExhaustionEffort: 16,
+  warVictoryRatio: 1.7,
+  warPeaceThreshold: 0.45,
+  // Generous neighbour range so even a sparse world of 2-3 realms finds a war
+  // (the realms contest across most of the map), reliably within a few minutes.
+  polityNeighbourDistance: 680,
+  warCasualtyRate: 0.03,
+  warHeroSalienceThreshold: 3.4,
+  warSackChance: 0.35,
+
+  // --- Full Director: pacing + seeded environmental pressure ------------------
+  // The Director watches a trailing window of ~8 director-cadence drama samples;
+  // when the world flatlines (avg drama below the stagnation floor) and enough
+  // time has passed, it may inject a seeded drought (crowded world → scarcity →
+  // conflict) or abundance (sparse world → growth). Deterministic + hashed.
+  dramaWindowSamples: 8,
+  pressureMinGapTicks: 2400,
+  pressureStagnationDrama: 0.26,
+  pressureInjectChance: 0.6,
+  pressureDurationTicks: 1500,
+  droughtRegenFactor: 0.35,
+  abundanceRegenFactor: 2.2,
 
   memoryCapacity: 8,
 };

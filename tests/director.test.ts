@@ -11,8 +11,16 @@ import {
   computeDrama,
   directorStep,
   pickIdeologicalThread,
+  selectFeaturedArc,
+  pacingSuggestion,
+  decidePressure,
 } from '../src/sim/director.js';
-import type { BeingSalienceInput, WorldDramaInput } from '../src/sim/director.js';
+import type {
+  BeingSalienceInput,
+  WorldDramaInput,
+  FeaturedArcInput,
+  PressureConfig,
+} from '../src/sim/director.js';
 
 function being(overrides: Partial<BeingSalienceInput>): BeingSalienceInput {
   return {
@@ -154,5 +162,130 @@ describe('ideological thread (Phase 3 drama terms)', () => {
     });
     expect(state.ideologicalThread).toBe('crusade');
     expect(state.topIdeologyId).toBe(3);
+  });
+});
+
+// --- Phase 4: the full Director ---------------------------------------------
+
+function arc(overrides: Partial<FeaturedArcInput>): FeaturedArcInput {
+  return {
+    peakSalience: 0,
+    focusSlot: -1,
+    focusName: '',
+    warPhase: 0,
+    warRelationId: -1,
+    warAId: -1,
+    warBId: -1,
+    warAName: '',
+    warBName: '',
+    warCasualties: 0,
+    risingRealmId: -1,
+    risingRealmName: '',
+    risingRealmShare: 0,
+    realmFell: false,
+    fallenRealmName: '',
+    newCityId: -1,
+    newCityName: '',
+    recentSchisms: 0,
+    crusadeShare: 0,
+    crusadeFervour: 0,
+    topFaithId: -1,
+    topFaithName: '',
+    peril: 0,
+    ...overrides,
+  };
+}
+
+describe('featured arc selection (Phase 4)', () => {
+  it('features an open war above all else', () => {
+    const a = selectFeaturedArc(
+      arc({ warPhase: 3, warAName: 'Vael', warBName: 'Orin', recentSchisms: 2, realmFell: true }),
+    );
+    expect(a.key).toBe('warRaging');
+    expect(a.scale).toBe('war');
+    expect(a.subjectName).toBe('Vael');
+    expect(a.otherName).toBe('Orin');
+  });
+
+  it('features a brewing war (raid) over a realm rising', () => {
+    const a = selectFeaturedArc(
+      arc({ warPhase: 2, warAName: 'A', warBName: 'B', risingRealmId: 1 }),
+    );
+    expect(a.key).toBe('warBrewing');
+  });
+
+  it('features a realm falling over a realm rising', () => {
+    const a = selectFeaturedArc(
+      arc({ realmFell: true, fallenRealmName: 'Suth', risingRealmId: 2 }),
+    );
+    expect(a.key).toBe('realmFalling');
+  });
+
+  it('features a new city when nothing hotter is happening', () => {
+    const a = selectFeaturedArc(arc({ newCityId: 5, newCityName: 'Zen' }));
+    expect(a.key).toBe('cityRising');
+    expect(a.subjectName).toBe('Zen');
+  });
+
+  it('features a schism over a rising leader', () => {
+    const a = selectFeaturedArc(arc({ recentSchisms: 1, peakSalience: 5, focusSlot: 1 }));
+    expect(a.key).toBe('greatSchism');
+  });
+
+  it('falls back to calm in a quiet world', () => {
+    expect(selectFeaturedArc(arc({})).key).toBe('calm');
+  });
+
+  it('is deterministic', () => {
+    const input = arc({ warPhase: 3, warAName: 'A', warBName: 'B', warCasualties: 7 });
+    expect(selectFeaturedArc(input)).toEqual(selectFeaturedArc(input));
+  });
+});
+
+describe('pacing suggestion (Phase 4, presentation-only)', () => {
+  it('pins to 1x during a war regardless of drama', () => {
+    const warArc = selectFeaturedArc(arc({ warPhase: 3, warAName: 'A', warBName: 'B' }));
+    expect(pacingSuggestion(0.05, warArc)).toBe(1);
+  });
+
+  it('fast-forwards a sleepy world and slows a dramatic one', () => {
+    const calm = selectFeaturedArc(arc({}));
+    expect(pacingSuggestion(0.1, calm)).toBe(8);
+    expect(pacingSuggestion(0.3, calm)).toBe(4);
+    expect(pacingSuggestion(0.6, calm)).toBe(1);
+  });
+});
+
+describe('seeded environmental pressure (Phase 4, deterministic)', () => {
+  const cfg: PressureConfig = { minGapTicks: 1000, stagnationDrama: 0.3, injectChance: 0.6 };
+
+  it('does not inject before the min gap', () => {
+    expect(decidePressure({ ticksSinceLast: 500, dramaAverage: 0.1, load: 0.8 }, cfg, 0.1)).toBe(
+      'none',
+    );
+  });
+
+  it('does not inject when drama is healthy', () => {
+    expect(decidePressure({ ticksSinceLast: 2000, dramaAverage: 0.5, load: 0.8 }, cfg, 0.1)).toBe(
+      'none',
+    );
+  });
+
+  it('injects a DROUGHT in a crowded, stagnant world', () => {
+    expect(decidePressure({ ticksSinceLast: 2000, dramaAverage: 0.1, load: 0.8 }, cfg, 0.1)).toBe(
+      'drought',
+    );
+  });
+
+  it('injects ABUNDANCE in a sparse, stagnant world', () => {
+    expect(decidePressure({ ticksSinceLast: 2000, dramaAverage: 0.1, load: 0.3 }, cfg, 0.1)).toBe(
+      'abundance',
+    );
+  });
+
+  it('respects the seeded roll (above injectChance -> none)', () => {
+    expect(decidePressure({ ticksSinceLast: 2000, dramaAverage: 0.1, load: 0.8 }, cfg, 0.9)).toBe(
+      'none',
+    );
   });
 });

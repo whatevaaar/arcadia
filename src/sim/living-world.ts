@@ -16,7 +16,7 @@ import { Rng } from '../engine/prng.js';
 import { Hasher } from '../engine/hash.js';
 import { clamp, clamp01, cos, sin, sqrt, TWO_PI } from '../engine/sim-math.js';
 import type { SimLifecycle } from '../engine/lifecycle.js';
-import type { WorldReadModel, RenderEntity } from '../render/read-model.js';
+import type { WorldReadModel, RenderEntity, RenderWar } from '../render/read-model.js';
 import { DrawKind } from '../render/read-model.js';
 import { DEFAULT_WORLD_CONFIG } from './config.js';
 import type { WorldConfig } from './config.js';
@@ -27,28 +27,58 @@ import type { BeliefAxis } from './beliefs-axes.js';
 import { POSITION, VELOCITY, GENES, NEEDS, LIFE, BELIEF, RESOURCE, VISUAL } from './components.js';
 import { SpatialHash } from './spatial-hash.js';
 import { EventLog, EventKind } from './events.js';
+import type { EventPayload } from './events.js';
 import {
   makePhonology,
   generateName,
   generateClanName,
   generateIdeologyName,
+  generatePolityName,
+  generateSettlementName,
 } from './culturegen.js';
 import type { Phonology } from './culturegen.js';
 import { selectAction, actionId, actionOf } from './utility-ai.js';
 import type { PerceptionContext } from './utility-ai.js';
-import { directorStep, salienceOf, pickIdeologicalThread } from './director.js';
-import type { BeingSalienceInput, DirectorState, WorldDramaInput } from './director.js';
+import {
+  directorStep,
+  salienceOf,
+  pickIdeologicalThread,
+  selectFeaturedArc,
+  pacingSuggestion,
+  decidePressure,
+} from './director.js';
+import type {
+  BeingSalienceInput,
+  DirectorState,
+  WorldDramaInput,
+  FeaturedArc,
+  FeaturedArcInput,
+  EnvironmentalPressure,
+} from './director.js';
 import type { BeingBiography } from './biography.js';
 import { AffinityGraph, affinityIncrement, geneDistanceL1 } from './affinity.js';
 import { buildGraph, detectCommunities } from './community.js';
 import { ClanRegistry } from './society.js';
 import type { Clan, ClanEvent, SocietyInputs } from './society.js';
 import type { ClanSaga, ClanNotable, ClanRivalry } from './clan-saga.js';
-import { deffuantInteract, clusterBeliefs } from './beliefs.js';
+import { deffuantInteract, clusterBeliefs, beliefDistance } from './beliefs.js';
 import type { BeliefPoint } from './beliefs.js';
 import { IdeologyRegistry, dogmaTenetKeys } from './ideology.js';
 import type { Ideology, IdeologyEvent, IdeologyInputs } from './ideology.js';
 import type { IdeologyPage, IdeologyNotable, IdeologyChild } from './ideology-page.js';
+import { PolityRegistry } from './polity.js';
+import type { Polity, PolityEvent, PolityInputs, ClanAlliance } from './polity.js';
+import { SettlementRegistry, SettlementTier } from './settlement.js';
+import type {
+  Settlement,
+  SettlementEvent,
+  SettlementInputs,
+  DensityCluster,
+} from './settlement.js';
+import { WarRegistry, WarPhase, WarOutcome, outcomeKey } from './war.js';
+import type { WarEvent, WarInputs, PairPressure, HotWar } from './war.js';
+import type { NationPage, NationWarEntry, NationClan, NationNotable } from './nation-page.js';
+import type { SettlementPage } from './settlement-page.js';
 
 const BEING_COMPONENTS = ['position', 'velocity', 'genes', 'needs', 'life', 'belief', 'visual'];
 
@@ -91,6 +121,46 @@ const IDEOLOGY_EVENT_KINDS: Record<IdeologyEvent['kind'], EventKind> = {
   declines: EventKind.IdeologyDeclines,
 };
 
+/** Map civilization-layer polity-event kinds to the chronicle EventKind taxonomy. */
+const POLITY_EVENT_KINDS: Record<PolityEvent['kind'], EventKind> = {
+  founded: EventKind.PolityFounded,
+  clanJoined: EventKind.PolityClanJoined,
+  clanLeft: EventKind.PolityClanLeft,
+  union: EventKind.PolityUnion,
+  fractured: EventKind.PolityFractured,
+  collapsed: EventKind.PolityCollapsed,
+  crowned: EventKind.PolityCrowned,
+};
+
+/** Map settlement-layer event kinds to the chronicle EventKind taxonomy. */
+const SETTLEMENT_EVENT_KINDS: Record<SettlementEvent['kind'], EventKind> = {
+  founded: EventKind.SettlementFounded,
+  grewAldea: EventKind.SettlementAldea,
+  grewCiudad: EventKind.SettlementCiudad,
+  abandoned: EventKind.SettlementAbandoned,
+  sacked: EventKind.SettlementSacked,
+};
+
+/** Map war-layer event kinds to the chronicle EventKind taxonomy. */
+const WAR_EVENT_KINDS: Record<WarEvent['kind'], EventKind> = {
+  borderTension: EventKind.BorderTension,
+  raid: EventKind.Raid,
+  warDeclared: EventKind.WarDeclared,
+  hero: EventKind.WarHero,
+  conquest: EventKind.Conquest,
+  warEnded: EventKind.WarEnded,
+};
+
+/** Spanish-neutral tier keys the chronicle grammar maps to Spanish tier words. */
+const TIER_KEYS: Record<SettlementTier, string> = {
+  [SettlementTier.Camp]: 'camp',
+  [SettlementTier.Aldea]: 'aldea',
+  [SettlementTier.Ciudad]: 'ciudad',
+};
+
+/** Shared empty macro-id array (avoids per-event allocation). */
+const EMPTY_IDS: readonly number[] = [];
+
 export class LivingWorld implements SimLifecycle {
   private readonly world: World;
   private readonly masterRng: Rng;
@@ -108,6 +178,40 @@ export class LivingWorld implements SimLifecycle {
 
   /** Phase 3 faith substrate: derived ideologies over per-individual beliefs. */
   private readonly ideologies: IdeologyRegistry;
+
+  /** Phase 4 civilization substrate: polities (nations), settlements, wars. */
+  private readonly polities: PolityRegistry;
+  private readonly settlements: SettlementRegistry;
+  private readonly wars: WarRegistry;
+
+  /** The Director's featured arc (the leading storyline), presentation only. */
+  private featuredArc: FeaturedArc = {
+    scale: 'individual',
+    key: 'calm',
+    score: 0,
+    focusSlot: -1,
+    subjectId: -1,
+    otherId: -1,
+    subjectName: '',
+    otherName: '',
+  };
+  /** The Director's current pacing suggestion (ticks-per-frame hint, ADR-0005). */
+  private pacing = 1;
+  /** Trailing drama samples for stagnation detection (seeded pressure). */
+  private readonly dramaWindow: number[] = [];
+  /** The active seeded environmental pressure + when it ends. */
+  private pressure: EnvironmentalPressure = 'none';
+  private pressureUntilTick = 0;
+  private lastPressureTick = -1_000_000;
+  /** Rolling windows for war-scale drama (recent war declarations/sacks). */
+  private recentWarDeclarations = 0;
+  private recentCities = 0;
+  private recentRealmFalls = 0;
+  /** The settlement that most recently reached ciudad (for the featured arc). */
+  private lastNewCityId = -1;
+  private lastNewCityName = '';
+  /** The last fallen realm name (for the featured arc). */
+  private lastFallenRealmName = '';
 
   private director: DirectorState = {
     focusSlot: -1,
@@ -159,6 +263,36 @@ export class LivingWorld implements SimLifecycle {
       },
       config.maxBeings + config.resourceNodes + 8,
     );
+    this.polities = new PolityRegistry({
+      polityAllianceThreshold: config.polityAllianceThreshold,
+      polityMinClans: config.polityMinClans,
+      polityContinuityJaccard: config.polityContinuityJaccard,
+      polityHistoryCap: config.polityHistoryCap,
+    });
+    this.settlements = new SettlementRegistry({
+      settlementMatchRadius: config.settlementMatchRadius,
+      aldeaMinAge: config.aldeaMinAge,
+      aldeaMinPopulation: config.aldeaMinPopulation,
+      ciudadMinAge: config.ciudadMinAge,
+      ciudadMinPopulation: config.ciudadMinPopulation,
+      settlementHistoryCap: config.settlementHistoryCap,
+      sackDurationTicks: config.sackDurationTicks,
+    });
+    this.wars = new WarRegistry({
+      warScarcityWeight: config.warScarcityWeight,
+      warIdeologyWeight: config.warIdeologyWeight,
+      warFeudWeight: config.warFeudWeight,
+      warTensionGain: config.warTensionGain,
+      warTensionRetain: config.warTensionRetain,
+      borderTensionThreshold: config.borderTensionThreshold,
+      raidThreshold: config.raidThreshold,
+      warThreshold: config.warThreshold,
+      warMinPhaseTicks: config.warMinPhaseTicks,
+      warEffortPerCadence: config.warEffortPerCadence,
+      warExhaustionEffort: config.warExhaustionEffort,
+      warVictoryRatio: config.warVictoryRatio,
+      warPeaceThreshold: config.warPeaceThreshold,
+    });
 
     this.world.registerComponent(POSITION);
     this.world.registerComponent(VELOCITY);
@@ -363,9 +497,38 @@ export class LivingWorld implements SimLifecycle {
       this.runIdeologies();
     }
 
-    // Director on a sub-cadence (fixed phase 0).
+    // --- Phase 4: civilization + conflict (heavy, on sub-cadences, ADR-0005) --
+    // Settlements crystallise from density blobs; clans federate into polities;
+    // neighbouring polities build tension toward raids/war. Ordered so polities
+    // read fresh clans/settlements, and wars read fresh polities.
+    if (tick % this.config.settlementCadence === 0) {
+      this.runSettlements();
+    }
+    if (tick % this.config.polityCadence === 0) {
+      this.runPolities();
+    }
+    if (tick % this.config.warCadence === 0) {
+      this.runWars();
+    }
+    // War hostilities are individual actions under allegiance + aggression genes
+    // (ADR-0007): they run EVERY tick so a hot war steadily bleeds, not in bursts.
+    this.systemWarHostilities(this.masterRng.fork(`war@${tick}`));
+
+    // Decay the war-scale drama windows slowly (coarse, like faith).
+    if (tick % 120 === 0) {
+      this.recentWarDeclarations = Math.max(0, this.recentWarDeclarations - 1);
+      this.recentCities = Math.max(0, this.recentCities - 1);
+      this.recentRealmFalls = Math.max(0, this.recentRealmFalls - 1);
+    }
+
+    // Director on a sub-cadence (fixed phase 0): salience + drama + featured arc
+    // + pacing + the seeded environmental-pressure decision.
     if (tick % this.config.directorCadence === 0) {
       this.runDirector();
+    }
+    // An active drought/abundance expires on schedule (part of hashed state).
+    if (this.pressure !== 'none' && tick >= this.pressureUntilTick) {
+      this.pressure = 'none';
     }
 
     this.world.bumpTick();
@@ -383,11 +546,20 @@ export class LivingWorld implements SimLifecycle {
 
   // --- Systems ---------------------------------------------------------------
 
-  /** Resource regrowth: logistic toward each node's max (per-tick rates). */
+  /** Resource regrowth: logistic toward each node's max (per-tick rates). The
+   * Director's SEEDED environmental pressure scales regen: a drought starves the
+   * world (regen down), an abundance floods it (regen up). Deterministic + in-sim
+   * (part of the hash), so reproducible per seed (ADR-0006). */
   private systemResources(_dt: number): void {
     const food = this.world.column('resource', 'food') as Float64Array;
     const max = this.world.column('resource', 'max') as Float64Array;
-    const regen = this.config.resourceRegen;
+    const pressureFactor =
+      this.pressure === 'drought'
+        ? this.config.droughtRegenFactor
+        : this.pressure === 'abundance'
+          ? this.config.abundanceRegenFactor
+          : 1;
+    const regen = this.config.resourceRegen * pressureFactor;
     this.world.query(['resource'], (e) => {
       const i = e.index;
       const f = food[i] as number;
@@ -887,6 +1059,17 @@ export class LivingWorld implements SimLifecycle {
 
     for (const { slot, starved, age: deathAge } of toKill) {
       const rec = this.records[slot];
+      // War attribution (Phase 4): if this being's realm is in a hot war and it
+      // died with battle damage (health 0 but not of old age), credit the war —
+      // a casualty, and if it was prominent, a HERO/champion (→ martyr loop).
+      const warRel = this.warTouchingBeing(slot);
+      if (warRel >= 0 && starved) {
+        this.wars.recordCasualty(warRel, 1);
+        if (rec !== undefined && rec.salience >= this.config.warHeroSalienceThreshold) {
+          const heroEvent = this.wars.hero(warRel, slot, rec.name);
+          if (heroEvent !== null) this.emitWarEvents([heroEvent]);
+        }
+      }
       this.events.emit(
         starved ? EventKind.DeathStarvation : EventKind.DeathAge,
         this.world.tick,
@@ -1194,6 +1377,664 @@ export class LivingWorld implements SimLifecycle {
     return generateIdeologyName(phon, this.masterRng.fork(`ideologyname:${ideologyId}`));
   }
 
+  // --- Phase 4: settlements, polities, wars ----------------------------------
+
+  /**
+   * Detect persistent population-density blobs over a coarse grid (reusing the
+   * being positions, not a global O(n^2) scan) and recompute settlements. Each
+   * occupied coarse cell with >= settlementMinDensity beings (counting a small
+   * neighbourhood) seeds a blob; blobs are matched to prior settlements by
+   * proximity for identity continuity and promoted camp->aldea->ciudad by
+   * persistence + size (ADR-0007). Deterministic: ascending cell + slot order.
+   */
+  private runSettlements(): void {
+    const tick = this.world.tick;
+    const px = this.world.column('position', 'x') as Float64Array;
+    const py = this.world.column('position', 'y') as Float64Array;
+    const culture = this.world.column('life', 'culture') as Uint32Array;
+    const cell = this.config.settlementCellSize;
+    const cols = Math.max(1, Math.ceil(this.config.worldWidth / cell));
+
+    // Bucket beings into coarse cells (ascending slot within each cell).
+    const cells = new Map<number, number[]>();
+    this.world.query(BEING_COMPONENTS, (e) => {
+      const i = e.index;
+      const cx = Math.min(cols - 1, Math.floor((px[i] as number) / cell));
+      const cy = Math.floor((py[i] as number) / cell);
+      const key = cy * cols + cx;
+      let arr = cells.get(key);
+      if (arr === undefined) {
+        arr = [];
+        cells.set(key, arr);
+      }
+      arr.push(i);
+    });
+
+    // A cell is a settlement core if it is the densest in its 3x3 neighbourhood
+    // and meets the density floor (a simple deterministic local-maximum rule, so
+    // adjacent cells do not each spawn a settlement).
+    const clusters: DensityCluster[] = [];
+    const sortedKeys = [...cells.keys()].sort((a, b) => a - b);
+    // Pass 1: find the CORE cells (3x3 local maxima of cell density). A core is a
+    // cell at least as dense as every neighbour, ties broken by lower key.
+    const cores: number[] = [];
+    for (const key of sortedKeys) {
+      const members = cells.get(key) as number[];
+      const cx = key % cols;
+      const cy = Math.floor(key / cols);
+      let isLocalMax = true;
+      for (let dy = -1; dy <= 1 && isLocalMax; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx < 0 || nx >= cols || ny < 0) continue;
+          const nmembers = cells.get(ny * cols + nx);
+          if (nmembers === undefined) continue;
+          if (
+            nmembers.length > members.length ||
+            (nmembers.length === members.length && ny * cols + nx < key)
+          ) {
+            isLocalMax = false;
+            break;
+          }
+        }
+      }
+      if (isLocalMax) cores.push(key);
+    }
+
+    // Pass 2: assign each occupied cell to EXACTLY ONE core (the nearest core in
+    // cell space, ties by lower core key) if within one cell of it, so no being
+    // is double-counted across adjacent blobs. Cells with no core within range
+    // stay unaffiliated. Deterministic: ascending cell + core order.
+    const blobMembers = new Map<number, number[]>(); // coreKey -> member slots
+    for (const key of sortedKeys) {
+      const cx = key % cols;
+      const cy = Math.floor(key / cols);
+      let bestCore = -1;
+      let bestD2 = Infinity;
+      for (const coreKey of cores) {
+        const kx = coreKey % cols;
+        const ky = Math.floor(coreKey / cols);
+        const dx = kx - cx;
+        const dy = ky - cy;
+        if (Math.abs(dx) > 1 || Math.abs(dy) > 1) continue; // within the 3x3 ring
+        const d2 = dx * dx + dy * dy;
+        if (d2 < bestD2 || (d2 === bestD2 && coreKey < bestCore)) {
+          bestD2 = d2;
+          bestCore = coreKey;
+        }
+      }
+      if (bestCore < 0) continue;
+      let arr = blobMembers.get(bestCore);
+      if (arr === undefined) {
+        arr = [];
+        blobMembers.set(bestCore, arr);
+      }
+      arr.push(...(cells.get(key) as number[]));
+    }
+
+    // Pass 3: materialise clusters from the blobs that meet the density floor.
+    for (const coreKey of cores) {
+      const neighbourhood = blobMembers.get(coreKey);
+      if (neighbourhood === undefined) continue;
+      if (neighbourhood.length < this.config.settlementMinDensity) continue;
+      neighbourhood.sort((a, b) => a - b);
+
+      // Centroid + dominant culture of the blob.
+      let sx = 0;
+      let sy = 0;
+      const cultureCounts = new Map<number, number>();
+      for (const slot of neighbourhood) {
+        sx += px[slot] as number;
+        sy += py[slot] as number;
+        const c = culture[slot] as number;
+        cultureCounts.set(c, (cultureCounts.get(c) ?? 0) + 1);
+      }
+      const n = neighbourhood.length;
+      let domCulture = 0;
+      let bestCount = -1;
+      for (const c of [...cultureCounts.keys()].sort((a, b) => a - b)) {
+        const cnt = cultureCounts.get(c) ?? 0;
+        if (cnt > bestCount) {
+          bestCount = cnt;
+          domCulture = c;
+        }
+      }
+      clusters.push({
+        x: sx / n,
+        y: sy / n,
+        members: neighbourhood,
+        cultureId: domCulture,
+        representative: neighbourhood[0] as number,
+      });
+    }
+
+    const inputs: SettlementInputs = {
+      clusters,
+      rng: this.masterRng.fork(`settlements@${tick}`),
+      nameSettlement: (id, cultureId) => this.settlementName(id, cultureId),
+      tick,
+    };
+    const events = this.settlements.recompute(inputs);
+    this.emitSettlementEvents(events);
+  }
+
+  /** Translate settlement-layer events into chronicle events. */
+  private emitSettlementEvents(events: readonly SettlementEvent[]): void {
+    for (const ev of events) {
+      if (ev.kind === 'grewCiudad') {
+        this.recentCities++;
+        this.lastNewCityId = ev.settlementId;
+        this.lastNewCityName = ev.settlementName;
+      }
+      const kind = SETTLEMENT_EVENT_KINDS[ev.kind];
+      const subjects = ev.subjectSlot >= 0 ? [ev.subjectSlot] : [];
+      this.events.emit(
+        kind,
+        this.world.tick,
+        subjects,
+        {
+          settlementName: ev.settlementName,
+          settlementTier: TIER_KEYS[ev.tier],
+          size: ev.population,
+        },
+        EMPTY_IDS,
+        EMPTY_IDS,
+        EMPTY_IDS,
+        [ev.settlementId],
+      );
+    }
+  }
+
+  /** A stable settlement place name: fork a stream by id so it never drifts. */
+  private settlementName(settlementId: number, cultureId: number): string {
+    const phon = this.phonologies[cultureId % this.phonologies.length] as Phonology;
+    return generateSettlementName(phon, this.masterRng.fork(`settlementname:${settlementId}`));
+  }
+
+  /**
+   * Recompute polities: clans federate into nations when ALLIED (ADR-0007). An
+   * alliance strength per neighbouring clan pair blends shared faith (belief
+   * proximity), inter-clan affinity/kinship, and a common rival; a union-find over
+   * alliances above the threshold forms federations, matched to prior polities for
+   * identity continuity. The realm's capital = densest/most-enduring settlement in
+   * its territory; its ruler = its most prominent member. Deterministic.
+   */
+  private runPolities(): void {
+    const tick = this.world.tick;
+    const clans = this.clans.all;
+    const clanIds = clans.map((c) => c.id);
+
+    // Build per-clan dominant-faith + a quick lookup for centroid/size/radius.
+    const clanById = new Map<number, Clan>();
+    for (const c of clans) clanById.set(c.id, c);
+    const faithOfClan = new Map<number, number>();
+    const faithBeliefOfClan = new Map<number, number[]>();
+    for (const c of clans) {
+      const faith = this.dominantFaithOfClan(c);
+      faithOfClan.set(c.id, faith);
+      if (faith >= 0) {
+        const ideo = this.ideologies.ideologyById(faith);
+        if (ideo !== undefined) faithBeliefOfClan.set(c.id, ideo.meanBelief);
+      }
+    }
+
+    // Alliance strengths for neighbouring clan pairs (ascending a<b).
+    const alliances: ClanAlliance[] = [];
+    const cfg = this.config;
+    for (let i = 0; i < clans.length; i++) {
+      for (let j = i + 1; j < clans.length; j++) {
+        const ca = clans[i] as Clan;
+        const cb = clans[j] as Clan;
+        const dx = ca.centroidX - cb.centroidX;
+        const dy = ca.centroidY - cb.centroidY;
+        const dist = sqrt(dx * dx + dy * dy);
+        if (dist > cfg.clanNeighbourDistance) continue;
+        // Proximity term: 1 when overlapping, →0 at the neighbour distance.
+        const proximity = clamp01(1 - dist / cfg.clanNeighbourDistance);
+        // Faith term: closeness of the two clans' dominant faiths in belief space.
+        let faithTerm = 0;
+        const fa = faithBeliefOfClan.get(ca.id);
+        const fb = faithBeliefOfClan.get(cb.id);
+        const faithA = faithOfClan.get(ca.id) ?? -1;
+        const faithB = faithOfClan.get(cb.id) ?? -1;
+        if (fa !== undefined && fb !== undefined) {
+          faithTerm = clamp01(1 - beliefDistance(fa, fb) / 1.0);
+        } else if (faithA >= 0 && faithA === faithB) {
+          faithTerm = 1;
+        }
+        // Affinity/kinship term: cross-clan social bonds + gene similarity.
+        const affinityTerm = this.interClanAffinity(ca, cb);
+        // Common-rival term: both clans feud with a shared third clan.
+        const rivalTerm = this.commonRival(ca.id, cb.id);
+        const strength =
+          cfg.allianceProximityWeight * proximity +
+          cfg.allianceFaithWeight * faithTerm +
+          cfg.allianceAffinityWeight * affinityTerm +
+          cfg.allianceCommonRivalWeight * rivalTerm;
+        if (strength > 0)
+          alliances.push({ a: Math.min(ca.id, cb.id), b: Math.max(ca.id, cb.id), strength });
+      }
+    }
+
+    const inputs: PolityInputs = {
+      clanIds,
+      clanSize: (id) => clanById.get(id)?.members.length ?? 0,
+      clanCentroidX: (id) => clanById.get(id)?.centroidX ?? 0,
+      clanCentroidY: (id) => clanById.get(id)?.centroidY ?? 0,
+      clanRadius: (id) => clanById.get(id)?.radius ?? 0,
+      clanCulture: (id) => clanById.get(id)?.dominantCulture ?? 0,
+      clanFaith: (id) => faithOfClan.get(id) ?? -1,
+      faithName: (ideologyId) => this.ideologies.ideologyById(ideologyId)?.name ?? '',
+      alliances,
+      rulerOf: (cids) => this.rulerOfClans(cids),
+      capitalOf: (cids) => this.capitalOfClans(cids, clanById),
+      rng: this.masterRng.fork(`polities@${tick}`),
+      namePolity: (id, cultureId) => this.polityName(id, cultureId),
+      tick,
+    };
+    const events = this.polities.recompute(inputs);
+    this.emitPolityEvents(events);
+  }
+
+  /** Translate polity-layer events into chronicle events. */
+  private emitPolityEvents(events: readonly PolityEvent[]): void {
+    for (const ev of events) {
+      if (ev.kind === 'fractured' || ev.kind === 'collapsed') {
+        this.recentRealmFalls++;
+        this.lastFallenRealmName = ev.polityName;
+      }
+      const kind = POLITY_EVENT_KINDS[ev.kind];
+      const subjects = ev.subjectSlot >= 0 ? [ev.subjectSlot] : [];
+      const polityIds = ev.otherPolityId >= 0 ? [ev.polityId, ev.otherPolityId] : [ev.polityId];
+      this.events.emit(
+        kind,
+        this.world.tick,
+        subjects,
+        {
+          polityName: ev.polityName,
+          otherPolityName: ev.otherPolityName,
+          name: ev.subjectName,
+          size: ev.size,
+        },
+        EMPTY_IDS,
+        EMPTY_IDS,
+        polityIds,
+      );
+    }
+  }
+
+  /** A stable polity name: fork a stream by id so the name never drifts. */
+  private polityName(polityId: number, cultureId: number): string {
+    const phon = this.phonologies[cultureId % this.phonologies.length] as Phonology;
+    return generatePolityName(phon, this.masterRng.fork(`polityname:${polityId}`));
+  }
+
+  /**
+   * Recompute wars: build per-pair pressures for neighbouring polities (the three
+   * owner-confirmed triggers — resource scarcity, ideological distance, inherited
+   * clan feud), escalate/resolve each pair, and record wars on the nation pages.
+   * Deterministic.
+   */
+  private runWars(): void {
+    const tick = this.world.tick;
+    const polities = this.polities.all;
+    const live = new Set(polities.map((p) => p.id));
+    const cfg = this.config;
+
+    const pressures: PairPressure[] = [];
+    for (let i = 0; i < polities.length; i++) {
+      for (let j = i + 1; j < polities.length; j++) {
+        const pa = polities[i] as Polity;
+        const pb = polities[j] as Polity;
+        const dx = pa.centroidX - pb.centroidX;
+        const dy = pa.centroidY - pb.centroidY;
+        const gap = sqrt(dx * dx + dy * dy) - (pa.radius + pb.radius);
+        const neighbouring = gap <= cfg.polityNeighbourDistance;
+        // Scarcity: how crowded the two realms' combined territory is (Malthusian
+        // border pressure) + the active drought, in [0,1].
+        const scarcity = this.borderScarcity(pa, pb);
+        // Ideological distance between dominant faiths, in [0,1].
+        const ideoDist = this.faithDistanceBetween(pa.dominantFaith, pb.dominantFaith);
+        // Inherited clan feud across the realms, normalised to [0,1].
+        const feud = this.realmFeud(pa, pb);
+        pressures.push({
+          a: pa.id,
+          b: pb.id,
+          neighbouring,
+          scarcity,
+          ideologicalDistance: ideoDist,
+          feud,
+        });
+      }
+    }
+
+    const inputs: WarInputs = {
+      pressures,
+      livePolities: live,
+      polityName: (id) => this.polities.polityById(id)?.name ?? '',
+      tick,
+    };
+    const events = this.wars.recompute(inputs);
+    this.emitWarEvents(events);
+    // Record active wars on each realm's nation page.
+    for (const r of this.wars.all) {
+      if (r.phase >= WarPhase.Raid) {
+        this.polities.recordWar(r.a, r.id);
+        this.polities.recordWar(r.b, r.id);
+      }
+    }
+    // Conquest/sacking: in an OPEN war, the stronger side (more war effort) may
+    // sack an enemy settlement near the contested border. Deterministic: a seeded
+    // roll per War-phase relation on the war cadence, so it is reproducible.
+    const sackRng = this.masterRng.fork(`sack@${tick}`);
+    for (const r of this.wars.all) {
+      if (r.phase !== WarPhase.War) continue;
+      if (sackRng.nextFloat() > cfg.warSackChance) continue;
+      const aggressor = r.effortA >= r.effortB ? r.a : r.b;
+      const defender = aggressor === r.a ? r.b : r.a;
+      const defenderPolity = this.polities.polityById(defender);
+      const aggressorPolity = this.polities.polityById(aggressor);
+      if (defenderPolity === undefined || aggressorPolity === undefined) continue;
+      // Pick the defender's capital (or densest settlement near its centroid).
+      const target = this.settlements.capitalNear(
+        defenderPolity.centroidX,
+        defenderPolity.centroidY,
+        defenderPolity.radius + cfg.clanNeighbourDistance,
+      );
+      if (target.id < 0) continue;
+      const sackEvent = this.settlements.sack(target.id, tick);
+      if (sackEvent !== null) {
+        this.emitSettlementEvents([sackEvent]);
+        const conquest = this.wars.conquest(r.id, aggressor, defender);
+        if (conquest !== null) {
+          // Fill in the realm names the war layer left blank for the conquest line.
+          this.events.emit(
+            EventKind.Conquest,
+            tick,
+            [],
+            {
+              polityName: aggressorPolity.name,
+              otherPolityName: defenderPolity.name,
+              settlementName: target.name,
+              size: r.casualties,
+            },
+            EMPTY_IDS,
+            EMPTY_IDS,
+            [aggressor, defender],
+            [target.id],
+          );
+        }
+      }
+    }
+  }
+
+  /** Translate war-layer events into chronicle events; track war-scale drama. */
+  private emitWarEvents(events: readonly WarEvent[]): void {
+    for (const ev of events) {
+      if (ev.kind === 'warDeclared') this.recentWarDeclarations++;
+      const kind = WAR_EVENT_KINDS[ev.kind];
+      const subjects = ev.subjectSlot >= 0 ? [ev.subjectSlot] : [];
+      const polityIds = ev.otherPolityId >= 0 ? [ev.polityId, ev.otherPolityId] : [ev.polityId];
+      const payload: EventPayload = {
+        polityName: ev.polityName,
+        otherPolityName: ev.otherPolityName,
+        name: ev.subjectName,
+        size: ev.size,
+        // The war-end line names the outcome ('victory'/'exhaustion'/'peace').
+        ...(ev.kind === 'warEnded' ? { outcome: ev.subjectName } : {}),
+      };
+      this.events.emit(kind, this.world.tick, subjects, payload, EMPTY_IDS, EMPTY_IDS, polityIds);
+    }
+  }
+
+  /**
+   * War hostilities: a hot war between two realms makes INDIVIDUALS act hostilely
+   * (ADR-0007 — no army token). Each tick, for each hot war, a seeded subset of
+   * the two realms' members (biased by the aggression gene + war intensity) may
+   * strike an enemy: health damage that can kill via the normal death path. A
+   * fallen combatant with high salience becomes a hero/martyr (feeding the Phase-3
+   * martyr→faith loop). Casualties + effort feed the war's exhaustion/victory.
+   * Deterministic: ascending-slot iteration, seeded rolls.
+   */
+  private systemWarHostilities(rng: Rng): void {
+    const hot = this.wars.hotWars;
+    if (hot.length === 0) return;
+    const health = this.world.column('life', 'health') as Float64Array;
+    const px = this.world.column('position', 'x') as Float64Array;
+    const py = this.world.column('position', 'y') as Float64Array;
+    const cfg = this.config;
+
+    for (const war of hot) {
+      // Members of each realm (via its clans' members).
+      const membersA = this.realmMembers(war.a);
+      const membersB = this.realmMembers(war.b);
+      if (membersA.length === 0 || membersB.length === 0) continue;
+      // Each side strikes with a probability scaled by intensity. We iterate the
+      // SMALLER side's attackers against the larger to bound the work.
+      this.resolveStrikes(war, membersA, membersB, war.a, war.b, rng, health, px, py, cfg);
+      this.resolveStrikes(war, membersB, membersA, war.b, war.a, rng, health, px, py, cfg);
+    }
+  }
+
+  /** One side's attackers strike the other; applies damage + effort + casualties. */
+  private resolveStrikes(
+    war: HotWar,
+    attackers: readonly number[],
+    defenders: readonly number[],
+    attackerPolity: number,
+    defenderPolity: number,
+    rng: Rng,
+    health: Float64Array,
+    px: Float64Array,
+    py: Float64Array,
+    cfg: WorldConfig,
+  ): void {
+    if (defenders.length === 0) return;
+    for (const a of attackers) {
+      const aggr = this.world.getFast('genes', 'aggression', a);
+      // Chance to strike this tick: base rate × intensity × (0.4 + aggression).
+      const chance = cfg.warCasualtyRate * war.intensity * (0.4 + aggr);
+      if (rng.nextFloat() > chance) continue;
+      // Pick the nearest enemy (deterministic: nearest, slot tiebreak).
+      const ax = px[a] as number;
+      const ay = py[a] as number;
+      let target = -1;
+      let bestD2 = Infinity;
+      for (const d of defenders) {
+        const dx = (px[d] as number) - ax;
+        const dy = (py[d] as number) - ay;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < bestD2 || (d2 === bestD2 && d < target)) {
+          bestD2 = d2;
+          target = d;
+        }
+      }
+      if (target < 0) continue;
+      // Damage scales with the attacker's aggression; war effort accrues.
+      const dmg = 0.12 + 0.2 * aggr;
+      health[target] = clamp01((health[target] as number) - dmg);
+      this.wars.addEffort(war.relationId, attackerPolity, dmg);
+      void defenderPolity;
+    }
+  }
+
+  /** The live member slots of a realm (ascending), via its clans. */
+  private realmMembers(polityId: number): number[] {
+    const polity = this.polities.polityById(polityId);
+    if (polity === undefined) return [];
+    const out: number[] = [];
+    for (const clanId of polity.memberClans) {
+      const clan = this.clans.clanById(clanId);
+      if (clan !== undefined) out.push(...clan.members);
+    }
+    out.sort((a, b) => a - b);
+    return out;
+  }
+
+  // --- Phase 4 derived-signal helpers (pure projections over derived state) ---
+
+  /** The dominant faith (ideology id) among a clan's members, or -1. */
+  private dominantFaithOfClan(clan: Clan): number {
+    const counts = new Map<number, number>();
+    for (const slot of clan.members) {
+      const iid = this.ideologies.ideologyIdOf(slot);
+      if (iid >= 0) counts.set(iid, (counts.get(iid) ?? 0) + 1);
+    }
+    let best = -1;
+    let bestCount = 0;
+    for (const id of [...counts.keys()].sort((a, b) => a - b)) {
+      const cnt = counts.get(id) ?? 0;
+      if (cnt > bestCount) {
+        bestCount = cnt;
+        best = id;
+      }
+    }
+    return best;
+  }
+
+  /** Cross-clan affinity in [0,1]: mean tie weight between the clans' members,
+   * sampled cheaply (the affinity graph is already sparse/bounded). */
+  private interClanAffinity(a: Clan, b: Clan): number {
+    let sum = 0;
+    let pairs = 0;
+    // Sample up to a bounded number of members per clan to keep this cheap.
+    const sampleA = a.members.slice(0, 12);
+    const sampleB = new Set(b.members.slice(0, 24));
+    for (const m of sampleA) {
+      for (const t of this.affinity.tiesOf(m)) {
+        if (sampleB.has(t.other)) {
+          sum += clamp01(t.weight);
+          pairs++;
+        }
+      }
+    }
+    return pairs > 0 ? clamp01(sum / pairs) : 0;
+  }
+
+  /** Common-rival term in [0,1]: do both clans feud with a shared third clan? */
+  private commonRival(a: number, b: number): number {
+    const rivalsA = new Set<number>();
+    for (const f of this.clans.allFeuds) {
+      if (!f.ignited) continue;
+      if (f.a === a) rivalsA.add(f.b);
+      else if (f.b === a) rivalsA.add(f.a);
+    }
+    if (rivalsA.size === 0) return 0;
+    let best = 0;
+    for (const f of this.clans.allFeuds) {
+      if (!f.ignited) continue;
+      let other = -1;
+      if (f.a === b) other = f.b;
+      else if (f.b === b) other = f.a;
+      if (other >= 0 && rivalsA.has(other) && other !== a) {
+        best = Math.max(best, clamp01(f.rivalry));
+      }
+    }
+    return best;
+  }
+
+  /** The most prominent member being of a set of clans (ruler): highest salience,
+   * slot tiebreak. Returns slot + name. */
+  private rulerOfClans(clanIds: readonly number[]): { slot: number; name: string } {
+    let bestSlot = -1;
+    let bestSalience = -1;
+    for (const clanId of clanIds) {
+      const clan = this.clans.clanById(clanId);
+      if (clan === undefined) continue;
+      for (const slot of clan.members) {
+        const rec = this.records[slot];
+        if (rec === undefined) continue;
+        if (rec.salience > bestSalience || (rec.salience === bestSalience && slot < bestSlot)) {
+          bestSalience = rec.salience;
+          bestSlot = slot;
+        }
+      }
+    }
+    const name = bestSlot >= 0 ? (this.records[bestSlot]?.name ?? '') : '';
+    return { slot: bestSlot, name };
+  }
+
+  /** The capital settlement of a realm: densest/most-enduring settlement near the
+   * realm's clan-territory. */
+  private capitalOfClans(
+    clanIds: readonly number[],
+    clanById: Map<number, Clan>,
+  ): { id: number; name: string } {
+    // Realm centroid (population-weighted) + reach to probe nearby settlements.
+    let wx = 0;
+    let wy = 0;
+    let pop = 0;
+    let reach = 0;
+    for (const clanId of clanIds) {
+      const clan = clanById.get(clanId);
+      if (clan === undefined) continue;
+      const size = clan.members.length;
+      wx += clan.centroidX * size;
+      wy += clan.centroidY * size;
+      pop += size;
+      reach = Math.max(reach, clan.radius);
+    }
+    if (pop === 0) return { id: -1, name: '' };
+    return this.settlements.capitalNear(
+      wx / pop,
+      wy / pop,
+      reach + this.config.clanNeighbourDistance,
+    );
+  }
+
+  /** Border scarcity in [0,1] for a realm pair: crowding of their combined
+   * population against the food their shared territory can regrow, + any drought. */
+  private borderScarcity(a: Polity, b: Polity): number {
+    // Mean hunger of the two realms' members is a direct Malthusian signal.
+    const members = [...this.realmMembers(a.id), ...this.realmMembers(b.id)];
+    if (members.length === 0) return 0;
+    const hunger = this.world.column('needs', 'hunger') as Float64Array;
+    let sum = 0;
+    for (const m of members) sum += hunger[m] as number;
+    let scarcity = clamp01(sum / members.length);
+    // A drought sharpens scarcity directly (the Director's seeded pressure).
+    if (this.pressure === 'drought') scarcity = clamp01(scarcity + 0.35);
+    return scarcity;
+  }
+
+  /** Ideological distance in [0,1] between two realms' dominant faiths. */
+  private faithDistanceBetween(faithA: number, faithB: number): number {
+    if (faithA < 0 || faithB < 0) return 0;
+    if (faithA === faithB) return 0;
+    const ia = this.ideologies.ideologyById(faithA);
+    const ib = this.ideologies.ideologyById(faithB);
+    if (ia === undefined || ib === undefined) return 0;
+    // Belief space has max distance 2.0; normalise to [0,1].
+    return clamp01(beliefDistance(ia.meanBelief, ib.meanBelief) / 2.0);
+  }
+
+  /** Inherited clan feud across two realms in [0,1]: the hottest rivalry between
+   * any clan of A and any clan of B (normalised). */
+  private realmFeud(a: Polity, b: Polity): number {
+    let hottest = 0;
+    for (const ca of a.memberClans) {
+      for (const cb of b.memberClans) {
+        const r = this.clans.rivalryBetween(ca, cb);
+        if (r > hottest) hottest = r;
+      }
+    }
+    return clamp01(hottest / 2);
+  }
+
+  /** The id of a hot-war relation this being's realm is a party to, or -1. */
+  private warTouchingBeing(slot: number): number {
+    const clanId = this.clans.clanIdOf(slot);
+    if (clanId < 0) return -1;
+    const polityId = this.polities.polityIdOfClan(clanId);
+    if (polityId < 0) return -1;
+    for (const r of this.wars.hotWars) {
+      if (r.a === polityId || r.b === polityId) return r.relationId;
+    }
+    return -1;
+  }
+
   /** Whether two beings share lineage (a parent name in common, or parent/child). */
   private areKin(a: BeingRecord, b: BeingRecord): boolean {
     if (a.parentNames.length === 0 && b.parentNames.length === 0) return false;
@@ -1323,6 +2164,119 @@ export class LivingWorld implements SimLifecycle {
     // Recompute drama now that we know the real peak salience.
     const drama = directorStep([], worldDrama(peak), () => 0).drama;
     this.director = { ...this.director, drama };
+
+    // --- Full Director (Phase 4): featured arc + pacing + seeded pressure ----
+    this.selectArcAndPace(peak, meanHealth, population);
+    this.maybeInjectPressure(drama, population);
+  }
+
+  /**
+   * Select the single FEATURED ARC across every scale (individual/clan/faith/
+   * nation/war) and derive the pacing suggestion (ADR-0006). Presentation only:
+   * it nudges the camera + headline and the ticks-per-frame hint, never the sim.
+   */
+  private selectArcAndPace(peak: number, meanHealth: number, population: number): void {
+    // The hottest war (highest phase, then most casualties).
+    let hotRel = -1;
+    let hotPhase = 0;
+    let hotA = -1;
+    let hotB = -1;
+    let hotAName = '';
+    let hotBName = '';
+    let hotCasualties = 0;
+    for (const r of this.wars.all) {
+      if (r.phase <= WarPhase.Peace) continue;
+      if (r.phase > hotPhase || (r.phase === hotPhase && r.casualties > hotCasualties)) {
+        hotPhase = r.phase;
+        hotRel = r.id;
+        hotA = r.a;
+        hotB = r.b;
+        hotAName = this.polities.polityById(r.a)?.name ?? '';
+        hotBName = this.polities.polityById(r.b)?.name ?? '';
+        hotCasualties = r.casualties;
+      }
+    }
+    // The rising realm (largest population share).
+    let risingId = -1;
+    let risingName = '';
+    let risingShare = 0;
+    for (const p of this.polities.all) {
+      const share = population > 0 ? p.population / population : 0;
+      if (share > risingShare) {
+        risingShare = share;
+        risingId = p.id;
+        risingName = p.name;
+      }
+    }
+    const arcInput: FeaturedArcInput = {
+      peakSalience: peak,
+      focusSlot: this.director.focusSlot,
+      focusName: this.records[this.director.focusSlot]?.name ?? '',
+      warPhase: hotPhase,
+      warRelationId: hotRel,
+      warAId: hotA,
+      warBId: hotB,
+      warAName: hotAName,
+      warBName: hotBName,
+      warCasualties: hotCasualties,
+      risingRealmId: risingId,
+      risingRealmName: risingName,
+      risingRealmShare: risingShare,
+      realmFell: this.recentRealmFalls > 0,
+      fallenRealmName: this.lastFallenRealmName,
+      newCityId: this.recentCities > 0 ? this.lastNewCityId : -1,
+      newCityName: this.lastNewCityName,
+      recentSchisms: this.recentSchisms,
+      crusadeShare: this.director.topIdeologyShare,
+      crusadeFervour: this.director.hottestFervour,
+      topFaithId: this.director.topIdeologyId,
+      topFaithName: this.ideologies.ideologyById(this.director.topIdeologyId)?.name ?? '',
+      peril: clamp01(1 - meanHealth),
+    };
+    this.featuredArc = selectFeaturedArc(arcInput);
+    this.pacing = pacingSuggestion(this.director.drama, this.featuredArc);
+    // The featured arc may override the camera focus toward the macro thread's
+    // representative being (the war's/realm's ruler), when there is one.
+    if (this.featuredArc.focusSlot >= 0) {
+      this.director = { ...this.director, focusSlot: this.featuredArc.focusSlot };
+    }
+  }
+
+  /**
+   * SEEDED environmental pressure (ADR-0006): when the world flatlines (low
+   * trailing drama) and enough time has passed, the Director may inject a drought
+   * or abundance to break the stall. The roll is drawn from the seeded sim RNG and
+   * the decision is part of hashed state — fully reproducible, not an out-of-band
+   * hack. A drought bites a crowded world (scarcity → conflict); abundance spurs a
+   * sparse one.
+   */
+  private maybeInjectPressure(drama: number, population: number): void {
+    // Maintain the trailing drama window.
+    this.dramaWindow.push(drama);
+    if (this.dramaWindow.length > this.config.dramaWindowSamples) this.dramaWindow.shift();
+    if (this.pressure !== 'none') return; // one shock at a time
+    let sum = 0;
+    for (const d of this.dramaWindow) sum += d;
+    const avg = this.dramaWindow.length > 0 ? sum / this.dramaWindow.length : 1;
+    const roll = this.masterRng.fork(`pressure@${this.world.tick}`).nextFloat();
+    const decision = decidePressure(
+      {
+        ticksSinceLast: this.world.tick - this.lastPressureTick,
+        dramaAverage: avg,
+        load: this.config.carryingCapacity > 0 ? population / this.config.carryingCapacity : 0,
+      },
+      {
+        minGapTicks: this.config.pressureMinGapTicks,
+        stagnationDrama: this.config.pressureStagnationDrama,
+        injectChance: this.config.pressureInjectChance,
+      },
+      roll,
+    );
+    if (decision !== 'none') {
+      this.pressure = decision;
+      this.pressureUntilTick = this.world.tick + this.config.pressureDurationTicks;
+      this.lastPressureTick = this.world.tick;
+    }
   }
 
   /** Summarise the derived ideology landscape for the Director's faith drama. */
@@ -1455,6 +2409,12 @@ export class LivingWorld implements SimLifecycle {
     this.affinity.hashInto(hasher);
     this.clans.hashInto(hasher);
     this.ideologies.hashInto(hasher);
+    // Phase 4: civilization + conflict + the Director's seeded pressure state.
+    this.polities.hashInto(hasher);
+    this.settlements.hashInto(hasher);
+    this.wars.hashInto(hasher);
+    hasher.writeUint32(pressureOrdinal(this.pressure));
+    hasher.writeUint32(this.pressureUntilTick >>> 0);
     return hasher.digestHex();
   }
 
@@ -1492,6 +2452,17 @@ export class LivingWorld implements SimLifecycle {
         const ideo = this.ideologies.ideologyById(ideologyId);
         if (ideo !== undefined) ideologyHue = ideo.hue;
       }
+      // Polity allegiance (Phase 4): a being's realm id + banner hue (via its
+      // clan's polity), so the renderer can offer a color-by-nation mode.
+      let polityId = -1;
+      let polityHue = -1;
+      if (isBeing && clanId >= 0) {
+        polityId = this.polities.polityIdOfClan(clanId);
+        if (polityId >= 0) {
+          const p = this.polities.polityById(polityId);
+          if (p !== undefined) polityHue = p.banner.hue;
+        }
+      }
       entities.push({
         id: i,
         x: px[i] as number,
@@ -1504,6 +2475,8 @@ export class LivingWorld implements SimLifecycle {
         clanId,
         ideologyId,
         ideologyHue,
+        polityId,
+        polityHue,
       });
     });
 
@@ -1535,6 +2508,57 @@ export class LivingWorld implements SimLifecycle {
       }
     }
 
+    // Phase 4 derived structures for the renderer.
+    const atWarPolities = new Set<number>();
+    for (const r of this.wars.all) {
+      if (r.phase >= WarPhase.Raid) {
+        atWarPolities.add(r.a);
+        atWarPolities.add(r.b);
+      }
+    }
+    const polities = this.polities.all.map((p) => {
+      const capital =
+        p.capitalSettlement >= 0 ? this.settlements.settlementById(p.capitalSettlement) : undefined;
+      return {
+        id: p.id,
+        name: p.name,
+        hue: p.banner.hue,
+        accentHue: p.banner.accentHue,
+        sigil: p.banner.sigil,
+        division: p.banner.division,
+        centroidX: p.centroidX,
+        centroidY: p.centroidY,
+        radius: p.radius,
+        population: p.population,
+        capitalX: capital !== undefined ? capital.x : NaN,
+        capitalY: capital !== undefined ? capital.y : NaN,
+        atWar: atWarPolities.has(p.id),
+      };
+    });
+    const settlements = this.settlements.all.map((s) => ({
+      id: s.id,
+      name: s.name,
+      tier: s.tier as number,
+      x: s.x,
+      y: s.y,
+      population: s.population,
+      sacked: this.world.tick < s.sackedUntilTick,
+    }));
+    const wars: RenderWar[] = [];
+    for (const r of this.wars.all) {
+      if (r.phase <= WarPhase.Peace) continue;
+      const pa = this.polities.polityById(r.a);
+      const pb = this.polities.polityById(r.b);
+      if (pa === undefined || pb === undefined) continue;
+      wars.push({
+        aX: pa.centroidX,
+        aY: pa.centroidY,
+        bX: pb.centroidX,
+        bY: pb.centroidY,
+        phase: r.phase as number,
+      });
+    }
+
     return {
       tick: this.world.tick,
       worldWidth: this.config.worldWidth,
@@ -1542,13 +2566,22 @@ export class LivingWorld implements SimLifecycle {
       entities,
       clans,
       ideologies,
+      polities,
+      settlements,
+      wars,
       population: this.countBeings(),
       clanCount: this.clans.all.length,
       ideologyCount: this.ideologies.all.length,
+      polityCount: this.polities.all.length,
       dominantIdeologyName: domName,
       dominantIdeologyHue: domHue,
       drama: this.director.drama,
       focusSlot: this.director.focusSlot,
+      featuredArcKey: this.featuredArc.key,
+      featuredArcSubject: this.featuredArc.subjectName,
+      featuredArcOther: this.featuredArc.otherName,
+      pacing: this.pacing,
+      pressure: this.pressure,
     };
   }
 
@@ -1566,6 +2599,9 @@ export class LivingWorld implements SimLifecycle {
     const age = this.world.getFast('life', 'age', slot);
     const clanId = this.clans.clanIdOf(slot);
     const clan = clanId >= 0 ? this.clans.clanById(clanId) : undefined;
+    // Realm / polity (Phase 4), via the being's clan.
+    const polityId = clanId >= 0 ? this.polities.polityIdOfClan(clanId) : -1;
+    const polity = polityId >= 0 ? this.polities.polityById(polityId) : undefined;
     // Belief + faith (Phase 3).
     const beliefs: Record<BeliefAxis, number> = {} as Record<BeliefAxis, number>;
     for (const axis of BELIEF_AXES) beliefs[axis] = this.world.getFast('belief', axis, slot);
@@ -1610,6 +2646,9 @@ export class LivingWorld implements SimLifecycle {
       ideologyId,
       ideologyName: ideology?.name ?? '',
       isProphet: ideology !== undefined && ideology.prophetSlot === slot,
+      polityId,
+      polityName: polity?.name ?? '',
+      isRuler: polity !== undefined && polity.rulerSlot === slot,
     };
   }
 
@@ -1652,6 +2691,145 @@ export class LivingWorld implements SimLifecycle {
       }
     }
     return best;
+  }
+
+  // --- Phase 4 accessors + page builders -------------------------------------
+
+  /** Build a nation page for a given polity id, or null if unknown. */
+  nationPageOf(polityId: number): NationPage | null {
+    const polity = this.polities.polityById(polityId);
+    if (polity === undefined) return null;
+    return this.buildNationPage(polity);
+  }
+
+  /** Build a settlement page for a given settlement id, or null if unknown. */
+  settlementPageOf(settlementId: number): SettlementPage | null {
+    const settlement = this.settlements.settlementById(settlementId);
+    if (settlement === undefined) return null;
+    return this.buildSettlementPage(settlement);
+  }
+
+  /** The polity a being belongs to (via its clan), or -1. Lets the UI open a
+   * nation page from a being/clan. */
+  polityIdOfBeing(slot: number): number {
+    const clanId = this.clans.clanIdOf(slot);
+    if (clanId < 0) return -1;
+    return this.polities.polityIdOfClan(clanId);
+  }
+
+  /** The polity a clan belongs to, or -1 (so a clan saga can link to its realm). */
+  polityIdOfClan(clanId: number): number {
+    return this.polities.polityIdOfClan(clanId);
+  }
+
+  /** The polity whose territory contains a world point, or -1 (for picking). */
+  polityAt(x: number, y: number): number {
+    let best = -1;
+    let bestD2 = Infinity;
+    for (const p of this.polities.all) {
+      const dx = p.centroidX - x;
+      const dy = p.centroidY - y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 <= p.radius * p.radius && d2 < bestD2) {
+        bestD2 = d2;
+        best = p.id;
+      }
+    }
+    return best;
+  }
+
+  /** The settlement whose footprint contains a world point, or -1 (for picking). */
+  settlementAt(x: number, y: number): number {
+    return this.settlements.settlementAt(x, y);
+  }
+
+  private buildNationPage(polity: Polity): NationPage {
+    const memberClans: NationClan[] = [];
+    const notablePool: { slot: number; name: string; salience: number }[] = [];
+    for (const clanId of polity.memberClans) {
+      const clan = this.clans.clanById(clanId);
+      if (clan === undefined) continue;
+      memberClans.push({ id: clan.id, name: clan.name, hue: clan.hue, size: clan.members.length });
+      for (const slot of clan.members) {
+        const rec = this.records[slot];
+        if (rec !== undefined) notablePool.push({ slot, name: rec.name, salience: rec.salience });
+      }
+    }
+    notablePool.sort((a, b) =>
+      b.salience !== a.salience ? b.salience - a.salience : a.slot - b.slot,
+    );
+    const notables: NationNotable[] = notablePool.slice(0, 5).map((n) => ({
+      slot: n.slot,
+      name: n.name,
+      salience: n.salience,
+      isRuler: n.slot === polity.rulerSlot,
+    }));
+
+    // Wars (ongoing + from history), newest-first by relation id.
+    const wars: NationWarEntry[] = [];
+    const seen = new Set<number>();
+    const addWar = (relationId: number): void => {
+      if (seen.has(relationId)) return;
+      seen.add(relationId);
+      const r = this.wars.relationById(relationId);
+      if (r === undefined) return;
+      const rivalId = r.a === polity.id ? r.b : r.a;
+      const rival = this.polities.polityById(rivalId);
+      const active = r.phase > WarPhase.Peace;
+      wars.push({
+        relationId: r.id,
+        rivalName: rival?.name ?? '',
+        stateKey: active ? warPhaseKey(r.phase) : outcomeKeyOf(r.outcome),
+        casualties: r.casualties,
+        active,
+      });
+    };
+    for (const r of this.wars.relationsOf(polity.id)) addWar(r.id);
+    for (const wid of [...polity.warHistory].reverse()) addWar(wid);
+
+    return {
+      id: polity.id,
+      name: polity.name,
+      banner: polity.banner,
+      foundedTick: polity.foundedTick,
+      population: polity.population,
+      centroidX: polity.centroidX,
+      centroidY: polity.centroidY,
+      radius: polity.radius,
+      capitalName: polity.capitalName,
+      dominantFaithName: polity.dominantFaithName,
+      dominantFaithId: polity.dominantFaith,
+      rulerName: polity.rulerName,
+      rulerSlot: polity.rulerSlot,
+      memberClans,
+      notables,
+      wars,
+      populationHistory: polity.populationHistory.slice(),
+      events: this.events.forPolity(polity.id, 16),
+    };
+  }
+
+  private buildSettlementPage(s: Settlement): SettlementPage {
+    // Which realm sits here (if any)?
+    const polityId = this.polityAt(s.x, s.y);
+    const polity = polityId >= 0 ? this.polities.polityById(polityId) : undefined;
+    const isCapital = polity !== undefined && polity.capitalSettlement === s.id;
+    return {
+      id: s.id,
+      name: s.name,
+      tier: s.tier,
+      foundedTick: s.foundedTick,
+      population: s.population,
+      peakPopulation: s.peakPopulation,
+      x: s.x,
+      y: s.y,
+      sacked: this.world.tick < s.sackedUntilTick,
+      realmName: polity?.name ?? '',
+      realmId: polityId,
+      isCapital,
+      populationHistory: s.populationHistory.slice(),
+      events: this.events.forSettlement(s.id, 16),
+    };
   }
 
   private buildSaga(clan: Clan): ClanSaga {
@@ -1704,6 +2882,8 @@ export class LivingWorld implements SimLifecycle {
       rivalries,
       events: this.events.forClan(clan.id, 16),
       dominantCulture: clan.dominantCulture,
+      polityId: this.polities.polityIdOfClan(clan.id),
+      polityName: this.polities.polityById(this.polities.polityIdOfClan(clan.id))?.name ?? '',
     };
   }
 
@@ -1761,6 +2941,9 @@ export class LivingWorld implements SimLifecycle {
       children,
       notables: topNotables,
       martyrs: ideo.martyrs.slice(),
+      carriedByRealms: this.polities.all
+        .filter((p) => p.dominantFaith === ideo.id)
+        .map((p) => ({ id: p.id, name: p.name })),
       events: this.events.forIdeology(ideo.id, 16),
     };
   }
@@ -1770,6 +2953,9 @@ export class LivingWorld implements SimLifecycle {
     this.affinity.clear();
     this.clans.clear();
     this.ideologies.clear();
+    this.polities.clear();
+    this.settlements.clear();
+    this.wars.clear();
   }
 
   // --- Small helpers ---------------------------------------------------------
@@ -1794,6 +2980,31 @@ export class LivingWorld implements SimLifecycle {
 }
 
 // --- Free functions ----------------------------------------------------------
+
+/** A stable small ordinal for an environmental pressure (for world hashing). */
+function pressureOrdinal(p: EnvironmentalPressure): number {
+  return p === 'drought' ? 1 : p === 'abundance' ? 2 : 0;
+}
+
+/** A stable English state key for an active war phase (grammar maps to Spanish). */
+function warPhaseKey(phase: WarPhase): string {
+  switch (phase) {
+    case WarPhase.War:
+      return 'war';
+    case WarPhase.Raid:
+      return 'raid';
+    case WarPhase.BorderTension:
+      return 'tension';
+    default:
+      return 'peace';
+  }
+}
+
+/** A stable English key for a concluded war's outcome (grammar maps to Spanish). */
+function outcomeKeyOf(outcome: WarOutcome): string {
+  const key = outcomeKey(outcome);
+  return key === '' ? 'peace' : key;
+}
 
 /** The angle (radians) from (x0,y0) toward (x1,y1), using simMath. */
 function angleTo(x0: number, y0: number, x1: number, y1: number): number {

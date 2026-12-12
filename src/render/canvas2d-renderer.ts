@@ -78,9 +78,16 @@ export class Canvas2DRenderer implements Renderer {
 
     this.drawGrid(ctx, current, camera, originX, originY);
 
-    // Pass 0: clan territories (Phase 2), drawn under everything as subtle tinted
-    // blobs with a label at the centroid, so clans read as places on the map.
+    // Pass 0a: polity borders + banners (Phase 4), drawn UNDER clan tints as bold
+    // outlined realms so a nation reads distinctly from its member clans.
+    this.drawRealms(ctx, current, camera, originX, originY);
+
+    // Pass 0b: clan territories (Phase 2), subtle tinted blobs with a centroid
+    // label, so clans read as places on the map (inside their realm's border).
     this.drawTerritories(ctx, current, camera, originX, originY);
+
+    // Pass 0c: war indicators (Phase 4): contested lines between warring realms.
+    this.drawWars(ctx, current, camera, originX, originY);
 
     // Pass 1: resource nodes (drawn under beings). Squares, size/brightness by
     // fill level, so a depleted node reads dim and a full node glows.
@@ -116,11 +123,12 @@ export class Canvas2DRenderer implements Renderer {
       const screenR = Math.max(1.4, r * camera.zoom * breathe);
 
       const light = 38 + entity.vitality * 34; // dimmer when unhealthy
-      // Fill hue: clan hue by default; ideology hue when the observer toggles to
-      // "color by ideology" (marca = ideología, brief §UI). Unaffiliated beings
-      // keep their base hue in either mode.
-      const fillHue =
-        this.colorMode === 'ideology' && entity.ideologyHue >= 0 ? entity.ideologyHue : entity.hue;
+      // Fill hue: clan hue by default; ideology hue under "color by ideology"
+      // (marca = ideología); realm banner hue under "color by nation". Unaffiliated
+      // beings keep their base hue in any mode.
+      let fillHue = entity.hue;
+      if (this.colorMode === 'ideology' && entity.ideologyHue >= 0) fillHue = entity.ideologyHue;
+      else if (this.colorMode === 'nation' && entity.polityHue >= 0) fillHue = entity.polityHue;
       ctx.beginPath();
       ctx.arc(screenX, screenY, screenR, 0, Math.PI * 2);
       ctx.fillStyle = `hsl(${fillHue.toFixed(1)}, 72%, ${light.toFixed(0)}%)`;
@@ -142,6 +150,249 @@ export class Canvas2DRenderer implements Renderer {
         ctx.strokeStyle = 'rgba(92, 200, 255, 0.9)';
         ctx.lineWidth = 2;
         ctx.stroke();
+      }
+    }
+
+    // Pass 3: settlement/city markers (Phase 4), drawn OVER beings so a city
+    // reads as a landmark. Size + shape grow with tier; a sacked settlement burns.
+    this.drawSettlements(ctx, current, camera, originX, originY);
+  }
+
+  /** Draw polity borders + banner + capital marker (Phase 4). A realm is a bold
+   * outlined region in its banner hue, with a small heraldic banner at the
+   * centroid and a star at the capital. */
+  private drawRealms(
+    ctx: CanvasRenderingContext2D,
+    model: WorldReadModel,
+    camera: Camera,
+    originX: number,
+    originY: number,
+  ): void {
+    for (const p of model.polities) {
+      if (p.radius <= 0) continue;
+      const cx = originX + p.centroidX * camera.zoom;
+      const cy = originY + p.centroidY * camera.zoom;
+      const r = Math.max(14, p.radius * camera.zoom);
+      // Border outline (dashed when at war for a contested look).
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = p.atWar
+        ? `hsla(${p.hue.toFixed(0)}, 85%, 60%, 0.9)`
+        : `hsla(${p.hue.toFixed(0)}, 70%, 58%, 0.6)`;
+      ctx.lineWidth = p.atWar ? 3 : 2;
+      ctx.setLineDash(p.atWar ? [8, 6] : []);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // Banner (a small shield) at the centroid, above the clan label row.
+      this.drawBanner(ctx, cx, cy - r + 2, p);
+      // Capital marker: a star, if the realm has a capital.
+      if (!Number.isNaN(p.capitalX) && !Number.isNaN(p.capitalY)) {
+        const sx = originX + p.capitalX * camera.zoom;
+        const sy = originY + p.capitalY * camera.zoom;
+        this.drawStar(ctx, sx, sy, 6, `hsl(${p.hue.toFixed(0)}, 85%, 70%)`);
+      }
+    }
+  }
+
+  /** Draw a tiny heraldic banner (shield) for a realm at (x,y). */
+  private drawBanner(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    p: WorldReadModel['polities'][number],
+  ): void {
+    const w = 16;
+    const h = 20;
+    const left = x - w / 2;
+    const top = y - h;
+    // Shield outline + field.
+    ctx.beginPath();
+    ctx.moveTo(left, top);
+    ctx.lineTo(left + w, top);
+    ctx.lineTo(left + w, top + h * 0.6);
+    ctx.quadraticCurveTo(left + w, top + h, x, top + h);
+    ctx.quadraticCurveTo(left, top + h, left, top + h * 0.6);
+    ctx.closePath();
+    ctx.fillStyle = `hsl(${p.hue.toFixed(0)}, 55%, 42%)`;
+    ctx.fill();
+    // Division: a band/pale in the accent hue, chosen by the division index.
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = `hsl(${p.accentHue.toFixed(0)}, 60%, 55%)`;
+    if (p.division === 0)
+      ctx.fillRect(left, top + h / 2, w, h); // per fess
+    else if (p.division === 1)
+      ctx.fillRect(x, top, w, h); // per pale
+    else if (p.division === 2) {
+      ctx.fillRect(left, top, w / 2, h / 2);
+      ctx.fillRect(x, top + h / 2, w / 2, h / 2);
+    } // quarterly
+    ctx.restore();
+    // Sigil charge: a small shape keyed to the sigil index.
+    const chargeColor = `hsl(${p.accentHue.toFixed(0)}, 85%, 78%)`;
+    this.drawSigil(ctx, x, top + h * 0.5, 4, p.sigil, chargeColor);
+    // Shield border.
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  /** Draw a small sigil charge (a stable shape per index) at (x,y). */
+  private drawSigil(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    r: number,
+    sigil: number,
+    color: string,
+  ): void {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    switch (sigil % 6) {
+      case 0: // circle
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        break;
+      case 1: // diamond
+        ctx.moveTo(x, y - r);
+        ctx.lineTo(x + r, y);
+        ctx.lineTo(x, y + r);
+        ctx.lineTo(x - r, y);
+        ctx.closePath();
+        break;
+      case 2: // square
+        ctx.rect(x - r, y - r, r * 2, r * 2);
+        break;
+      case 3: // triangle
+        ctx.moveTo(x, y - r);
+        ctx.lineTo(x + r, y + r);
+        ctx.lineTo(x - r, y + r);
+        ctx.closePath();
+        break;
+      case 4: // cross
+        ctx.rect(x - r / 3, y - r, (r * 2) / 3, r * 2);
+        ctx.rect(x - r, y - r / 3, r * 2, (r * 2) / 3);
+        break;
+      default: // star
+        this.starPath(ctx, x, y, r, 5);
+        break;
+    }
+    ctx.fill();
+  }
+
+  /** Draw a star marker (capital) at (x,y). */
+  private drawStar(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    r: number,
+    color: string,
+  ): void {
+    ctx.beginPath();
+    this.starPath(ctx, x, y, r, 5);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  /** Trace a star path (does not fill/stroke). */
+  private starPath(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    r: number,
+    points: number,
+  ): void {
+    const inner = r * 0.45;
+    for (let i = 0; i < points * 2; i++) {
+      const rad = i % 2 === 0 ? r : inner;
+      const a = (Math.PI / points) * i - Math.PI / 2;
+      const px = x + Math.cos(a) * rad;
+      const py = y + Math.sin(a) * rad;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  }
+
+  /** Draw settlement/city markers (Phase 4): size + shape grow with tier. */
+  private drawSettlements(
+    ctx: CanvasRenderingContext2D,
+    model: WorldReadModel,
+    camera: Camera,
+    originX: number,
+    originY: number,
+  ): void {
+    for (const s of model.settlements) {
+      const x = originX + s.x * camera.zoom;
+      const y = originY + s.y * camera.zoom;
+      const size = (4 + s.tier * 4) * Math.max(0.8, camera.zoom);
+      // Camp = small dot; aldea = square; ciudad = star. Sacked = red tint.
+      const color = s.sacked ? 'hsl(10, 85%, 55%)' : 'hsl(40, 30%, 82%)';
+      ctx.fillStyle = color;
+      ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+      ctx.lineWidth = 1;
+      if (s.tier >= 2) {
+        ctx.beginPath();
+        this.starPath(ctx, x, y, size, 5);
+        ctx.fill();
+        ctx.stroke();
+      } else if (s.tier === 1) {
+        ctx.fillRect(x - size / 2, y - size / 2, size, size);
+        ctx.strokeRect(x - size / 2, y - size / 2, size, size);
+      } else {
+        ctx.beginPath();
+        ctx.arc(x, y, size / 2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      // City/aldea name label.
+      if (s.tier >= 1) {
+        ctx.fillStyle = 'rgba(230, 226, 214, 0.85)';
+        ctx.font = '500 10px Inter, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillText(s.name, x, y + size);
+        ctx.textAlign = 'start';
+        ctx.textBaseline = 'alphabetic';
+      }
+    }
+  }
+
+  /** Draw war indicators (Phase 4): a line between warring realms, hotter with
+   * the war phase (border=faint, raid=amber dashes, war=red). */
+  private drawWars(
+    ctx: CanvasRenderingContext2D,
+    model: WorldReadModel,
+    camera: Camera,
+    originX: number,
+    originY: number,
+  ): void {
+    for (const w of model.wars) {
+      const ax = originX + w.aX * camera.zoom;
+      const ay = originY + w.aY * camera.zoom;
+      const bx = originX + w.bX * camera.zoom;
+      const by = originY + w.bY * camera.zoom;
+      const color =
+        w.phase >= 3
+          ? 'rgba(235, 70, 60, 0.75)'
+          : w.phase === 2
+            ? 'rgba(235, 160, 60, 0.6)'
+            : 'rgba(200, 200, 90, 0.35)';
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = w.phase >= 3 ? 3 : 2;
+      ctx.setLineDash(w.phase >= 2 ? [6, 5] : [2, 6]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // A clash marker at the midpoint for an active war.
+      if (w.phase >= 3) {
+        const mx = (ax + bx) / 2;
+        const my = (ay + by) / 2;
+        this.drawStar(ctx, mx, my, 5, 'rgba(255, 90, 70, 0.9)');
       }
     }
   }

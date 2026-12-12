@@ -32,11 +32,12 @@ export interface PickResult {
 }
 
 /**
- * How beings are tinted (Phase 3 observer toggle, "marca = ideología"):
+ * How beings are tinted (observer toggle; cycles clan → ideology → nation):
  *   - 'clan': fill = clan hue, a secondary ring marks ideology (default).
  *   - 'ideology': fill = ideology hue (faith made the primary reading).
+ *   - 'nation': fill = realm banner hue (allegiance made the primary reading).
  */
-export type ColorMode = 'clan' | 'ideology';
+export type ColorMode = 'clan' | 'ideology' | 'nation';
 
 /**
  * A rendering backend. The sim state is pure data; the renderer only reads the

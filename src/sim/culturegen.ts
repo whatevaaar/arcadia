@@ -156,6 +156,47 @@ export function generateIdeologyName(phon: Phonology, rng: Rng): string {
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
+/**
+ * Generate a POLITY/nation name from a phonology (Phase 4). A realm name is a
+ * weighty invented root (2-3 syllables, strong codas for a monumental sound),
+ * rendered bare here; the Spanish framing ("el reino de …", "la liga …") is
+ * applied in the narrative/strings modules (i18n boundary, ADR-0006).
+ * Deterministic: callers fork a stream labelled by the polity's stable identity
+ * so a realm keeps its name across recomputations (ADR-0007 identity continuity).
+ */
+export function generatePolityName(phon: Phonology, rng: Rng): string {
+  const syllables = 2 + rng.nextInt(0, 2);
+  let name = '';
+  for (let s = 0; s < syllables; s++) {
+    name += rng.pick(phon.onsets);
+    name += rng.pick(phon.nuclei);
+    // Realms favour a hard coda on the final syllable for a monumental sound.
+    if (s === syllables - 1 || rng.nextFloat() < phon.codaChance + 0.3) {
+      name += rng.pick(phon.codas);
+    }
+  }
+  name = name.replace(/(.)\1{2,}/g, '$1$1');
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/**
+ * Generate a SETTLEMENT/place name from a phonology (Phase 4). A place name is a
+ * short invented root (1-2 syllables), rendered bare here; the Spanish tier word
+ * ("el campamento de …", "la aldea …", "la ciudad de …") is applied in the
+ * narrative/strings modules (i18n boundary, ADR-0006). Deterministic.
+ */
+export function generateSettlementName(phon: Phonology, rng: Rng): string {
+  const syllables = 1 + rng.nextInt(0, 2);
+  let name = '';
+  for (let s = 0; s < syllables; s++) {
+    name += rng.pick(phon.onsets);
+    name += rng.pick(phon.nuclei);
+    if (rng.nextFloat() < phon.codaChance) name += rng.pick(phon.codas);
+  }
+  name = name.replace(/(.)\1{2,}/g, '$1$1');
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
 /** Deterministically sample `count` distinct items from a pool (no repeats). */
 function sample<T>(rng: Rng, pool: readonly T[], count: number): T[] {
   const copy = pool.slice();

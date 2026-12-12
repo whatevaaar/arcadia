@@ -172,6 +172,8 @@ export class SmokeWorld implements SimLifecycle {
         clanId: -1,
         ideologyId: -1,
         ideologyHue: -1,
+        polityId: -1,
+        polityHue: -1,
       });
     });
 
@@ -182,13 +184,22 @@ export class SmokeWorld implements SimLifecycle {
       entities,
       clans: [],
       ideologies: [],
+      polities: [],
+      settlements: [],
+      wars: [],
       population: entities.length,
       clanCount: 0,
       ideologyCount: 0,
+      polityCount: 0,
       dominantIdeologyName: '',
       dominantIdeologyHue: -1,
       drama: 0,
       focusSlot: -1,
+      featuredArcKey: 'calm',
+      featuredArcSubject: '',
+      featuredArcOther: '',
+      pacing: 1,
+      pressure: 'none',
     };
   }
 

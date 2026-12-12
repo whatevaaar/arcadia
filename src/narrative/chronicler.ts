@@ -26,6 +26,13 @@ function rootRuleFor(event: SimEvent): string {
   return event.kind; // enum values match the grammar root rule names by construction.
 }
 
+/** Spanish tier words per the (English) settlement tier key (i18n boundary). */
+const TIER_WORDS: Record<string, string> = {
+  camp: 'campamento',
+  aldea: 'aldea',
+  ciudad: 'ciudad',
+};
+
 /**
  * Convert an age in TICKS to a human "años" phrase. The sim runs at 30 Hz and a
  * "year" of life is scaled for readability: we present age in whole in-world
@@ -53,18 +60,41 @@ export function renderEvent(event: SimEvent, opts: ChronicleOptions): string {
   const rng = Rng.fromSeed(`${opts.worldSalt}:ev:${event.id}`);
   const isClan = isClanEvent(event.kind);
   const isIdeology = isIdeologyEvent(event.kind);
+  const isPolityOrWar = isPolityEvent(event.kind) || isWarEvent(event.kind);
+  // A war-end line needs its outcome sub-phrase expanded first (so {realm}/{other}
+  // bind inside it); it is then substituted as the {outcome} slot.
+  let outcomeLine = '';
+  if (event.kind === EventKind.WarEnded) {
+    const outcomeKey = event.payload.outcome ?? 'peace';
+    outcomeLine = expandRule(
+      LIVE_FEED_GRAMMAR,
+      `outcome_${outcomeKey}`,
+      {
+        realm: event.payload.polityName ?? '',
+        other: event.payload.otherPolityName ?? '',
+      },
+      rng,
+    );
+  }
   const bindings: Bindings = {
     name: event.payload.name ?? '',
-    // {other} binds to the partner being (life), the second clan (clan), or the
-    // second faith (ideology), depending on the event family. This keeps the i18n
-    // boundary clean: the sim carries structured fields; the grammar names them.
+    // {other} binds to the partner being (life), the second clan (clan), the
+    // second faith (ideology), or the rival realm (polity/war), by event family.
+    // This keeps the i18n boundary clean: the sim carries structured fields; the
+    // grammar names them.
     other: isClan
       ? (event.payload.otherClanName ?? '')
       : isIdeology
         ? (event.payload.otherIdeologyName ?? '')
-        : (event.payload.otherName ?? ''),
+        : isPolityOrWar
+          ? (event.payload.otherPolityName ?? '')
+          : (event.payload.otherName ?? ''),
     clan: event.payload.clanName ?? '',
     ideology: event.payload.ideologyName ?? '',
+    realm: event.payload.polityName ?? '',
+    settlement: event.payload.settlementName ?? '',
+    tier: event.payload.settlementTier ? (TIER_WORDS[event.payload.settlementTier] ?? '') : '',
+    outcome: outcomeLine,
     child: event.payload.childName ?? '',
     size: event.payload.size !== undefined ? String(event.payload.size) : '',
     age: event.payload.age !== undefined ? ageToYears(event.payload.age, opts.ticksPerYear) : '',
@@ -93,7 +123,19 @@ export function isDramatic(kind: EventKind): boolean {
     kind === EventKind.ProphetRises ||
     kind === EventKind.Schism ||
     kind === EventKind.Martyrdom ||
-    kind === EventKind.IdeologyExtinct
+    kind === EventKind.IdeologyExtinct ||
+    // Phase 4: civilization + war are the headline-grade events.
+    kind === EventKind.PolityFounded ||
+    kind === EventKind.PolityUnion ||
+    kind === EventKind.PolityFractured ||
+    kind === EventKind.PolityCollapsed ||
+    kind === EventKind.SettlementCiudad ||
+    kind === EventKind.SettlementSacked ||
+    kind === EventKind.Raid ||
+    kind === EventKind.WarDeclared ||
+    kind === EventKind.WarHero ||
+    kind === EventKind.Conquest ||
+    kind === EventKind.WarEnded
   );
 }
 
@@ -122,5 +164,30 @@ export function isIdeologyEvent(kind: EventKind): boolean {
     kind === EventKind.IdeologyDeclines ||
     kind === EventKind.IdeologyExtinct ||
     kind === EventKind.Martyrdom
+  );
+}
+
+/** Whether an event kind is a Phase-4 polity/nation event. */
+export function isPolityEvent(kind: EventKind): boolean {
+  return (
+    kind === EventKind.PolityFounded ||
+    kind === EventKind.PolityClanJoined ||
+    kind === EventKind.PolityClanLeft ||
+    kind === EventKind.PolityUnion ||
+    kind === EventKind.PolityFractured ||
+    kind === EventKind.PolityCollapsed ||
+    kind === EventKind.PolityCrowned
+  );
+}
+
+/** Whether an event kind is a Phase-4 war/conflict event. */
+export function isWarEvent(kind: EventKind): boolean {
+  return (
+    kind === EventKind.BorderTension ||
+    kind === EventKind.Raid ||
+    kind === EventKind.WarDeclared ||
+    kind === EventKind.WarHero ||
+    kind === EventKind.Conquest ||
+    kind === EventKind.WarEnded
   );
 }

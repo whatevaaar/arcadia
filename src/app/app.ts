@@ -25,6 +25,9 @@ import { BiographyDrawer } from '../ui/biography-drawer.js';
 import { ClanSagaDrawer } from '../ui/clan-saga-drawer.js';
 import { IdeologyDrawer } from '../ui/ideology-drawer.js';
 import { IdeologyLegend } from '../ui/ideology-legend.js';
+import { NationDrawer } from '../ui/nation-drawer.js';
+import { SettlementDrawer } from '../ui/settlement-drawer.js';
+import { featuredArcHeadline } from '../ui/strings.js';
 import { renderEvent, isDramatic } from '../narrative/chronicler.js';
 import type { ChronicleOptions } from '../narrative/chronicler.js';
 import { FIXED_DT, SIM_HZ } from '../engine/time.js';
@@ -50,13 +53,22 @@ const EMPTY_MODEL: WorldReadModel = {
   entities: [],
   clans: [],
   ideologies: [],
+  polities: [],
+  settlements: [],
+  wars: [],
   population: 0,
   clanCount: 0,
   ideologyCount: 0,
+  polityCount: 0,
   dominantIdeologyName: '',
   dominantIdeologyHue: -1,
   drama: 0,
   focusSlot: -1,
+  featuredArcKey: 'calm',
+  featuredArcSubject: '',
+  featuredArcOther: '',
+  pacing: 1,
+  pressure: 'none',
 };
 
 /** Presentation scaling: how many ticks map to one displayed "año". The sim runs
@@ -74,6 +86,8 @@ export class App {
   private biography: BiographyDrawer;
   private saga: ClanSagaDrawer;
   private ideologyDrawer: IdeologyDrawer;
+  private nationDrawer: NationDrawer;
+  private settlementDrawer: SettlementDrawer;
   private legend: IdeologyLegend;
   private loop: Loop;
 
@@ -84,7 +98,11 @@ export class App {
   private selectedClanId: number | null = null;
   /** The ideology whose page is currently open, or null. */
   private selectedIdeologyId: number | null = null;
-  /** How beings are tinted (clan hue vs ideology hue), Phase 3. */
+  /** The polity whose nation page is currently open, or null. */
+  private selectedPolityId: number | null = null;
+  /** The settlement whose page is currently open, or null. */
+  private selectedSettlementId: number | null = null;
+  /** How beings are tinted (clan/ideology/nation cycle). */
   private colorMode: ColorMode = 'clan';
   private chronicleOpts: ChronicleOptions;
 
@@ -127,6 +145,7 @@ export class App {
         onClose: () => this.closeBiography(),
         onOpenClan: (clanId) => this.openClan(clanId),
         onOpenIdeology: (ideologyId) => this.openIdeology(ideologyId),
+        onOpenRealm: (polityId) => this.openNation(polityId),
       },
       this.chronicleOpts,
       TICKS_PER_YEAR,
@@ -138,6 +157,7 @@ export class App {
         onClose: () => this.closeSaga(),
         onFocusMember: (slot) => this.focusOn(slot),
         onOpenClan: (clanId) => this.openClan(clanId),
+        onOpenRealm: (polityId) => this.openNation(polityId),
       },
       this.chronicleOpts,
       TICKS_PER_YEAR,
@@ -149,6 +169,29 @@ export class App {
         onClose: () => this.closeIdeology(),
         onFocusMember: (slot) => this.focusOn(slot),
         onOpenIdeology: (ideologyId) => this.openIdeology(ideologyId),
+        onOpenRealm: (polityId) => this.openNation(polityId),
+      },
+      this.chronicleOpts,
+      TICKS_PER_YEAR,
+    );
+
+    this.nationDrawer = new NationDrawer(
+      container,
+      {
+        onClose: () => this.closeNation(),
+        onFocusMember: (slot) => this.focusOn(slot),
+        onOpenClan: (clanId) => this.openClan(clanId),
+        onOpenIdeology: (ideologyId) => this.openIdeology(ideologyId),
+      },
+      this.chronicleOpts,
+      TICKS_PER_YEAR,
+    );
+
+    this.settlementDrawer = new SettlementDrawer(
+      container,
+      {
+        onClose: () => this.closeSettlement(),
+        onOpenRealm: (polityId) => this.openNation(polityId),
       },
       this.chronicleOpts,
       TICKS_PER_YEAR,
@@ -210,10 +253,14 @@ export class App {
     this.selectedEntityId = null;
     this.selectedClanId = null;
     this.selectedIdeologyId = null;
+    this.selectedPolityId = null;
+    this.selectedSettlementId = null;
     this.chronicle.clear();
     this.biography.hide();
     this.saga.hide();
     this.ideologyDrawer.hide();
+    this.nationDrawer.hide();
+    this.settlementDrawer.hide();
     this.legend.clear();
     this.refreshControls();
   }
@@ -245,6 +292,8 @@ export class App {
     this.refreshBiography();
     this.refreshSaga();
     this.refreshIdeology();
+    this.refreshNation();
+    this.refreshSettlement();
     this.legend.update(this.currentModel.ideologies);
     this.refreshControls();
   }
@@ -277,23 +326,28 @@ export class App {
   }
 
   private refreshControls(): void {
+    const m = this.currentModel;
     this.controls.update({
       seed: this.seed,
-      tick: this.currentModel.tick,
-      population: this.currentModel.population,
-      clanCount: this.currentModel.clanCount,
-      ideologyCount: this.currentModel.ideologyCount,
-      dominantIdeologyName: this.currentModel.dominantIdeologyName,
+      tick: m.tick,
+      population: m.population,
+      clanCount: m.clanCount,
+      ideologyCount: m.ideologyCount,
+      polityCount: m.polityCount,
+      dominantIdeologyName: m.dominantIdeologyName,
       paused: this.loop.isPaused(),
       speed: this.speed,
-      drama: this.currentModel.drama,
+      drama: m.drama,
       colorMode: this.colorMode,
+      headline: featuredArcHeadline(m.featuredArcKey, m.featuredArcSubject, m.featuredArcOther),
+      pressure: m.pressure,
     });
   }
 
-  /** Toggle how beings are tinted: clan hue <-> ideology hue (Phase 3). */
+  /** Cycle how beings are tinted: clan → ideology → nation (brief §UI view toggle). */
   private toggleColorMode(): void {
-    this.colorMode = this.colorMode === 'clan' ? 'ideology' : 'clan';
+    this.colorMode =
+      this.colorMode === 'clan' ? 'ideology' : this.colorMode === 'ideology' ? 'nation' : 'clan';
     this.renderer.setColorMode(this.colorMode);
     this.refreshControls();
   }
@@ -376,6 +430,54 @@ export class App {
     this.ideologyDrawer.show(page);
   }
 
+  /** Open a realm's nation page (Phase 4). */
+  private openNation(polityId: number): void {
+    const page = this.sim.nationPageOf(polityId);
+    if (page === null) return;
+    this.selectedPolityId = polityId;
+    this.nationDrawer.show(page);
+  }
+
+  private closeNation(): void {
+    this.selectedPolityId = null;
+    this.nationDrawer.hide();
+  }
+
+  /** Keep the open nation page in sync with the (recomputed) derived realm. */
+  private refreshNation(): void {
+    if (this.selectedPolityId === null) return;
+    const page = this.sim.nationPageOf(this.selectedPolityId);
+    if (page === null) {
+      this.closeNation();
+      return;
+    }
+    this.nationDrawer.show(page);
+  }
+
+  /** Open a settlement's page (Phase 4). */
+  private openSettlement(settlementId: number): void {
+    const page = this.sim.settlementPageOf(settlementId);
+    if (page === null) return;
+    this.selectedSettlementId = settlementId;
+    this.settlementDrawer.show(page);
+  }
+
+  private closeSettlement(): void {
+    this.selectedSettlementId = null;
+    this.settlementDrawer.hide();
+  }
+
+  /** Keep the open settlement page in sync with the derived settlement. */
+  private refreshSettlement(): void {
+    if (this.selectedSettlementId === null) return;
+    const page = this.sim.settlementPageOf(this.selectedSettlementId);
+    if (page === null) {
+      this.closeSettlement();
+      return;
+    }
+    this.settlementDrawer.show(page);
+  }
+
   // --- Camera / viewport / picking ------------------------------------------
 
   private viewport(): Viewport {
@@ -401,14 +503,17 @@ export class App {
 
   private handleClick(ev: MouseEvent): void {
     const target = ev.target as HTMLElement | null;
-    // Ignore clicks on the top bar / chronicle / biography chrome.
+    // Ignore clicks on the top bar / chronicle / drawer chrome.
     if (target !== null) {
       if (
         target.closest('.arcadia-topbar') !== null ||
+        target.closest('.arcadia-headline') !== null ||
         target.closest('.arcadia-chronicle') !== null ||
         target.closest('.arcadia-bio') !== null ||
         target.closest('.arcadia-saga') !== null ||
         target.closest('.arcadia-ideology') !== null ||
+        target.closest('.arcadia-nation') !== null ||
+        target.closest('.arcadia-settlement') !== null ||
         target.closest('.arcadia-legend') !== null
       ) {
         return;
@@ -423,15 +528,25 @@ export class App {
       this.focusOn(result.entityId);
       return;
     }
-    // No being hit: did the click land in a clan's territory? If so, open its
-    // saga (clicking a clan label/territory, brief §clan saga). Convert the
-    // screen point back to world space using the inverse camera transform.
+    // No being hit: resolve the world-space point and try macro structures in
+    // order of specificity — a settlement/city marker, then a realm territory,
+    // then a clan territory (brief §click a realm/city → its page).
     const cam = this.camera();
     const vp = this.viewport();
     const originX = vp.width / 2 - cam.centerX * cam.zoom;
     const originY = vp.height / 2 - cam.centerY * cam.zoom;
     const worldX = (sx - originX) / cam.zoom;
     const worldY = (sy - originY) / cam.zoom;
+    const settlementId = this.sim.settlementAt(worldX, worldY);
+    if (settlementId >= 0) {
+      this.openSettlement(settlementId);
+      return;
+    }
+    const polityId = this.sim.polityAt(worldX, worldY);
+    if (polityId >= 0) {
+      this.openNation(polityId);
+      return;
+    }
     const clanId = this.sim.clanAt(worldX, worldY);
     if (clanId >= 0) {
       this.openClan(clanId);
@@ -440,6 +555,8 @@ export class App {
     this.closeBiography();
     this.closeSaga();
     this.closeIdeology();
+    this.closeNation();
+    this.closeSettlement();
   }
 
   /** The currently selected entity id (for tests / debugging). */
@@ -456,6 +573,8 @@ export class App {
     this.biography.dispose();
     this.saga.dispose();
     this.ideologyDrawer.dispose();
+    this.nationDrawer.dispose();
+    this.settlementDrawer.dispose();
     this.legend.dispose();
     this.renderer.dispose();
     this.sim.dispose();

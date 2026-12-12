@@ -51,6 +51,13 @@ export interface BeingBiography {
   readonly ideologyName: string;
   /** Whether this being is the prophet/founder of its ideology. */
   readonly isProphet: boolean;
+  // --- Phase 4: civilization ------------------------------------------------
+  /** The realm (polity) the being belongs to via its clan, or -1. */
+  readonly polityId: number;
+  /** The realm's display name, or '' if unaffiliated. */
+  readonly polityName: string;
+  /** Whether this being is the ruler of its realm. */
+  readonly isRuler: boolean;
 }
 
 /** One of a being's strongest affinity ties, for the biography. */

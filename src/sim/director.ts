@@ -308,6 +308,338 @@ const EMPTY_IDEOLOGY_READOUT: IdeologyDramaReadout = {
   thread: 'none',
 };
 
+// ===========================================================================
+// Phase 4: the FULL Director — featured-arc selection across all scales,
+// deterministic pacing, and seeded environmental pressure injection.
+// ===========================================================================
+
+/** The scale at which the leading storyline is playing out. */
+export type ArcScale = 'individual' | 'clan' | 'faith' | 'nation' | 'war';
+
+/**
+ * The featured arc: the single leading storyline the Director spotlights, chosen
+ * by scoring the narrative potential of every scale. A stable English `key`
+ * drives the Spanish headline (i18n boundary, ADR-0006). The `focusSlot` nudges
+ * the camera; the `subjectId`/`otherId` name the macro structure(s) involved.
+ */
+export interface FeaturedArc {
+  /** The scale of the leading thread. */
+  readonly scale: ArcScale;
+  /** A stable English key for the headline grammar (e.g. 'warDeclared'). */
+  readonly key: FeaturedArcKey;
+  /** The narrative-potential score that won (for debugging/tuning). */
+  readonly score: number;
+  /** A being slot to focus the camera on, or -1. */
+  readonly focusSlot: number;
+  /** The leading macro-structure id (clan/faith/nation/war relation), or -1. */
+  readonly subjectId: number;
+  /** A secondary macro-structure id (the rival realm in a war), or -1. */
+  readonly otherId: number;
+  /** The primary name for the headline (person/realm/faith), or ''. */
+  readonly subjectName: string;
+  /** The secondary name for the headline (rival realm), or ''. */
+  readonly otherName: string;
+}
+
+/** The stable headline keys the featured-arc grammar renders (Spanish). */
+export type FeaturedArcKey =
+  | 'calm' // nothing much is happening (low drama)
+  | 'warRaging' // an open war between realms
+  | 'warBrewing' // a raid/border tension escalating
+  | 'realmRising' // a nation federating / a dominant realm
+  | 'realmFalling' // a realm fracturing / collapsing
+  | 'cityRising' // a settlement grew to a city
+  | 'greatSchism' // a faith schism underway
+  | 'crusade' // a fervent faith expanding
+  | 'risingLeader' // a prominent individual on the ascent
+  | 'lastDays'; // a frail elder / dwindling population
+
+/** The macro signals the featured-arc selector scores (all optional/defaulted). */
+export interface FeaturedArcInput {
+  /** Peak individual salience + the focused being slot + its name. */
+  readonly peakSalience: number;
+  readonly focusSlot: number;
+  readonly focusName: string;
+  /** The hottest war: phase (0..3), realm names/ids, casualties. */
+  readonly warPhase: number;
+  readonly warRelationId: number;
+  readonly warAId: number;
+  readonly warBId: number;
+  readonly warAName: string;
+  readonly warBName: string;
+  readonly warCasualties: number;
+  /** Nation signals: rising realm (largest/newest) + a falling realm. */
+  readonly risingRealmId: number;
+  readonly risingRealmName: string;
+  readonly risingRealmShare: number; // share of world population
+  readonly realmFell: boolean; // a realm fractured/collapsed this window
+  readonly fallenRealmName: string;
+  /** A settlement reached ciudad this window. */
+  readonly newCityId: number;
+  readonly newCityName: string;
+  /** Faith signals (from the ideological thread + fervour). */
+  readonly recentSchisms: number;
+  readonly crusadeShare: number; // dominant faith share
+  readonly crusadeFervour: number;
+  readonly topFaithId: number;
+  readonly topFaithName: string;
+  /** World peril (low mean health / near-extinction). */
+  readonly peril: number;
+}
+
+/**
+ * Select the single FEATURED ARC: score the narrative potential of each scale
+ * and return the winner (pure, deterministic). The priority encodes "narrative
+ * wins" (ADR-0006): a live war beats a brewing one beats a realm rising/falling
+ * beats a new city beats a schism/crusade beats an individual arc beats calm.
+ * Scores are explicit weights so this is empirically tunable.
+ */
+export function selectFeaturedArc(w: FeaturedArcInput): FeaturedArc {
+  interface Cand {
+    scale: ArcScale;
+    key: FeaturedArcKey;
+    score: number;
+    focusSlot: number;
+    subjectId: number;
+    otherId: number;
+    subjectName: string;
+    otherName: string;
+  }
+  const cands: Cand[] = [];
+
+  // War — the most dramatic macro event. Open war scores highest; a brewing
+  // raid/tension scores lower. Casualties amplify.
+  if (w.warPhase >= 3) {
+    cands.push({
+      scale: 'war',
+      key: 'warRaging',
+      score: 3.0 + clamp01(w.warCasualties / 20),
+      focusSlot: w.focusSlot,
+      subjectId: w.warAId,
+      otherId: w.warBId,
+      subjectName: w.warAName,
+      otherName: w.warBName,
+    });
+  } else if (w.warPhase === 2) {
+    cands.push({
+      scale: 'war',
+      key: 'warBrewing',
+      score: 2.2 + clamp01(w.warCasualties / 20),
+      focusSlot: w.focusSlot,
+      subjectId: w.warAId,
+      otherId: w.warBId,
+      subjectName: w.warAName,
+      otherName: w.warBName,
+    });
+  } else if (w.warPhase === 1) {
+    cands.push({
+      scale: 'war',
+      key: 'warBrewing',
+      score: 1.4,
+      focusSlot: w.focusSlot,
+      subjectId: w.warAId,
+      otherId: w.warBId,
+      subjectName: w.warAName,
+      otherName: w.warBName,
+    });
+  }
+
+  // Nation — a realm falling is more dramatic than one merely rising.
+  if (w.realmFell) {
+    cands.push({
+      scale: 'nation',
+      key: 'realmFalling',
+      score: 2.1,
+      focusSlot: -1,
+      subjectId: -1,
+      otherId: -1,
+      subjectName: w.fallenRealmName,
+      otherName: '',
+    });
+  }
+  if (w.risingRealmId >= 0) {
+    cands.push({
+      scale: 'nation',
+      key: 'realmRising',
+      score: 1.5 + clamp01((w.risingRealmShare - 0.2) / 0.5),
+      focusSlot: w.focusSlot,
+      subjectId: w.risingRealmId,
+      otherId: -1,
+      subjectName: w.risingRealmName,
+      otherName: '',
+    });
+  }
+
+  // A new city is a legible milestone.
+  if (w.newCityId >= 0) {
+    cands.push({
+      scale: 'nation',
+      key: 'cityRising',
+      score: 1.7,
+      focusSlot: -1,
+      subjectId: w.newCityId,
+      otherId: -1,
+      subjectName: w.newCityName,
+      otherName: '',
+    });
+  }
+
+  // Faith — a schism, or a crusading dominant faith.
+  if (w.recentSchisms >= 1) {
+    cands.push({
+      scale: 'faith',
+      key: 'greatSchism',
+      score: 1.8,
+      focusSlot: -1,
+      subjectId: w.topFaithId,
+      otherId: -1,
+      subjectName: w.topFaithName,
+      otherName: '',
+    });
+  }
+  if (w.crusadeShare >= 0.5 && w.crusadeFervour >= 0.55) {
+    cands.push({
+      scale: 'faith',
+      key: 'crusade',
+      score: 1.6,
+      focusSlot: -1,
+      subjectId: w.topFaithId,
+      otherId: -1,
+      subjectName: w.topFaithName,
+      otherName: '',
+    });
+  }
+
+  // World peril (near-extinction / collective struggle).
+  if (w.peril >= 0.6) {
+    cands.push({
+      scale: 'individual',
+      key: 'lastDays',
+      score: 1.3 + w.peril,
+      focusSlot: w.focusSlot,
+      subjectId: -1,
+      otherId: -1,
+      subjectName: w.focusName,
+      otherName: '',
+    });
+  }
+
+  // An individual on the ascent (a compelling protagonist).
+  if (w.peakSalience >= 3 && w.focusSlot >= 0) {
+    cands.push({
+      scale: 'individual',
+      key: 'risingLeader',
+      score: 1.0 + clamp01((w.peakSalience - 3) / 4),
+      focusSlot: w.focusSlot,
+      subjectId: -1,
+      otherId: -1,
+      subjectName: w.focusName,
+      otherName: '',
+    });
+  }
+
+  // Pick the highest score; ties break by scale priority then subjectId for
+  // determinism. A calm fallback if nothing scored.
+  if (cands.length === 0) {
+    return {
+      scale: 'individual',
+      key: 'calm',
+      score: 0,
+      focusSlot: w.focusSlot,
+      subjectId: -1,
+      otherId: -1,
+      subjectName: w.focusName,
+      otherName: '',
+    };
+  }
+  const scaleRank: Record<ArcScale, number> = {
+    war: 4,
+    nation: 3,
+    faith: 2,
+    individual: 1,
+    clan: 0,
+  };
+  cands.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (scaleRank[b.scale] !== scaleRank[a.scale]) return scaleRank[b.scale] - scaleRank[a.scale];
+    return a.subjectId - b.subjectId;
+  });
+  const win = cands[0] as Cand;
+  return {
+    scale: win.scale,
+    key: win.key,
+    score: win.score,
+    focusSlot: win.focusSlot,
+    subjectId: win.subjectId,
+    otherId: win.otherId,
+    subjectName: win.subjectName,
+    otherName: win.otherName,
+  };
+}
+
+/**
+ * Pacing suggestion (ADR-0005/0006): a PRESENTATION-ONLY ticks-per-frame hint the
+ * loop may use to fast-forward dull stretches and slow on drama. It never changes
+ * the fixed step or the sim trajectory — only how fast identical ticks are shown.
+ * Low drama → speed up (watch boredom fly by); a spike (war/schism/fall) → slow to
+ * 1× so the observer catches it. Pure function of the drama score + featured arc.
+ */
+export function pacingSuggestion(drama: number, arc: FeaturedArc): number {
+  // A hot arc pins pacing to 1× so a war/fall/schism is never skimmed past.
+  if (arc.scale === 'war' || arc.key === 'realmFalling' || arc.key === 'greatSchism') return 1;
+  if (drama >= 0.55) return 1;
+  if (drama >= 0.4) return 2;
+  if (drama >= 0.25) return 4;
+  return 8; // a sleepy world: fly through it
+}
+
+/** The kind of seeded environmental pressure the Director may inject. */
+export type EnvironmentalPressure = 'none' | 'drought' | 'abundance';
+
+/** Inputs to the seeded-pressure decision (pure; the RNG is seeded + in-sim). */
+export interface PressureInput {
+  /** Ticks since the last pressure injection (so they are spaced out). */
+  readonly ticksSinceLast: number;
+  /** A trailing-window drama average in [0,1] (low → stagnation). */
+  readonly dramaAverage: number;
+  /** Population vs carrying capacity (load), to pick drought vs abundance. */
+  readonly load: number;
+}
+
+/** Tunables for the seeded-pressure controller (subset of WorldConfig). */
+export interface PressureConfig {
+  /** Min ticks between injections (so pressure is an occasional shock). */
+  readonly minGapTicks: number;
+  /** Drama average BELOW which the world is deemed stagnant (a trigger). */
+  readonly stagnationDrama: number;
+  /** Probability of actually injecting when stagnant + eligible (seeded). */
+  readonly injectChance: number;
+}
+
+/**
+ * Decide whether to inject SEEDED environmental pressure to break a stall
+ * (ADR-0006). This is a sanctioned, DETERMINISTIC input to the sim (it is drawn
+ * from the seeded RNG and state and is part of the hash), NOT an out-of-band
+ * hack. When the world has flatlined (low trailing drama) and enough time has
+ * passed since the last shock, the Director may trigger a drought (when the world
+ * is crowded, to force scarcity → conflict) or an abundance (when sparse, to spur
+ * growth). Returns 'none' when it does not fire.
+ *
+ * `roll` is a seeded value in [0,1) the caller draws from the forked sim RNG.
+ */
+export function decidePressure(
+  w: PressureInput,
+  cfg: PressureConfig,
+  roll: number,
+): EnvironmentalPressure {
+  if (w.ticksSinceLast < cfg.minGapTicks) return 'none';
+  if (w.dramaAverage > cfg.stagnationDrama) return 'none';
+  if (roll > cfg.injectChance) return 'none';
+  // A crowded, stagnant world gets a drought (scarcity → movement, conflict);
+  // a sparse, stagnant world gets abundance (spur reproduction + clustering).
+  return w.load >= 0.55 ? 'drought' : 'abundance';
+}
+
 function clamp01(x: number): number {
   return x < 0 ? 0 : x > 1 ? 1 : x;
 }

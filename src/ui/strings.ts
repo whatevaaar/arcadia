@@ -107,6 +107,54 @@ export const UI_STRINGS = {
   bioFaith: 'fe',
   bioNoFaith: 'sin fe',
   bioProphet: 'profeta',
+
+  // Biography civilization section (Phase 4).
+  bioRealm: 'reino',
+  bioNoRealm: 'sin reino',
+  bioRuler: 'soberano',
+
+  // Nation page drawer (Phase 4).
+  nationClose: 'cerrar',
+  nationFounded: 'fundado',
+  nationPopulation: 'población',
+  nationCapital: 'capital',
+  nationNoCapital: 'sin capital',
+  nationFaith: 'fe dominante',
+  nationNoFaith: 'sin fe dominante',
+  nationRuler: 'soberano',
+  nationNoRuler: 'sin soberano',
+  nationClans: 'clanes miembros',
+  nationNotables: 'figuras notables',
+  nationWars: 'guerras',
+  nationNoWars: 'sin guerras conocidas',
+  nationGrowth: 'población en el tiempo',
+  nationEvents: 'crónica del reino',
+  nationNoEvents: 'aún sin crónica',
+  nationRulerTag: 'soberano',
+
+  // Settlement page drawer (Phase 4).
+  settlementClose: 'cerrar',
+  settlementFounded: 'fundado',
+  settlementTier: 'rango',
+  settlementPopulation: 'población',
+  settlementPeak: 'apogeo',
+  settlementRealm: 'reino',
+  settlementNoRealm: 'sin reino',
+  settlementCapitalTag: 'capital',
+  settlementSackedTag: 'saqueada',
+  settlementGrowth: 'población en el tiempo',
+  settlementEvents: 'crónica del asentamiento',
+  settlementNoEvents: 'aún sin crónica',
+
+  // Top bar + render toggles (Phase 4).
+  realmsLabel: 'reinos',
+  headlineLabel: 'titular',
+  colorByNation: 'color: reino',
+  pressureDrought: 'sequía',
+  pressureAbundance: 'abundancia',
+
+  // Ideology page: carrier realms (Phase 4).
+  ideoRealms: 'reinos que la portan',
 } as const;
 
 /** Spanish labels for the heritable genes (display order matches GENE_KEYS). */
@@ -201,4 +249,55 @@ export function formatSpeed(multiplier: number): string {
 /** Format a [0,1] value as a percentage string, e.g. "72%". */
 export function formatPercent(value: number): string {
   return `${Math.round(value * 100)}%`;
+}
+
+/** Spanish settlement tier words by tier index (0=camp,1=aldea,2=ciudad). */
+export const SETTLEMENT_TIER_LABELS: readonly string[] = ['campamento', 'aldea', 'ciudad'];
+
+/** A settlement tier label by index, with a fallback. */
+export function settlementTierLabel(tier: number): string {
+  return SETTLEMENT_TIER_LABELS[tier] ?? 'asentamiento';
+}
+
+/** Spanish labels for a war relation's active phase / concluded outcome key. */
+export const WAR_STATE_LABELS: Readonly<Record<string, string>> = {
+  tension: 'tensión fronteriza',
+  raid: 'incursiones',
+  war: 'guerra abierta',
+  peace: 'en paz',
+  victory: 'victoria',
+  exhaustion: 'por agotamiento',
+};
+
+/** A war-state label by key, with a fallback. */
+export function warStateLabel(key: string): string {
+  return WAR_STATE_LABELS[key] ?? key;
+}
+
+/** The Spanish featured-arc headline per stable key (ADR-0006 i18n boundary).
+ * Each is a template with {a} = the primary name, {b} = a secondary name. */
+export const FEATURED_ARC_HEADLINES: Readonly<Record<string, string>> = {
+  calm: 'La pradera respira en calma.',
+  warRaging: 'Guerra abierta: {a} contra {b}.',
+  warBrewing: 'Tambores de guerra entre {a} y {b}.',
+  realmRising: 'Se alza un reino: {a}.',
+  realmFalling: 'Se desmorona un reino: {a}.',
+  cityRising: 'Florece una ciudad: {a}.',
+  greatSchism: 'Un gran cisma sacude {a}.',
+  crusade: 'La fe {a} se expande como cruzada.',
+  risingLeader: 'Asciende una figura: {a}.',
+  lastDays: 'Días aciagos: la vida pende de un hilo.',
+};
+
+/** Compose the Spanish headline for a featured arc key + names. */
+export function featuredArcHeadline(key: string, subject: string, other: string): string {
+  const template = FEATURED_ARC_HEADLINES[key] ?? FEATURED_ARC_HEADLINES.calm ?? '';
+  return template.replace('{a}', subject || '—').replace('{b}', other || '—');
+}
+
+/** The Spanish label for the active seeded environmental pressure, or ''. */
+export function pressureLabel(pressure: string): string {
+  if (pressure === 'drought') return UI_STRINGS.pressureDrought;
+  if (pressure === 'abundance') return UI_STRINGS.pressureAbundance;
+  return '';
 }

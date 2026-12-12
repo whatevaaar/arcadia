@@ -13,7 +13,7 @@ import type { Disposable } from '../engine/lifecycle.js';
 import { SPEED_STEPS } from '../engine/time.js';
 import type { SpeedStep } from '../engine/time.js';
 import type { ColorMode } from '../render/renderer.js';
-import { UI_STRINGS, formatSpeed, formatPercent } from './strings.js';
+import { UI_STRINGS, formatSpeed, formatPercent, pressureLabel } from './strings.js';
 
 /** Callbacks the controls invoke in response to observer actions. */
 export interface ControlCallbacks {
@@ -35,14 +35,20 @@ export interface ControlState {
   readonly clanCount: number;
   /** Number of distinguishable ideologies (Phase 3). */
   readonly ideologyCount: number;
+  /** Number of realms/polities (Phase 4). */
+  readonly polityCount: number;
   /** The dominant faith's name (Phase 3), or '' if none. */
   readonly dominantIdeologyName: string;
   readonly paused: boolean;
   readonly speed: SpeedStep;
   /** The Director's drama score in [0,1] (ADR-0006 readout). */
   readonly drama: number;
-  /** The current being-tint mode (Phase 3 toggle). */
+  /** The current being-tint mode (clan/ideology/nation toggle). */
   readonly colorMode: ColorMode;
+  /** The Director's featured-arc headline (Spanish), for the top bar banner. */
+  readonly headline: string;
+  /** The active seeded environmental pressure key ('none'/'drought'/'abundance'). */
+  readonly pressure: string;
 }
 
 function button(label: string, className: string): HTMLButtonElement {
@@ -60,8 +66,11 @@ export class Controls implements Disposable {
   private readonly popValue: HTMLSpanElement;
   private readonly clansValue: HTMLSpanElement;
   private readonly ideologiesValue: HTMLSpanElement;
+  private readonly realmsValue: HTMLSpanElement;
   private readonly faithValue: HTMLSpanElement;
   private readonly dramaValue: HTMLSpanElement;
+  private readonly pressureValue: HTMLSpanElement;
+  private readonly headlineValue: HTMLSpanElement;
   private readonly pauseButton: HTMLButtonElement;
   private readonly colorModeButton: HTMLButtonElement;
   private readonly speedButtons: Map<SpeedStep, HTMLButtonElement> = new Map();
@@ -116,8 +125,10 @@ export class Controls implements Disposable {
       `${UI_STRINGS.ideologiesLabel}:`,
       'arcadia-ideologies',
     );
+    this.realmsValue = this.appendReadout(`${UI_STRINGS.realmsLabel}:`, 'arcadia-realms');
     this.faithValue = this.appendReadout(`${UI_STRINGS.faithLabel}:`, 'arcadia-faith');
     this.dramaValue = this.appendReadout(`${UI_STRINGS.dramaLabel}:`, 'arcadia-drama');
+    this.pressureValue = this.appendReadout('', 'arcadia-pressure');
 
     this.copyButton = button(UI_STRINGS.copyWorld, 'arcadia-btn');
     this.copyButton.addEventListener('click', () => callbacks.onCopyWorld());
@@ -132,6 +143,19 @@ export class Controls implements Disposable {
     this.root.appendChild(source);
 
     container.appendChild(this.root);
+
+    // The featured-arc headline: a prominent banner below the top bar so the
+    // session reads as a story (brief §Director: "featured storyline" element).
+    const headline = document.createElement('div');
+    headline.className = 'arcadia-headline';
+    const headLabel = document.createElement('span');
+    headLabel.className = 'arcadia-headline-label';
+    headLabel.textContent = `${UI_STRINGS.headlineLabel}:`;
+    this.headlineValue = document.createElement('span');
+    this.headlineValue.className = 'arcadia-headline-text';
+    headline.appendChild(headLabel);
+    headline.appendChild(this.headlineValue);
+    container.appendChild(headline);
   }
 
   private appendReadout(label: string, valueClass: string): HTMLSpanElement {
@@ -155,12 +179,22 @@ export class Controls implements Disposable {
     this.popValue.textContent = String(state.population);
     this.clansValue.textContent = String(state.clanCount);
     this.ideologiesValue.textContent = String(state.ideologyCount);
+    this.realmsValue.textContent = String(state.polityCount);
     this.faithValue.textContent =
       state.dominantIdeologyName !== '' ? state.dominantIdeologyName : UI_STRINGS.none;
     this.dramaValue.textContent = formatPercent(state.drama);
+    // Seeded environmental pressure badge (drought/abundance), hidden when none.
+    const pressure = pressureLabel(state.pressure);
+    this.pressureValue.textContent = pressure;
+    this.pressureValue.parentElement?.classList.toggle('arcadia-hidden', pressure === '');
+    this.headlineValue.textContent = state.headline;
     this.pauseButton.textContent = state.paused ? UI_STRINGS.resume : UI_STRINGS.pause;
     this.colorModeButton.textContent =
-      state.colorMode === 'ideology' ? UI_STRINGS.colorByIdeology : UI_STRINGS.colorByClan;
+      state.colorMode === 'ideology'
+        ? UI_STRINGS.colorByIdeology
+        : state.colorMode === 'nation'
+          ? UI_STRINGS.colorByNation
+          : UI_STRINGS.colorByClan;
     for (const [step, b] of this.speedButtons) {
       b.classList.toggle('arcadia-active', step === state.speed && !state.paused);
     }

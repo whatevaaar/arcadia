@@ -214,4 +214,161 @@ export const LIVE_FEED_GRAMMAR: Grammar = {
     'Muere {name}, y su memoria endurece la creencia de {ideology}.',
     '{name} parte, pero su sacrificio consagra a {ideology} entre los suyos.',
   ],
+
+  // --- Phase 4: civilization / polities (nations) --------------------------
+  // {realm} = polity name, {other} = a second realm, {name} = the ruler.
+  polity_founded: [
+    'Varios clanes se federan y alza su estandarte un nuevo reino: {realm}, #realm_birth#.',
+    'Nace una nación en la pradera: {realm}, forjada por la alianza de clanes.',
+    'Los clanes afines juran lealtad común y fundan {realm}.',
+    'Bajo un mismo pendón se unen los clanes: así surge {realm}, y {name} lo encabeza.',
+  ],
+  realm_birth: [
+    'unida por la fe, la sangre y un enemigo común',
+    'una liga de clanes que comparten credo y frontera',
+    'un pacto que funde pueblos en una sola corona',
+    'quienes antes marchaban solos ahora alzan un mismo estandarte',
+  ],
+
+  polity_clan_joined: [
+    'Un clan más jura lealtad a {realm} y engrosa sus filas.',
+    'Crece {realm}: un nuevo clan se suma a su causa.',
+    'Otro pueblo abraza el estandarte de {realm}.',
+    'Se amplía el reino de {realm} con un clan recién federado.',
+  ],
+
+  polity_clan_left: [
+    'Un clan rompe su juramento y abandona a {realm}.',
+    'Mengua {realm}: uno de sus clanes sigue su propio camino.',
+    'Se resquebraja la lealtad en {realm}; un pueblo se marcha.',
+    'Un clan reniega del pendón de {realm} y se desliga.',
+  ],
+
+  polity_union: [
+    'Dos coronas se funden en una: {other} se suma a {realm}.',
+    'La unión de {realm} y {other} forja un reino mayor.',
+    'Cae la frontera entre {realm} y {other}; ahora son una sola nación.',
+    'Se abrazan {realm} y {other} bajo un mismo estandarte.',
+  ],
+
+  polity_fractured: [
+    'Una grieta parte {realm}: de ella nace {other}.',
+    'Se escinde {realm}; los disidentes fundan {other}.',
+    'Lo que era un reino se quiebra en dos: {realm} y {other}.',
+    'El pendón de {realm} se desgarra; surge {other}.',
+  ],
+
+  polity_collapsed: [
+    'Se derrumba {realm}; su estandarte cae y su nombre pasa a la memoria.',
+    'Nada queda ya de {realm}: la nación se disuelve.',
+    'El reino de {realm} se desmorona y se dispersa.',
+    'Cae para siempre {realm}; sus clanes vuelven a vagar sin corona.',
+  ],
+
+  polity_crowned: [
+    '{name} ciñe la corona de {realm} y se alza como su guía.',
+    'Un nuevo soberano gobierna {realm}: {name}.',
+    '{name} asciende al trono de {realm}.',
+    'Aclaman a {name} como cabeza de {realm}.',
+  ],
+
+  // --- Phase 4: settlements / cities ---------------------------------------
+  // {settlement} = place name, {tier} = tier word, {size} = population.
+  settlement_founded: [
+    'Se levanta un campamento donde antes no había nada: {settlement}.',
+    'Un puñado de seres echa raíces y nace {settlement}.',
+    'Brota un asentamiento en la pradera: {settlement}.',
+    'Donde muchos se reúnen surge {settlement}, primer rescoldo de un hogar.',
+  ],
+
+  settlement_aldea: [
+    '{settlement} crece y se vuelve aldea.',
+    'El campamento de {settlement} prospera hasta convertirse en aldea.',
+    'Ya es aldea {settlement}: sus calles se pueblan.',
+    'De campamento a aldea: {settlement} arraiga en la tierra.',
+  ],
+
+  settlement_ciudad: [
+    '{settlement} florece hasta convertirse en ciudad.',
+    'La aldea de {settlement} crece y se alza como ciudad.',
+    'Ya es ciudad {settlement}, corazón palpitante de la pradera.',
+    'De aldea a ciudad: {settlement} se vuelve un gran asiento de los vivos.',
+  ],
+
+  settlement_abandoned: [
+    'Se vacía {settlement}; sus últimos moradores se dispersan.',
+    'Queda desierto {settlement}: el viento recorre sus ruinas.',
+    'Nadie habita ya {settlement}; el asentamiento se apaga.',
+    'Se abandona {settlement}, y la pradera reclama su lugar.',
+  ],
+
+  settlement_sacked: [
+    'Arde {settlement}, saqueada en la guerra.',
+    'Cae {settlement} ante el enemigo: saqueo y ruina.',
+    'Es asolada {settlement}; el fuego y la espada la arrasan.',
+    'La guerra devora {settlement}: sus muros caen.',
+  ],
+
+  // --- Phase 4: war / conflict ---------------------------------------------
+  // {realm} = a polity, {other} = the rival polity, {name} = a hero,
+  // {outcome} = outcome word (victoria/agotamiento/paz).
+  border_tension: [
+    'Crece la tensión en la frontera entre {realm} y {other}.',
+    '{realm} y {other} se miran con recelo a lo largo de su linde.',
+    'Se tensa la frontera: {realm} y {other} rozan la disputa.',
+    'La linde entre {realm} y {other} se vuelve un polvorín.',
+  ],
+
+  raid: [
+    'Estalla una incursión entre {realm} y {other}; corre la primera sangre.',
+    '{realm} y {other} se lanzan a la escaramuza en su frontera.',
+    'Arden las lindes: una razia enfrenta a {realm} y {other}.',
+    'Partidas de {realm} y {other} chocan en incursiones y saqueos.',
+  ],
+
+  war_declared: [
+    'Se declara la guerra abierta entre {realm} y {other}.',
+    '{realm} y {other} entran en guerra total; la pradera se tiñe de sangre.',
+    'Suenan los tambores: {realm} marcha a la guerra contra {other}.',
+    'Ya no hay tregua posible: {realm} y {other} libran la guerra.',
+  ],
+
+  war_hero: [
+    '{name} se cubre de gloria en la batalla y se vuelve leyenda.',
+    'En el fragor del combate, {name} despunta como campeón.',
+    'La valentía de {name} en la guerra pasa a la memoria de los suyos.',
+    '{name} cae luchando, y su nombre se forja en héroe.',
+  ],
+
+  conquest: [
+    '{realm} arrasa las tierras de {other} y se cobra su botín.',
+    'Las huestes de {realm} saquean un asiento de {other}.',
+    '{realm} conquista por la fuerza lo que era de {other}.',
+    'Cae ante {realm} una plaza de {other}: conquista y despojo.',
+  ],
+
+  war_ended: [
+    'Termina la guerra entre {realm} y {other}: #outcome_line#.',
+    'Calla al fin la guerra de {realm} contra {other}; #outcome_line#.',
+    'Se cierra el conflicto entre {realm} y {other}: #outcome_line#.',
+    'Deponen las armas {realm} y {other}; #outcome_line#.',
+  ],
+  // The outcome line is chosen by the {outcome} key via a dedicated rule so the
+  // war-end sentence reads with the right resolution. The chronicler expands it.
+  outcome_line: ['{outcome}'],
+  outcome_victory: [
+    '{realm} se alza victoriosa sobre {other}',
+    'la victoria es de {realm}, y {other} se retira vencida',
+    '{realm} impone su ley; {other} dobla la rodilla',
+  ],
+  outcome_exhaustion: [
+    'ambos reinos, exhaustos, dejan de combatir',
+    'el agotamiento vence a {realm} y a {other} por igual',
+    'ninguno prevalece: la guerra se apaga por puro cansancio',
+  ],
+  outcome_peace: [
+    '{realm} y {other} sellan al fin la paz',
+    'la calma regresa a las lindes de {realm} y {other}',
+    'se firma la paz y cesan las hostilidades',
+  ],
 };

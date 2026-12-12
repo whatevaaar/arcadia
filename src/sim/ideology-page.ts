@@ -55,6 +55,8 @@ export interface IdeologyPage {
   readonly notables: readonly IdeologyNotable[];
   /** Venerated martyr names (crystallised memory). */
   readonly martyrs: readonly string[];
+  /** Realms (polities) whose dominant faith this is (Phase 4), by name. */
+  readonly carriedByRealms: readonly { readonly id: number; readonly name: string }[];
   /** Key chronicle events touching this ideology, newest-first. */
   readonly events: readonly SimEvent[];
 }

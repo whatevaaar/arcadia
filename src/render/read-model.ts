@@ -38,6 +38,10 @@ export interface RenderEntity {
   readonly ideologyId: number;
   /** The ideology mark hue in [0,360), or -1 if unaffiliated (Phase 3). */
   readonly ideologyHue: number;
+  /** The being's polity/realm id, or -1 if unaffiliated (Phase 4). */
+  readonly polityId: number;
+  /** The realm banner hue in [0,360), or -1 (Phase 4, for the nation color mode). */
+  readonly polityHue: number;
 }
 
 /** A derived ideology's render projection: a legend entry + mark (Phase 3). */
@@ -49,6 +53,55 @@ export interface RenderIdeology {
   readonly hue: number;
   /** Adherent count (legend sizing). */
   readonly size: number;
+}
+
+/** A derived polity's render projection: a border + banner + capital (Phase 4). */
+export interface RenderPolity {
+  readonly id: number;
+  /** Display name (culturegen), for the territory label. */
+  readonly name: string;
+  /** Banner field hue in [0,360) (the border/banner color). */
+  readonly hue: number;
+  /** Banner accent hue in [0,360) (the sigil charge color). */
+  readonly accentHue: number;
+  /** Sigil shape index + division pattern (the renderer draws the emblem). */
+  readonly sigil: number;
+  readonly division: number;
+  /** Territory centroid (world space). */
+  readonly centroidX: number;
+  readonly centroidY: number;
+  /** Territory radius (world units). */
+  readonly radius: number;
+  /** Total population. */
+  readonly population: number;
+  /** Capital location (world units), or (NaN) if none; and its name. */
+  readonly capitalX: number;
+  readonly capitalY: number;
+  /** Whether this realm is currently at war (any active raid/war). */
+  readonly atWar: boolean;
+}
+
+/** A derived settlement's render projection: a tiered marker (Phase 4). */
+export interface RenderSettlement {
+  readonly id: number;
+  readonly name: string;
+  /** Tier 0=camp, 1=aldea, 2=ciudad (drives marker size/shape). */
+  readonly tier: number;
+  readonly x: number;
+  readonly y: number;
+  readonly population: number;
+  /** Whether sacked recently (drives a war indicator). */
+  readonly sacked: boolean;
+}
+
+/** A contested border / active war, for war indicators (Phase 4). */
+export interface RenderWar {
+  readonly aX: number;
+  readonly aY: number;
+  readonly bX: number;
+  readonly bY: number;
+  /** Phase 1=border 2=raid 3=war (drives indicator intensity). */
+  readonly phase: number;
 }
 
 /** A derived clan's render projection: a territory blob + label (Phase 2). */
@@ -84,12 +137,20 @@ export interface WorldReadModel {
   readonly clans: readonly RenderClan[];
   /** Derived ideologies/legend (Phase 3), ascending by id. */
   readonly ideologies: readonly RenderIdeology[];
+  /** Derived polities/realms (Phase 4), ascending by id. */
+  readonly polities: readonly RenderPolity[];
+  /** Derived settlements/cities (Phase 4), ascending by id. */
+  readonly settlements: readonly RenderSettlement[];
+  /** Active wars / contested borders (Phase 4), for war indicators. */
+  readonly wars: readonly RenderWar[];
   /** Live being population (for the top bar). */
   readonly population: number;
   /** Number of distinguishable clans (for the top bar, Phase 2). */
   readonly clanCount: number;
   /** Number of distinguishable ideologies (for the top bar, Phase 3). */
   readonly ideologyCount: number;
+  /** Number of realms/polities (for the top bar, Phase 4). */
+  readonly polityCount: number;
   /** The dominant ideology's name (for the top bar), or '' if none. */
   readonly dominantIdeologyName: string;
   /** The dominant ideology's hue, or -1. */
@@ -98,4 +159,14 @@ export interface WorldReadModel {
   readonly drama: number;
   /** The slot the Director is highlighting, or -1. */
   readonly focusSlot: number;
+  /** The Director's featured-arc headline key (Phase 4, mapped to Spanish). */
+  readonly featuredArcKey: string;
+  /** The featured arc's primary name (person/realm/faith), or ''. */
+  readonly featuredArcSubject: string;
+  /** The featured arc's secondary name (rival realm), or ''. */
+  readonly featuredArcOther: string;
+  /** The Director's pacing suggestion (ticks-per-frame hint, Phase 4). */
+  readonly pacing: number;
+  /** The active seeded environmental pressure key ('none'/'drought'/'abundance'). */
+  readonly pressure: string;
 }

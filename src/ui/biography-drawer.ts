@@ -31,6 +31,8 @@ export interface BiographyCallbacks {
   onOpenClan(clanId: number): void;
   /** Open the page for the being's ideology (Phase 3); ideologyId >= 0. */
   onOpenIdeology(ideologyId: number): void;
+  /** Open the nation page for the being's realm (Phase 4); polityId >= 0. */
+  onOpenRealm(polityId: number): void;
 }
 
 export class BiographyDrawer implements Disposable {
@@ -121,6 +123,28 @@ export class BiographyDrawer implements Disposable {
     }
     faithLine.appendChild(faithValue);
     this.root.appendChild(faithLine);
+
+    // Realm line (Phase 4): the being's derived realm, clickable -> nation page,
+    // plus a ruler marker when applicable (allegiance/realm, brief §biography).
+    const realmLine = document.createElement('div');
+    realmLine.className = 'arcadia-bio-clan';
+    const realmLabel = document.createElement('span');
+    realmLabel.className = 'arcadia-label';
+    realmLabel.textContent = `${UI_STRINGS.bioRealm}: `;
+    realmLine.appendChild(realmLabel);
+    const realmValue = document.createElement('span');
+    if (bio.polityId >= 0 && bio.polityName !== '') {
+      realmValue.className = 'arcadia-bio-clan-name arcadia-clickable';
+      realmValue.textContent = bio.isRuler
+        ? `${bio.polityName} (${UI_STRINGS.bioRuler})`
+        : bio.polityName;
+      realmValue.addEventListener('click', () => this.callbacks.onOpenRealm(bio.polityId));
+    } else {
+      realmValue.className = 'arcadia-muted';
+      realmValue.textContent = UI_STRINGS.bioNoRealm;
+    }
+    realmLine.appendChild(realmValue);
+    this.root.appendChild(realmLine);
 
     // Vital stats: action, health, salience, offspring.
     const stats = document.createElement('div');

@@ -51,6 +51,45 @@ export enum EventKind {
   IdeologyExtinct = 'ideology_extinct',
   /** A notable adherent/prophet was martyred, strengthening their faith. */
   Martyrdom = 'martyrdom',
+  // --- Phase 4: civilization / polities (ADR-0014) ---
+  /** A new polity/nation federated from allied clans. */
+  PolityFounded = 'polity_founded',
+  /** A clan joined an existing realm. */
+  PolityClanJoined = 'polity_clan_joined',
+  /** A clan broke away from a realm. */
+  PolityClanLeft = 'polity_clan_left',
+  /** Two realms merged into one. */
+  PolityUnion = 'polity_union',
+  /** A realm fractured into two. */
+  PolityFractured = 'polity_fractured',
+  /** A realm collapsed (lost cohesion / members). */
+  PolityCollapsed = 'polity_collapsed',
+  /** A new ruler rose over a realm. */
+  PolityCrowned = 'polity_crowned',
+  // --- Phase 4: settlements / cities (ADR-0014) ---
+  /** A camp (settlement) was founded from a density blob. */
+  SettlementFounded = 'settlement_founded',
+  /** A camp grew into an aldea (village). */
+  SettlementAldea = 'settlement_aldea',
+  /** An aldea grew into a ciudad (city). */
+  SettlementCiudad = 'settlement_ciudad',
+  /** A settlement was abandoned (its density dispersed). */
+  SettlementAbandoned = 'settlement_abandoned',
+  /** A settlement was sacked in war. */
+  SettlementSacked = 'settlement_sacked',
+  // --- Phase 4: war / conflict (ADR-0014) ---
+  /** Friction began at the border between two realms. */
+  BorderTension = 'border_tension',
+  /** A raid/skirmish broke out between two realms. */
+  Raid = 'raid',
+  /** Open war was declared between two realms. */
+  WarDeclared = 'war_declared',
+  /** A champion distinguished themselves in battle (hero). */
+  WarHero = 'war_hero',
+  /** A realm sacked/seized a settlement in war (conquest). */
+  Conquest = 'conquest',
+  /** A war ended (victory / exhaustion / peace). */
+  WarEnded = 'war_ended',
 }
 
 /** Structured payload fields an event may carry (all optional, numeric/string). */
@@ -79,6 +118,17 @@ export interface EventPayload {
   readonly ideologyName?: string;
   /** A second ideology's display name (schism parent/child). */
   readonly otherIdeologyName?: string;
+  // --- Phase 4: polity / settlement / war event fields ----------------------
+  /** The subject polity/realm's display name. */
+  readonly polityName?: string;
+  /** A second polity's display name (union/fracture/war). */
+  readonly otherPolityName?: string;
+  /** A settlement's display name. */
+  readonly settlementName?: string;
+  /** A settlement tier key ('aldea'/'ciudad'), for growth/sack lines. */
+  readonly settlementTier?: string;
+  /** A war outcome key ('victory'/'exhaustion'/'peace'), for the end line. */
+  readonly outcome?: string;
 }
 
 /** A structured, deterministic event record (ADR-0006). */
@@ -95,6 +145,10 @@ export interface SimEvent {
   readonly clanIds: readonly number[];
   /** Ideology ids this event concerns (for ideology-page lookup), or empty. Phase 3. */
   readonly ideologyIds: readonly number[];
+  /** Polity ids this event concerns (for nation-page lookup), or empty. Phase 4. */
+  readonly polityIds: readonly number[];
+  /** Settlement ids this event concerns (for settlement-page lookup), or empty. Phase 4. */
+  readonly settlementIds: readonly number[];
 }
 
 /**
@@ -115,7 +169,7 @@ export class EventLog {
     this.capacity = capacity;
   }
 
-  /** Emit a new event; returns the stored record. Subjects/clan/ideology ids are copied. */
+  /** Emit a new event; returns the stored record. Subject/macro ids are copied. */
   emit(
     kind: EventKind,
     tick: number,
@@ -123,6 +177,8 @@ export class EventLog {
     payload: EventPayload,
     clanIds: readonly number[] = EMPTY_CLANS,
     ideologyIds: readonly number[] = EMPTY_CLANS,
+    polityIds: readonly number[] = EMPTY_CLANS,
+    settlementIds: readonly number[] = EMPTY_CLANS,
   ): SimEvent {
     const event: SimEvent = {
       id: this.nextId++,
@@ -132,6 +188,8 @@ export class EventLog {
       payload,
       clanIds: clanIds.length > 0 ? clanIds.slice() : EMPTY_CLANS,
       ideologyIds: ideologyIds.length > 0 ? ideologyIds.slice() : EMPTY_CLANS,
+      polityIds: polityIds.length > 0 ? polityIds.slice() : EMPTY_CLANS,
+      settlementIds: settlementIds.length > 0 ? settlementIds.slice() : EMPTY_CLANS,
     };
     this.ring.push(event);
     if (this.ring.length > this.capacity) this.ring.shift();
@@ -175,6 +233,26 @@ export class EventLog {
     return out;
   }
 
+  /** The most recent events concerning a given polity id, newest-first (Phase 4). */
+  forPolity(polityId: number, limit: number): SimEvent[] {
+    const out: SimEvent[] = [];
+    for (let i = this.ring.length - 1; i >= 0 && out.length < limit; i--) {
+      const e = this.ring[i] as SimEvent;
+      if (e.polityIds.includes(polityId)) out.push(e);
+    }
+    return out;
+  }
+
+  /** The most recent events concerning a given settlement id, newest-first (Phase 4). */
+  forSettlement(settlementId: number, limit: number): SimEvent[] {
+    const out: SimEvent[] = [];
+    for (let i = this.ring.length - 1; i >= 0 && out.length < limit; i--) {
+      const e = this.ring[i] as SimEvent;
+      if (e.settlementIds.includes(settlementId)) out.push(e);
+    }
+    return out;
+  }
+
   /** Total number of events ever emitted (part of the world state). */
   get count(): number {
     return this.totalCount;
@@ -198,6 +276,8 @@ export class EventLog {
     for (const s of event.subjects) mix(s | 0);
     for (const c of event.clanIds) mix((c | 0) ^ 0x5c1a);
     for (const i of event.ideologyIds) mix((i | 0) ^ 0x1de0);
+    for (const p of event.polityIds) mix((p | 0) ^ 0x9031);
+    for (const s of event.settlementIds) mix((s | 0) ^ 0x7e55);
     this.streamDigest = h >>> 0;
   }
 }
@@ -229,6 +309,24 @@ const KIND_ORDER: readonly EventKind[] = [
   EventKind.IdeologyDeclines,
   EventKind.IdeologyExtinct,
   EventKind.Martyrdom,
+  EventKind.PolityFounded,
+  EventKind.PolityClanJoined,
+  EventKind.PolityClanLeft,
+  EventKind.PolityUnion,
+  EventKind.PolityFractured,
+  EventKind.PolityCollapsed,
+  EventKind.PolityCrowned,
+  EventKind.SettlementFounded,
+  EventKind.SettlementAldea,
+  EventKind.SettlementCiudad,
+  EventKind.SettlementAbandoned,
+  EventKind.SettlementSacked,
+  EventKind.BorderTension,
+  EventKind.Raid,
+  EventKind.WarDeclared,
+  EventKind.WarHero,
+  EventKind.Conquest,
+  EventKind.WarEnded,
 ];
 
 /** The stable ordinal of an event kind (for the hash-folded digest). */

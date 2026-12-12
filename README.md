@@ -16,40 +16,49 @@ that happens to narrate: most of the effort lives in the **Director** and the **
 
 ## Status
 
-**Phase 2 ("Sociedad") implemented.** On the Phase-0 foundations and the Phase-1 living world,
-**clans now emerge** from individual relationships as derived, named, persistent social bodies:
+**v1 is complete — all five phases (0–4) implemented and green.** Opening a fresh world
+reliably delivers a watchable, legible dramatic arc within a few minutes, narrated as a
+featured storyline.
 
-- A per-individual **affinity graph** (the social substrate): each being tracks its strongest
-  ties, accrued from proximity (co-location via the spatial hash), gene similarity, kinship and
-  shared memory, decaying over time — bounded and sparse so it scales to hundreds of beings.
-- **Clans = community detection** over that graph: an in-house **deterministic Leiden**
-  (Louvain fallback per ADR-0009) partitions beings into clans on a sub-cadence. A
-  deterministic **identity-matching** step (Jaccard overlap) keeps each clan's id, **name**
-  (culturegen), color and founding stable across recomputations — so clans don't flicker — and
-  emits chronicle events for **formation / split / merge / dissolution / migration**.
-- **Clan-conditioned behavior** (individuals read derived clan signals, never a clan-agent):
-  in-clan tolerance, mild spatial **cohesion** toward territory, and the seeds of **feud** —
-  an inter-clan rivalry that rises at territorial borders and ignites/cools narratively.
-- Beings are colored by **clan**; clan **territories** are drawn as tinted blobs with labels at
-  the centroid. Click a clan label/territory → its **saga** (founding, territory, size over
-  time, notable members, rivalries, chronicle); click a being → its biography (now with clan +
-  ties). The top bar shows a **clan count**; the Director's drama gained social-scale terms.
+- **Life (Phase 1):** named **beings** with heritable **genes**, dynamic **needs**, age,
+  lifespan, health, bounded memory; a **2D world** of regenerating resources with a carrying
+  capacity; **utility-AI** action selection; inheritance + seeded mutation; birth/death; a
+  procedural **Spanish chronicle**; click-to-biography.
+- **Society (Phase 2):** a per-individual **affinity graph** → **clans** by in-house
+  **deterministic Leiden** community detection, with stable identity (name/color/territory) and
+  formation/split/merge/dissolution/migration events; clan-conditioned behavior (cohesion,
+  tolerance) and inter-clan **feuds**.
+- **Beliefs (Phase 3):** beings carry **belief vectors** spread by **Deffuant–Weisbuch**
+  bounded-confidence dynamics; **ideologies** emerge as derived belief-space clusters that
+  spread, **schism**, raise **prophets**, and venerate **martyrs** — cross-cutting clans.
+- **Civilization & conflict (Phase 4):** allied clans **federate into nations** (polities with a
+  culturegen name + **banner/emblem**, capital, ruler, dominant faith); population density
+  crystallises into **settlements that grow camp → aldea → ciudad**; neighbouring realms build
+  **war** from a tunable blend of resource scarcity, ideological distance, and inherited clan
+  feud, escalating border → raid → war and resolving by victory/exhaustion/peace (with deaths,
+  heroes/martyrs, sacking/conquest). The **full Director** scores narrative potential across all
+  scales, selects a **featured arc** (headline banner + camera focus), suggests **pacing**
+  (fast-forward dull stretches, slow on spikes), and injects **seeded drought/abundance** to
+  break stalemates.
+- **Observer UI:** beings tinted by clan / ideology / **nation** (view toggle); clan territories,
+  **realm borders + banners**, settlement/city markers, and war indicators on the map; a live
+  Spanish chronicle; a top bar with seed/copy-world, population/clans/credos/**reinos** counters,
+  drama, and the **featured headline**. Click a being / clan / ideology / **realm** / **city** →
+  its page, all cross-linked.
 
-Everything stays fully deterministic from the seed (clan + affinity state is folded into the
-world hash). The Phase-0/1 world beneath is unchanged:
-
-- **Beings** with heritable **genes**, dynamic **needs**, age, lifespan, health, bounded memory
-  and a procedurally-generated name; a **2D world** of regenerating resources with a carrying
-  capacity; **utility-AI** action selection; inheritance + seeded mutation; a procedural
-  **Spanish chronicle**; click-to-biography; and a deterministic **Director** + drama metric.
-
-Open the dev build and watch beings coalesce into distinguishable, named clans with territory
-that cooperate internally, drift, feud, merge and dissolve — all narrated in Spanish, all
-reproducible from the seed. Implementation continues phase by phase (beliefs next) per the plan.
+Everything stays fully deterministic from the seed (clan, affinity, ideology, polity, settlement,
+war, and seeded-pressure state are all folded into the world hash). Open the dev build and watch
+nations rise, a city grow, and a war erupt and resolve — all in Spanish, all reproducible.
 
 - Architecture decisions: [`docs/adr/`](docs/adr/)
 - Milestone plan (Phases 0–4): [`PLAN.md`](PLAN.md)
 - Full project brief: [`arcadia-prompt.md`](arcadia-prompt.md)
+
+### Deferred to v2 (v1 non-goals; the architecture already allows them)
+
+Fauna / multiple species (ECS is data-over-types), player intervention (pure observer in v1),
+a Web Worker sim thread (not needed for the v1 perf budget), a WebGL/PixiJS renderer (behind the
+`Renderer` seam), and persistence beyond the URL seed. See `PLAN.md` for the full list.
 
 ### Run it
 
@@ -84,20 +93,22 @@ See the ADRs for the full rationale. Load-bearing invariants:
 
 ### Index of ADRs
 
-| ADR                                                       | Decision                                                                          |
-| --------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| [0001](docs/adr/ADR-0001-stack.md)                        | Stack: Vite + TypeScript (strict), Canvas 2D, Vitest, no backend                  |
-| [0002](docs/adr/ADR-0002-determinism-and-seed.md)         | Determinism: injected SFC32 PRNG + lint-enforced ban on ambient randomness/time   |
-| [0003](docs/adr/ADR-0003-ecs-architecture.md)             | Custom data-oriented (SoA) ECS core                                               |
-| [0004](docs/adr/ADR-0004-render-seam.md)                  | Sim/render separation behind a `Renderer` interface                               |
-| [0005](docs/adr/ADR-0005-time-model.md)                   | Fixed-timestep accumulator + interpolated variable render                         |
-| [0006](docs/adr/ADR-0006-procedural-narrative.md)         | Event taxonomy, grammar-based chronicle, culturegen, Director                     |
-| [0007](docs/adr/ADR-0007-individual-is-the-only-agent.md) | The individual is the only agent; macro structures are derived                    |
-| [0008](docs/adr/ADR-0008-copyleft-license.md)             | License: AGPL-3.0-or-later                                                        |
-| [0009](docs/adr/ADR-0009-community-detection.md)          | Community detection: Leiden, Louvain fallback (Phase 2)                           |
-| [0010](docs/adr/ADR-0010-opinion-dynamics.md)             | Opinion dynamics: Deffuant–Weisbuch bounded confidence (Phase 3)                  |
-| [0011](docs/adr/ADR-0011-no-ui-framework.md)              | No UI framework in v1; plain TypeScript + DOM                                     |
-| [0012](docs/adr/ADR-0012-phase2-society.md)               | Phase 2 society: affinity substrate, in-house deterministic Leiden, derived clans |
+| ADR                                                           | Decision                                                                               |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| [0001](docs/adr/ADR-0001-stack.md)                            | Stack: Vite + TypeScript (strict), Canvas 2D, Vitest, no backend                       |
+| [0002](docs/adr/ADR-0002-determinism-and-seed.md)             | Determinism: injected SFC32 PRNG + lint-enforced ban on ambient randomness/time        |
+| [0003](docs/adr/ADR-0003-ecs-architecture.md)                 | Custom data-oriented (SoA) ECS core                                                    |
+| [0004](docs/adr/ADR-0004-render-seam.md)                      | Sim/render separation behind a `Renderer` interface                                    |
+| [0005](docs/adr/ADR-0005-time-model.md)                       | Fixed-timestep accumulator + interpolated variable render                              |
+| [0006](docs/adr/ADR-0006-procedural-narrative.md)             | Event taxonomy, grammar-based chronicle, culturegen, Director                          |
+| [0007](docs/adr/ADR-0007-individual-is-the-only-agent.md)     | The individual is the only agent; macro structures are derived                         |
+| [0008](docs/adr/ADR-0008-copyleft-license.md)                 | License: AGPL-3.0-or-later                                                             |
+| [0009](docs/adr/ADR-0009-community-detection.md)              | Community detection: Leiden, Louvain fallback (Phase 2)                                |
+| [0010](docs/adr/ADR-0010-opinion-dynamics.md)                 | Opinion dynamics: Deffuant–Weisbuch bounded confidence (Phase 3)                       |
+| [0011](docs/adr/ADR-0011-no-ui-framework.md)                  | No UI framework in v1; plain TypeScript + DOM                                          |
+| [0012](docs/adr/ADR-0012-phase2-society.md)                   | Phase 2 society: affinity substrate, in-house deterministic Leiden, derived clans      |
+| [0013](docs/adr/ADR-0013-phase3-beliefs.md)                   | Phase 3 beliefs: belief vectors, Deffuant–Weisbuch, ideologies as density clusters     |
+| [0014](docs/adr/ADR-0014-phase4-civilization-and-conflict.md) | Phase 4 civilization & conflict: polities, cities, war triggers+weights, full Director |
 
 ## Language policy
 

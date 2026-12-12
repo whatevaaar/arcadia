@@ -25,6 +25,8 @@ export interface IdeologyCallbacks {
   onFocusMember(slot: number): void;
   /** Open a related ideology's page (parent or child sect). */
   onOpenIdeology(ideologyId: number): void;
+  /** Open the nation page for a realm that carries this faith (Phase 4). */
+  onOpenRealm(polityId: number): void;
 }
 
 export class IdeologyDrawer implements Disposable {
@@ -162,6 +164,22 @@ export class IdeologyDrawer implements Disposable {
       martyrs.textContent = page.martyrs.join(' · ');
     }
     this.root.appendChild(martyrs);
+
+    // Carrier realms (Phase 4): which nations hold this as their dominant faith,
+    // clickable → nation page (ideology pages show which realms carry the faith).
+    if (page.carriedByRealms.length > 0) {
+      this.root.appendChild(this.sectionTitle(UI_STRINGS.ideoRealms));
+      const realms = document.createElement('div');
+      realms.className = 'arcadia-ideology-realms';
+      for (const r of page.carriedByRealms) {
+        const row = document.createElement('span');
+        row.className = 'arcadia-clickable arcadia-ideology-realm';
+        row.textContent = r.name;
+        row.addEventListener('click', () => this.callbacks.onOpenRealm(r.id));
+        realms.appendChild(row);
+      }
+      this.root.appendChild(realms);
+    }
 
     // Faith chronicle events (rendered to Spanish, newest-first).
     this.root.appendChild(this.sectionTitle(UI_STRINGS.ideoEvents));

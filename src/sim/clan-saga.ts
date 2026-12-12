@@ -51,4 +51,9 @@ export interface ClanSaga {
   readonly events: readonly SimEvent[];
   /** The dominant culture id among members. */
   readonly dominantCulture: number;
+  // --- Phase 4: civilization ------------------------------------------------
+  /** The realm (polity) this clan is federated into, or -1. */
+  readonly polityId: number;
+  /** The realm's display name, or '' if unaffiliated. */
+  readonly polityName: string;
 }
