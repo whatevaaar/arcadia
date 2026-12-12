@@ -6,6 +6,7 @@
 // a pure projection of sim state — no DOM, no Spanish literals (ADR-0004/0006).
 
 import type { GeneKey, NeedKey } from './genes.js';
+import type { BeliefAxis } from './beliefs-axes.js';
 import type { SimEvent } from './events.js';
 
 /** A read-only snapshot of a single being for the biography drawer. */
@@ -39,6 +40,17 @@ export interface BeingBiography {
   readonly clanName: string;
   /** The being's strongest social ties (names + weights), strongest-first. */
   readonly ties: readonly BiographyTie[];
+  // --- Phase 3: beliefs / faith ---------------------------------------------
+  /** The being's belief vector (per axis, [0,1]). */
+  readonly beliefs: Readonly<Record<BeliefAxis, number>>;
+  /** The being's conviction/zeal, [0,1]. */
+  readonly conviction: number;
+  /** The being's ideology id, or -1 if unaffiliated. */
+  readonly ideologyId: number;
+  /** The being's ideology name, or '' if unaffiliated. */
+  readonly ideologyName: string;
+  /** Whether this being is the prophet/founder of its ideology. */
+  readonly isProphet: boolean;
 }
 
 /** One of a being's strongest affinity ties, for the biography. */

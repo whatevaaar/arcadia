@@ -36,6 +36,21 @@ export enum EventKind {
   FeudIgnited = 'feud_ignited',
   /** A feud cooled between two clans (rivalry fell back down). */
   FeudCooled = 'feud_cooled',
+  // --- Phase 3: beliefs / ideologies (ADR-0010/0013) ---
+  /** A new faith/ideology coalesced from belief space. */
+  FaithFounded = 'faith_founded',
+  /** A being rose as a prophet/founder of a faith. */
+  ProphetRises = 'prophet_rises',
+  /** An ideology schismed into a parent faith + a sect (heresy). */
+  Schism = 'schism',
+  /** An ideology grew markedly in adherents (it spread). */
+  IdeologySpreads = 'ideology_spreads',
+  /** An ideology lost many adherents (it declined). */
+  IdeologyDeclines = 'ideology_declines',
+  /** An ideology died out (lost all adherents). */
+  IdeologyExtinct = 'ideology_extinct',
+  /** A notable adherent/prophet was martyred, strengthening their faith. */
+  Martyrdom = 'martyrdom',
 }
 
 /** Structured payload fields an event may carry (all optional, numeric/string). */
@@ -59,6 +74,11 @@ export interface EventPayload {
   readonly otherClanName?: string;
   /** A member count (clan founded/dissolved: the size at that moment). */
   readonly size?: number;
+  // --- Phase 3: ideology event fields ---------------------------------------
+  /** The subject ideology's display name (denormalised for stable rendering). */
+  readonly ideologyName?: string;
+  /** A second ideology's display name (schism parent/child). */
+  readonly otherIdeologyName?: string;
 }
 
 /** A structured, deterministic event record (ADR-0006). */
@@ -73,6 +93,8 @@ export interface SimEvent {
   readonly payload: EventPayload;
   /** Clan ids this event concerns (for clan-saga lookup), or empty. Phase 2. */
   readonly clanIds: readonly number[];
+  /** Ideology ids this event concerns (for ideology-page lookup), or empty. Phase 3. */
+  readonly ideologyIds: readonly number[];
 }
 
 /**
@@ -93,13 +115,14 @@ export class EventLog {
     this.capacity = capacity;
   }
 
-  /** Emit a new event; returns the stored record. Subjects/clanIds are copied. */
+  /** Emit a new event; returns the stored record. Subjects/clan/ideology ids are copied. */
   emit(
     kind: EventKind,
     tick: number,
     subjects: readonly number[],
     payload: EventPayload,
     clanIds: readonly number[] = EMPTY_CLANS,
+    ideologyIds: readonly number[] = EMPTY_CLANS,
   ): SimEvent {
     const event: SimEvent = {
       id: this.nextId++,
@@ -108,6 +131,7 @@ export class EventLog {
       subjects: subjects.slice(),
       payload,
       clanIds: clanIds.length > 0 ? clanIds.slice() : EMPTY_CLANS,
+      ideologyIds: ideologyIds.length > 0 ? ideologyIds.slice() : EMPTY_CLANS,
     };
     this.ring.push(event);
     if (this.ring.length > this.capacity) this.ring.shift();
@@ -141,6 +165,16 @@ export class EventLog {
     return out;
   }
 
+  /** The most recent events concerning a given ideology id, newest-first (Phase 3). */
+  forIdeology(ideologyId: number, limit: number): SimEvent[] {
+    const out: SimEvent[] = [];
+    for (let i = this.ring.length - 1; i >= 0 && out.length < limit; i--) {
+      const e = this.ring[i] as SimEvent;
+      if (e.ideologyIds.includes(ideologyId)) out.push(e);
+    }
+    return out;
+  }
+
   /** Total number of events ever emitted (part of the world state). */
   get count(): number {
     return this.totalCount;
@@ -163,6 +197,7 @@ export class EventLog {
     mix(event.tick | 0);
     for (const s of event.subjects) mix(s | 0);
     for (const c of event.clanIds) mix((c | 0) ^ 0x5c1a);
+    for (const i of event.ideologyIds) mix((i | 0) ^ 0x1de0);
     this.streamDigest = h >>> 0;
   }
 }
@@ -187,6 +222,13 @@ const KIND_ORDER: readonly EventKind[] = [
   EventKind.ClanMigration,
   EventKind.FeudIgnited,
   EventKind.FeudCooled,
+  EventKind.FaithFounded,
+  EventKind.ProphetRises,
+  EventKind.Schism,
+  EventKind.IdeologySpreads,
+  EventKind.IdeologyDeclines,
+  EventKind.IdeologyExtinct,
+  EventKind.Martyrdom,
 ];
 
 /** The stable ordinal of an event kind (for the hash-folded digest). */

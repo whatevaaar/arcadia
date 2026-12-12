@@ -11,7 +11,9 @@
 // i18n boundary — ADR-0006).
 
 import type { GeneKey, NeedKey } from '../sim/genes.js';
+import type { BeliefAxis } from '../sim/beliefs-axes.js';
 import type { ActionKind } from '../sim/utility-ai.js';
+import type { IdeologicalThread } from '../sim/director.js';
 
 export const UI_STRINGS = {
   appTitle: 'Arcadia',
@@ -72,6 +74,39 @@ export const UI_STRINGS = {
   sagaGrowth: 'tamaño en el tiempo',
   sagaFeudIgnited: 'enemistad viva',
   sagaFeudCooled: 'enemistad latente',
+
+  // Ideology page drawer (Phase 3).
+  ideoClose: 'cerrar',
+  ideoFounded: 'fundada',
+  ideoSize: 'fieles',
+  ideoConviction: 'fervor',
+  ideoDogma: 'dogma',
+  ideoNoDogma: 'una fe aún sin credo definido',
+  ideoProfile: 'carácter de la fe',
+  ideoProphet: 'profeta',
+  ideoNoProphet: 'sin profeta conocido',
+  ideoParent: 'escindida de',
+  ideoChildren: 'sectas herederas',
+  ideoNotables: 'fieles notables',
+  ideoMartyrs: 'mártires',
+  ideoNoMartyrs: 'aún sin mártires',
+  ideoEvents: 'crónica de la fe',
+  ideoNoEvents: 'aún sin crónica',
+  ideoGrowth: 'fieles en el tiempo',
+  ideoProphetTag: 'profeta',
+
+  // Top bar + render toggle (Phase 3).
+  ideologiesLabel: 'credos',
+  faithLabel: 'fe dominante',
+  colorByClan: 'color: clan',
+  colorByIdeology: 'color: credo',
+
+  // Biography faith section.
+  bioBeliefs: 'creencias',
+  bioConviction: 'fervor',
+  bioFaith: 'fe',
+  bioNoFaith: 'sin fe',
+  bioProphet: 'profeta',
 } as const;
 
 /** Spanish labels for the heritable genes (display order matches GENE_KEYS). */
@@ -104,6 +139,50 @@ export const ACTION_LABELS: Readonly<Record<ActionKind, string>> = {
   seekMate: 'busca pareja',
   reproduce: 'se reproduce',
   socialize: 'convive',
+};
+
+/** Spanish labels for the four belief axes (named / high pole shown as the axis). */
+export const BELIEF_LABELS: Readonly<Record<BeliefAxis, string>> = {
+  communalism: 'comunalismo',
+  tradition: 'tradición',
+  austerity: 'austeridad',
+  militance: 'militancia',
+};
+
+/**
+ * Spanish creed lines per stable tenet key (ADR-0006 i18n boundary). A dogma is
+ * assembled from the keys the ideology registry derives from its mean belief
+ * vector (dogmaTenetKeys): an axis near its high/low pole yields one of these.
+ */
+export const DOGMA_TENETS: Readonly<Record<string, string>> = {
+  communalism_high: 'Todo se comparte; el yo se diluye en los suyos.',
+  communalism_low: 'Cada cual labra su propio destino, libre de la manada.',
+  tradition_high: 'Lo que legaron los antiguos es sagrado e inmutable.',
+  tradition_low: 'El mundo debe cambiar; nada atan las viejas costumbres.',
+  austerity_high: 'La carencia purifica; el deseo es una cadena.',
+  austerity_low: 'La vida se celebra; el goce es un don, no un pecado.',
+  militance_high: 'La fuerza defiende la verdad; el combate es virtud.',
+  militance_low: 'La paz por encima de todo; alzar la mano es caer.',
+};
+
+/** The Spanish line for the dominant tenet keys (strongest-first). */
+export function dogmaText(tenetKeys: readonly string[]): string {
+  const lines: string[] = [];
+  for (const key of tenetKeys) {
+    const line = DOGMA_TENETS[key];
+    if (line !== undefined) lines.push(line);
+  }
+  return lines.join(' ');
+}
+
+/** Spanish labels for the Director's hottest ideological thread (presentation). */
+export const IDEOLOGICAL_THREAD_LABELS: Readonly<Record<IdeologicalThread, string>> = {
+  none: 'sin tensión de fe',
+  prophet: 'un profeta en ascenso',
+  schism: 'un gran cisma',
+  crusade: 'una fe en expansión',
+  heretic: 'un hereje solitario',
+  tornClan: 'un clan dividido por la fe',
 };
 
 /** Spanish names for the three seeded cultures. */

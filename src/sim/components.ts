@@ -10,6 +10,7 @@
 
 import type { ComponentSchema } from '../engine/ecs.js';
 import { GENE_KEYS, NEED_KEYS } from './genes.js';
+import { BELIEF_AXES } from './beliefs-axes.js';
 
 /** World-space position (hot numeric data -> Float64Array columns). */
 export const POSITION: ComponentSchema = {
@@ -64,6 +65,22 @@ export const LIFE: ComponentSchema = {
     { name: 'reproCooldown', type: 'f64' },
     { name: 'culture', type: 'u32' },
     { name: 'sex', type: 'u32' },
+  ],
+};
+
+/**
+ * The belief vector (Phase 3, ADR-0013): one f64 field per axis in BELIEF_AXES
+ * order, each in [0,1] where the named pole is high, plus a `conviction` (zeal)
+ * scalar in [0,1]. Beliefs are LEARNED/TRANSMITTED (not immutable like genes):
+ * they are set at birth from a soft parental prior + drift and then drift via
+ * Deffuant–Weisbuch transmission. Conviction is gene-influenced (piety/ambition)
+ * and modulates how strongly a being holds and pushes its beliefs.
+ */
+export const BELIEF: ComponentSchema = {
+  name: 'belief',
+  fields: [
+    ...BELIEF_AXES.map((name) => ({ name, type: 'f64' as const })),
+    { name: 'conviction', type: 'f64' as const },
   ],
 };
 

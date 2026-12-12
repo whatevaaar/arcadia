@@ -9,6 +9,7 @@
 import type { Disposable } from '../engine/lifecycle.js';
 import type { BeingBiography } from '../sim/biography.js';
 import { GENE_KEYS, NEED_KEYS } from '../sim/genes.js';
+import { BELIEF_AXES } from '../sim/beliefs-axes.js';
 import type { ActionKind } from '../sim/utility-ai.js';
 import { renderEvent, isDramatic } from '../narrative/chronicler.js';
 import type { ChronicleOptions } from '../narrative/chronicler.js';
@@ -16,6 +17,7 @@ import {
   UI_STRINGS,
   GENE_LABELS,
   NEED_LABELS,
+  BELIEF_LABELS,
   ACTION_LABELS,
   cultureLabel,
   formatPercent,
@@ -27,6 +29,8 @@ export interface BiographyCallbacks {
   onClose(): void;
   /** Open the saga for the being's clan (Phase 2); clanId >= 0. */
   onOpenClan(clanId: number): void;
+  /** Open the page for the being's ideology (Phase 3); ideologyId >= 0. */
+  onOpenIdeology(ideologyId: number): void;
 }
 
 export class BiographyDrawer implements Disposable {
@@ -96,6 +100,28 @@ export class BiographyDrawer implements Disposable {
     clanLine.appendChild(clanValue);
     this.root.appendChild(clanLine);
 
+    // Faith line (Phase 3): the being's derived ideology, clickable -> page, plus
+    // a prophet marker when applicable.
+    const faithLine = document.createElement('div');
+    faithLine.className = 'arcadia-bio-clan';
+    const faithLabel = document.createElement('span');
+    faithLabel.className = 'arcadia-label';
+    faithLabel.textContent = `${UI_STRINGS.bioFaith}: `;
+    faithLine.appendChild(faithLabel);
+    const faithValue = document.createElement('span');
+    if (bio.ideologyId >= 0 && bio.ideologyName !== '') {
+      faithValue.className = 'arcadia-bio-clan-name arcadia-clickable';
+      faithValue.textContent = bio.isProphet
+        ? `${bio.ideologyName} (${UI_STRINGS.bioProphet})`
+        : bio.ideologyName;
+      faithValue.addEventListener('click', () => this.callbacks.onOpenIdeology(bio.ideologyId));
+    } else {
+      faithValue.className = 'arcadia-muted';
+      faithValue.textContent = UI_STRINGS.bioNoFaith;
+    }
+    faithLine.appendChild(faithValue);
+    this.root.appendChild(faithLine);
+
     // Vital stats: action, health, salience, offspring.
     const stats = document.createElement('div');
     stats.className = 'arcadia-bio-stats';
@@ -124,6 +150,16 @@ export class BiographyDrawer implements Disposable {
       needs.appendChild(this.bar(NEED_LABELS[nd], bio.needs[nd]));
     }
     this.root.appendChild(needs);
+
+    // Beliefs (Phase 3): the being's belief vector + conviction bar.
+    this.root.appendChild(this.sectionTitle(UI_STRINGS.bioBeliefs));
+    const beliefs = document.createElement('div');
+    beliefs.className = 'arcadia-bio-bars';
+    for (const axis of BELIEF_AXES) {
+      beliefs.appendChild(this.bar(BELIEF_LABELS[axis], bio.beliefs[axis]));
+    }
+    beliefs.appendChild(this.bar(UI_STRINGS.bioConviction, bio.conviction));
+    this.root.appendChild(beliefs);
 
     // Lineage.
     this.root.appendChild(this.sectionTitle(UI_STRINGS.bioLineage));

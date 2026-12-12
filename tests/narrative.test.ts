@@ -68,7 +68,7 @@ describe('chronicler', () => {
   const opts = { ticksPerYear: 360, worldSalt: 'world-1' };
 
   function ev(kind: EventKind, id: number, payload: SimEvent['payload']): SimEvent {
-    return { id, kind, tick: 100, subjects: [1], payload, clanIds: [] };
+    return { id, kind, tick: 100, subjects: [1], payload, clanIds: [], ideologyIds: [] };
   }
 
   it('renders a birth to non-empty Spanish, deterministically', () => {
@@ -102,5 +102,30 @@ describe('chronicler', () => {
       variants.add(renderEvent(ev(EventKind.Birth, i, { name: 'Z' }), opts));
     }
     expect(variants.size).toBeGreaterThan(1);
+  });
+
+  it('renders each Phase-3 ideology event kind to Spanish with the right names', () => {
+    const founded = renderEvent(ev(EventKind.FaithFounded, 20, { ideologyName: 'Yluna' }), opts);
+    expect(founded).toContain('Yluna');
+    const prophet = renderEvent(
+      ev(EventKind.ProphetRises, 21, { ideologyName: 'Yluna', name: 'Vael' }),
+      opts,
+    );
+    expect(prophet).toContain('Yluna');
+    expect(prophet).toContain('Vael');
+    const schism = renderEvent(
+      ev(EventKind.Schism, 22, { ideologyName: 'Yluna', otherIdeologyName: 'Dren' }),
+      opts,
+    );
+    expect(schism).toContain('Yluna');
+    expect(schism).toContain('Dren');
+    const martyr = renderEvent(
+      ev(EventKind.Martyrdom, 23, { ideologyName: 'Yluna', name: 'Orin' }),
+      opts,
+    );
+    expect(martyr).toContain('Orin');
+    for (const line of [founded, prophet, schism, martyr]) {
+      expect(line.length).toBeGreaterThan(0);
+    }
   });
 });

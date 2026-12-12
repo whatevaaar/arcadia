@@ -34,6 +34,21 @@ export interface RenderEntity {
   readonly highlighted: boolean;
   /** The being's clan id, or -1 if unaffiliated (Phase 2). */
   readonly clanId: number;
+  /** The being's ideology id, or -1 if unaffiliated (Phase 3). */
+  readonly ideologyId: number;
+  /** The ideology mark hue in [0,360), or -1 if unaffiliated (Phase 3). */
+  readonly ideologyHue: number;
+}
+
+/** A derived ideology's render projection: a legend entry + mark (Phase 3). */
+export interface RenderIdeology {
+  readonly id: number;
+  /** Display name (culturegen), for the legend entry. */
+  readonly name: string;
+  /** Stable mark hue in [0,360). */
+  readonly hue: number;
+  /** Adherent count (legend sizing). */
+  readonly size: number;
 }
 
 /** A derived clan's render projection: a territory blob + label (Phase 2). */
@@ -67,10 +82,18 @@ export interface WorldReadModel {
   readonly entities: readonly RenderEntity[];
   /** Derived clan territories/labels (Phase 2), ascending by id. */
   readonly clans: readonly RenderClan[];
+  /** Derived ideologies/legend (Phase 3), ascending by id. */
+  readonly ideologies: readonly RenderIdeology[];
   /** Live being population (for the top bar). */
   readonly population: number;
   /** Number of distinguishable clans (for the top bar, Phase 2). */
   readonly clanCount: number;
+  /** Number of distinguishable ideologies (for the top bar, Phase 3). */
+  readonly ideologyCount: number;
+  /** The dominant ideology's name (for the top bar), or '' if none. */
+  readonly dominantIdeologyName: string;
+  /** The dominant ideology's hue, or -1. */
+  readonly dominantIdeologyHue: number;
   /** The Director's drama score in [0,1] (debug readout, ADR-0006). */
   readonly drama: number;
   /** The slot the Director is highlighting, or -1. */

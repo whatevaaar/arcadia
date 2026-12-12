@@ -32,6 +32,13 @@ export interface PickResult {
 }
 
 /**
+ * How beings are tinted (Phase 3 observer toggle, "marca = ideología"):
+ *   - 'clan': fill = clan hue, a secondary ring marks ideology (default).
+ *   - 'ideology': fill = ideology hue (faith made the primary reading).
+ */
+export type ColorMode = 'clan' | 'ideology';
+
+/**
  * A rendering backend. The sim state is pure data; the renderer only reads the
  * projected {@link WorldReadModel} and interpolates between the previous and
  * current snapshots using `alpha` (ADR-0004/0005).
@@ -48,6 +55,9 @@ export interface Renderer extends Disposable {
 
   /** Handle a resize of the drawing surface. */
   resize(viewport: Viewport): void;
+
+  /** Switch how beings are tinted (clan hue vs ideology hue), Phase 3. */
+  setColorMode(mode: ColorMode): void;
 
   /** Map screen coordinates to an entity id, for click-to-inspect. */
   pick(

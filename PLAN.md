@@ -185,10 +185,39 @@ territory; clan behaviors; clan pages in chronicles.
 
 ---
 
-## Phase 3 · Beliefs
+## Phase 3 · Beliefs — **IMPLEMENTED** ✅
 
 **Goal:** beliefs as vectors spread by bounded-confidence dynamics; schisms past a distance
 threshold; prophets/heretics from gene extremes + events; ideology pages.
+
+> **Status (2026-12-11):** all Phase-3 tasks (3.1–3.6) done; acceptance criteria met.
+> `npm run verify` green (format + lint incl. determinism rule + typecheck + **162** Vitest
+> tests, up from 121). **New ADR-0013** records the concrete Phase-3 decisions (belief axes,
+> Deffuant–Weisbuch transmission, ideologies as DERIVED density clusters — NOT Leiden; Leiden
+> stays for clans). **Belief axes (4):** communalism↔individualism, tradition↔change,
+> austerity↔indulgence, militance↔pacifism, each [0,1] (named pole high), + a gene-influenced
+> `conviction`/zeal scalar. New modules: `src/sim/{beliefs-axes,beliefs,ideology,ideology-page}.ts`,
+> `src/ui/{ideology-drawer,ideology-legend}.ts`; extended `components` (BELIEF), `config`,
+> `events`, `culturegen` (ideology names), `director` (faith drama + `pickIdeologicalThread`),
+> `living-world` (DW transmission + ideology recompute + martyrdom), `read-model`, the Canvas2D
+> renderer (ideology ring + color-by toggle), `biography(-drawer)`, `controls`/`strings`, the
+> chronicle grammar (Spanish faith events + derived dogma tenets), and `app` (drawer/legend/
+> toggle wiring).
+> **Transmission:** in-house deterministic **Deffuant–Weisbuch** (ADR-0010) on a sub-cadence,
+> pairwise along affinity/proximity ties (crosses clans → ideology ≠ clan), with optional
+> high-conviction divergence (polarization). **Clustering:** deterministic single-link density
+> clustering in 4-D belief space (ADR-0013), high-conviction beings anchor clusters (prophets).
+> **Tuned knobs** (`src/sim/config.ts`): beliefCadence 45, ideologyCadence 240,
+> beliefInteractionRate 0.22, confidenceThreshold 0.34, beliefMu 0.12, repulsionThreshold 0.95,
+> beliefRepulsion 0.015, ideologyClusterRadius 0.33, ideologyMinSize 7,
+> ideologyContinuityJaccard 0.28, schismVariance 0.1, martyrSalienceThreshold 4.2.
+> **Measured dynamics** (headless, several seeds, ~12k ticks, pop ~240-280): **~6-9 ideologies**
+> coexist on average (range 1-17 transiently), **8-15 faith identities persist ≥2k ticks**,
+> dominant-faith share swings 0.6-1.0 (not permanent monoculture), schisms + prophets fire
+> regularly (dozens per run), martyrs occur on notable deaths. **Cross-cutting is pervasive:**
+> nearly every clan is religiously mixed (clans span 2+ faiths). Determinism, sim/render
+> separation and speed/pause hash-invariance all preserved; belief + ideology state folded into
+> the world hash.
 
 ### Tasks
 3.1 **Belief object**: a belief is a vector; beings hold belief state. **Decision (fix in a

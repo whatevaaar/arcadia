@@ -170,6 +170,8 @@ export class SmokeWorld implements SimLifecycle {
         vitality: 1,
         highlighted: false,
         clanId: -1,
+        ideologyId: -1,
+        ideologyHue: -1,
       });
     });
 
@@ -179,8 +181,12 @@ export class SmokeWorld implements SimLifecycle {
       worldHeight: this.config.worldHeight,
       entities,
       clans: [],
+      ideologies: [],
       population: entities.length,
       clanCount: 0,
+      ideologyCount: 0,
+      dominantIdeologyName: '',
+      dominantIdeologyHue: -1,
       drama: 0,
       focusSlot: -1,
     };

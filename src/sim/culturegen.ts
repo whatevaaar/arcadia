@@ -133,6 +133,29 @@ export function generateClanName(phon: Phonology, rng: Rng): string {
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
+/**
+ * Generate an IDEOLOGY/faith name from a phonology (Phase 3). An ideology name is
+ * an invented root word (2-4 syllables, vowel-favouring for a liturgical sound),
+ * rendered bare here; the Spanish framing ("la fe de …", "el culto …", "los …")
+ * is applied in the strings/narrative modules (i18n boundary, ADR-0006).
+ * Deterministic: callers fork a stream labelled by the ideology's stable identity
+ * so a faith keeps its name across recomputations (ADR-0007 identity continuity).
+ */
+export function generateIdeologyName(phon: Phonology, rng: Rng): string {
+  const syllables = 2 + rng.nextInt(0, 3); // 2-4 syllables, a flowing creed-word
+  let name = '';
+  for (let s = 0; s < syllables; s++) {
+    name += rng.pick(phon.onsets);
+    name += rng.pick(phon.nuclei);
+    // Faiths favour OPEN syllables (fewer codas) for a softer, liturgical sound.
+    if (s < syllables - 1 && rng.nextFloat() < phon.codaChance * 0.5) {
+      name += rng.pick(phon.codas);
+    }
+  }
+  name = name.replace(/(.)\1{2,}/g, '$1$1');
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
 /** Deterministically sample `count` distinct items from a pool (no repeats). */
 function sample<T>(rng: Rng, pool: readonly T[], count: number): T[] {
   const copy = pool.slice();

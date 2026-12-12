@@ -22,23 +22,35 @@ import { DEFAULT_WORLD_CONFIG } from './config.js';
 import type { WorldConfig } from './config.js';
 import { GENE_KEYS, NEED_KEYS } from './genes.js';
 import type { GeneKey, GeneVector, NeedKey, NeedVector } from './genes.js';
-import { POSITION, VELOCITY, GENES, NEEDS, LIFE, RESOURCE, VISUAL } from './components.js';
+import { BELIEF_AXES } from './beliefs-axes.js';
+import type { BeliefAxis } from './beliefs-axes.js';
+import { POSITION, VELOCITY, GENES, NEEDS, LIFE, BELIEF, RESOURCE, VISUAL } from './components.js';
 import { SpatialHash } from './spatial-hash.js';
 import { EventLog, EventKind } from './events.js';
-import { makePhonology, generateName, generateClanName } from './culturegen.js';
+import {
+  makePhonology,
+  generateName,
+  generateClanName,
+  generateIdeologyName,
+} from './culturegen.js';
 import type { Phonology } from './culturegen.js';
 import { selectAction, actionId, actionOf } from './utility-ai.js';
 import type { PerceptionContext } from './utility-ai.js';
-import { directorStep, salienceOf } from './director.js';
-import type { BeingSalienceInput, DirectorState } from './director.js';
+import { directorStep, salienceOf, pickIdeologicalThread } from './director.js';
+import type { BeingSalienceInput, DirectorState, WorldDramaInput } from './director.js';
 import type { BeingBiography } from './biography.js';
 import { AffinityGraph, affinityIncrement, geneDistanceL1 } from './affinity.js';
 import { buildGraph, detectCommunities } from './community.js';
 import { ClanRegistry } from './society.js';
 import type { Clan, ClanEvent, SocietyInputs } from './society.js';
 import type { ClanSaga, ClanNotable, ClanRivalry } from './clan-saga.js';
+import { deffuantInteract, clusterBeliefs } from './beliefs.js';
+import type { BeliefPoint } from './beliefs.js';
+import { IdeologyRegistry, dogmaTenetKeys } from './ideology.js';
+import type { Ideology, IdeologyEvent, IdeologyInputs } from './ideology.js';
+import type { IdeologyPage, IdeologyNotable, IdeologyChild } from './ideology-page.js';
 
-const BEING_COMPONENTS = ['position', 'velocity', 'genes', 'needs', 'life', 'visual'];
+const BEING_COMPONENTS = ['position', 'velocity', 'genes', 'needs', 'life', 'belief', 'visual'];
 
 /** Per-being side data that is not a numeric ECS column (kept per slot). */
 interface BeingRecord {
@@ -67,6 +79,18 @@ const CLAN_EVENT_KINDS: Record<ClanEvent['kind'], EventKind> = {
   feudCooled: EventKind.FeudCooled,
 };
 
+/** Map faith-layer ideology-event kinds to the chronicle EventKind taxonomy. */
+const IDEOLOGY_EVENT_KINDS: Record<IdeologyEvent['kind'], EventKind> = {
+  founded: EventKind.FaithFounded,
+  prophet: EventKind.ProphetRises,
+  converted: EventKind.IdeologySpreads,
+  schism: EventKind.Schism,
+  extinct: EventKind.IdeologyExtinct,
+  martyr: EventKind.Martyrdom,
+  spreads: EventKind.IdeologySpreads,
+  declines: EventKind.IdeologyDeclines,
+};
+
 export class LivingWorld implements SimLifecycle {
   private readonly world: World;
   private readonly masterRng: Rng;
@@ -82,6 +106,9 @@ export class LivingWorld implements SimLifecycle {
   private readonly affinity: AffinityGraph;
   private readonly clans: ClanRegistry;
 
+  /** Phase 3 faith substrate: derived ideologies over per-individual beliefs. */
+  private readonly ideologies: IdeologyRegistry;
+
   private director: DirectorState = {
     focusSlot: -1,
     focusSalience: 0,
@@ -89,11 +116,18 @@ export class LivingWorld implements SimLifecycle {
     topClanId: -1,
     topClanShare: 0,
     hottestFeudRivalry: 0,
+    topIdeologyId: -1,
+    topIdeologyShare: 0,
+    hottestFervour: 0,
+    ideologicalThread: 'none',
   };
 
   /** Rolling windows for the drama metric (births/deaths in recent ticks). */
   private recentBirths = 0;
   private recentDeaths = 0;
+  /** Rolling windows for faith-scale drama (schisms/prophets in recent ticks). */
+  private recentSchisms = 0;
+  private recentProphets = 0;
 
   constructor(seed: string, config: WorldConfig = DEFAULT_WORLD_CONFIG) {
     this.config = config;
@@ -113,12 +147,25 @@ export class LivingWorld implements SimLifecycle {
       },
       config.maxBeings + config.resourceNodes + 8,
     );
+    this.ideologies = new IdeologyRegistry(
+      {
+        ideologyMinSize: config.ideologyMinSize,
+        ideologyContinuityJaccard: config.ideologyContinuityJaccard,
+        schismVariance: config.schismVariance,
+        ideologySpreadDelta: config.ideologySpreadDelta,
+        ideologySizeHistoryCap: config.ideologySizeHistoryCap,
+        martyrFervourRetain: config.martyrFervourRetain,
+        martyrFervourGain: config.martyrFervourGain,
+      },
+      config.maxBeings + config.resourceNodes + 8,
+    );
 
     this.world.registerComponent(POSITION);
     this.world.registerComponent(VELOCITY);
     this.world.registerComponent(GENES);
     this.world.registerComponent(NEEDS);
     this.world.registerComponent(LIFE);
+    this.world.registerComponent(BELIEF);
     this.world.registerComponent(RESOURCE);
     this.world.registerComponent(VISUAL);
 
@@ -169,7 +216,10 @@ export class LivingWorld implements SimLifecycle {
     }
   }
 
-  /** Create one being with the given genes/lineage. Returns its entity. */
+  /** Create one being with the given genes/lineage. Returns its entity.
+   * `parentBeliefs` is a soft starting belief prior (mean of parents' vectors);
+   * if null, the being gets a fresh seeded belief (a founder). Conviction is
+   * always derived from the being's own genes (piety/ambition). */
   private spawnBeing(
     x: number,
     y: number,
@@ -178,6 +228,7 @@ export class LivingWorld implements SimLifecycle {
     parentNames: string[],
     rng: Rng,
     initialAge: number,
+    parentBeliefs: number[] | null = null,
   ): Entity | null {
     if (this.countBeings() >= this.config.maxBeings) return null;
     let e: Entity;
@@ -208,6 +259,26 @@ export class LivingWorld implements SimLifecycle {
     this.world.set(e, 'life', 'reproCooldown', 0);
     this.world.set(e, 'life', 'culture', cultureId);
     this.world.set(e, 'life', 'sex', rng.nextInt(0, 2));
+
+    // Belief (Phase 3, ADR-0013): a child starts near the mean of its parents'
+    // beliefs with modest seeded drift (a soft learned prior, not a gene); a
+    // founder gets a fresh seeded belief. Conviction (zeal) is gene-influenced.
+    for (let i = 0; i < BELIEF_AXES.length; i++) {
+      const axis = BELIEF_AXES[i] as BeliefAxis;
+      let value: number;
+      if (parentBeliefs !== null) {
+        value = (parentBeliefs[i] as number) + rng.nextGaussian() * this.config.beliefInheritSigma;
+      } else {
+        value = rng.nextFloat();
+      }
+      this.world.set(e, 'belief', axis, clamp01(value));
+    }
+    const conviction = clamp01(
+      this.config.convictionPietyWeight * genes.piety +
+        this.config.convictionAmbitionWeight * genes.ambition +
+        rng.nextRange(0, 0.2),
+    );
+    this.world.set(e, 'belief', 'conviction', conviction);
 
     // Size scales with age/status; hue encodes culture.
     this.world.set(e, 'visual', 'radius', 3);
@@ -245,6 +316,12 @@ export class LivingWorld implements SimLifecycle {
       this.recentBirths = Math.max(0, this.recentBirths - 1);
       this.recentDeaths = Math.max(0, this.recentDeaths - 1);
     }
+    // Faith events are rarer / coarser; decay their windows more slowly so a
+    // schism or prophet stays "hot" for the Director for a readable span.
+    if (tick % 120 === 0) {
+      this.recentSchisms = Math.max(0, this.recentSchisms - 1);
+      this.recentProphets = Math.max(0, this.recentProphets - 1);
+    }
 
     this.rebuildGrid();
 
@@ -272,6 +349,18 @@ export class LivingWorld implements SimLifecycle {
     if (tick % this.config.affinityCadence === 0) {
       const feudEvents = this.clans.decayFeuds(this.config.feudRivalryRetain);
       this.emitClanEvents(feudEvents);
+    }
+
+    // --- Phase 3: beliefs (Deffuant–Weisbuch transmission, ADR-0010) ---------
+    // Beliefs spread pairwise along affinity/proximity ties on the belief cadence;
+    // ideologies (belief-space density clusters, ADR-0013) recompute on a coarser
+    // cadence. Both run AFTER clans so transmission reads current clan signals and
+    // ideologies can cross-cut the freshly-computed clans.
+    if (tick % this.config.beliefCadence === 0) {
+      this.systemBeliefs(this.masterRng.fork(`beliefs@${tick}`));
+    }
+    if (tick % this.config.ideologyCadence === 0) {
+      this.runIdeologies();
     }
 
     // Director on a sub-cadence (fixed phase 0).
@@ -729,6 +818,16 @@ export class LivingWorld implements SimLifecycle {
       const childX = clamp((x + (px[partner] as number)) * 0.5, 0, c.worldWidth);
       const childY = clamp((y + (py[partner] as number)) * 0.5, 0, c.worldHeight);
 
+      // Soft belief prior: the mean of the parents' belief vectors (beliefs are
+      // learned/transmitted, not genes — this is only a starting point, ADR-0013).
+      const parentBeliefs: number[] = new Array(BELIEF_AXES.length);
+      for (let k = 0; k < BELIEF_AXES.length; k++) {
+        const axis = BELIEF_AXES[k] as string;
+        parentBeliefs[k] =
+          0.5 *
+          (this.world.getFast('belief', axis, i) + this.world.getFast('belief', axis, partner));
+      }
+
       const child = this.spawnBeing(
         childX,
         childY,
@@ -737,6 +836,7 @@ export class LivingWorld implements SimLifecycle {
         [recA?.name ?? '', recB?.name ?? ''],
         rng,
         0,
+        parentBeliefs,
       );
       if (child === null) {
         // World/capacity full: pairing still consumed drive.
@@ -794,6 +894,21 @@ export class LivingWorld implements SimLifecycle {
         { name: rec?.name ?? '', age: Math.floor(deathAge) },
       );
       this.recentDeaths++;
+
+      // Martyr → religion (Phase 3, ADR-0013): a NOTABLE adherent (high Director
+      // salience) or a prophet who dies crystallises their faith. The ideology
+      // that remembers them gains fervour and venerates the name. This closes the
+      // loop between Phase-1 death, Phase-2 feuds, and Phase-3 faith.
+      const ideoId = this.ideologies.ideologyIdOf(slot);
+      if (ideoId >= 0 && rec !== undefined) {
+        const ideo = this.ideologies.ideologyById(ideoId);
+        const isProphet = ideo !== undefined && ideo.prophetSlot === slot;
+        if (isProphet || rec.salience >= this.config.martyrSalienceThreshold) {
+          const martyrEvent = this.ideologies.martyr(ideoId, rec.name, slot);
+          if (martyrEvent !== null) this.emitIdeologyEvents([martyrEvent]);
+        }
+      }
+
       // Decrementing parents' living-offspring counts is skipped: parent refs
       // are by name for lineage, and offspring count is a soft dynasty signal.
       this.records[slot] = undefined;
@@ -935,6 +1050,150 @@ export class LivingWorld implements SimLifecycle {
     return generateClanName(phon, this.masterRng.fork(`clanname:${clanId}`));
   }
 
+  // --- Phase 3: belief transmission + ideologies -----------------------------
+
+  /**
+   * Deffuant–Weisbuch belief transmission (ADR-0010/0013): for every co-located
+   * pair within the social radius (discovered via the spatial hash — never a
+   * global O(n^2) scan), run one bounded-confidence interaction. Within the
+   * confidence threshold the two beliefs converge (weighted by the partner's
+   * conviction and their affinity); beyond it nothing; well beyond it, two
+   * zealots entrench (polarization). A deterministic per-pair subsample (the
+   * forked RNG) means not every pair interacts every cadence — cheaper and more
+   * organic. Transmission crosses clans (ideology != clan). Deterministic:
+   * ascending-slot pairs, seeded subsample, +,-,*,/ + simMath only.
+   */
+  private systemBeliefs(rng: Rng): void {
+    const px = this.world.column('position', 'x') as Float64Array;
+    const py = this.world.column('position', 'y') as Float64Array;
+    const c = this.config;
+    const R = c.socialRadius;
+    const params = {
+      confidenceThreshold: c.confidenceThreshold,
+      mu: c.beliefMu,
+      repulsionThreshold: c.repulsionThreshold,
+      repulsion: c.beliefRepulsion,
+      repulsionMinConviction: c.repulsionMinConviction,
+    };
+    // Belief columns (hot path), one per axis + conviction.
+    const axisCols: Float64Array[] = BELIEF_AXES.map(
+      (a) => this.world.column('belief', a) as Float64Array,
+    );
+    const conv = this.world.column('belief', 'conviction') as Float64Array;
+    const dim = BELIEF_AXES.length;
+    const beliefA: number[] = new Array(dim);
+    const beliefB: number[] = new Array(dim);
+
+    this.world.query(BEING_COMPONENTS, (e) => {
+      const a = e.index;
+      const ax = px[a] as number;
+      const ay = py[a] as number;
+      if (this.records[a] === undefined) return;
+      for (let k = 0; k < dim; k++) beliefA[k] = (axisCols[k] as Float64Array)[a] as number;
+      const convA = conv[a] as number;
+
+      this.grid.queryCircle(ax, ay, R, (b) => {
+        if (b <= a) return; // each undirected pair once, ascending
+        if (this.records[b] === undefined) return; // skip resources
+        const dx = (px[b] as number) - ax;
+        const dy = (py[b] as number) - ay;
+        if (dx * dx + dy * dy > R * R) return;
+        // Deterministic subsample: a stable per-pair draw gates interaction so the
+        // belief landscape evolves gradually (tuned by beliefInteractionRate).
+        if (rng.nextFloat() > c.beliefInteractionRate) return;
+
+        for (let k = 0; k < dim; k++) beliefB[k] = (axisCols[k] as Float64Array)[b] as number;
+        const convB = conv[b] as number;
+        // Affinity amplifies persuasion: a trusted neighbour pulls harder. The
+        // weight that moves A is driven by B's conviction and their mutual tie.
+        const tie = this.affinity.weightBetween(a, b);
+        const affFactor = 0.5 + 0.5 * tie; // in [0.5,1]
+        const weightA = convB * affFactor; // how strongly A is pulled toward B
+        const weightB = convA * affFactor; // how strongly B is pulled toward A
+        const upd = deffuantInteract(beliefA, beliefB, weightA, weightB, params);
+        if (!upd.converged && !upd.diverged) return;
+        for (let k = 0; k < dim; k++) {
+          const col = axisCols[k] as Float64Array;
+          beliefA[k] = clamp01((beliefA[k] as number) + (upd.deltaA[k] as number));
+          col[a] = beliefA[k] as number;
+          col[b] = clamp01((col[b] as number) + (upd.deltaB[k] as number));
+        }
+      });
+    });
+  }
+
+  /**
+   * Recompute ideologies from current belief state: cluster beings in belief
+   * space (density clustering, ADR-0013), then let the ideology registry match
+   * the new clusters to the previous ideologies for identity continuity and emit
+   * founding/prophet/conversion/schism/extinction events (ADR-0007). Runs on the
+   * ideology cadence; deterministic (fixed seed order in clustering, ascending
+   * iteration).
+   */
+  private runIdeologies(): void {
+    const tick = this.world.tick;
+    const axisCols: Float64Array[] = BELIEF_AXES.map(
+      (a) => this.world.column('belief', a) as Float64Array,
+    );
+    const conv = this.world.column('belief', 'conviction') as Float64Array;
+    const dim = BELIEF_AXES.length;
+
+    const points: BeliefPoint[] = [];
+    this.world.query(BEING_COMPONENTS, (e) => {
+      const i = e.index;
+      const belief: number[] = new Array(dim);
+      for (let k = 0; k < dim; k++) belief[k] = (axisCols[k] as Float64Array)[i] as number;
+      points.push({ slot: i, belief, conviction: conv[i] as number });
+    });
+
+    const clusters = clusterBeliefs(points, {
+      clusterRadius: this.config.ideologyClusterRadius,
+      minSize: this.config.ideologyMinSize,
+    });
+
+    const culture = this.world.column('life', 'culture') as Uint32Array;
+    const inputs: IdeologyInputs = {
+      rng: this.masterRng.fork(`ideologies@${tick}`),
+      nameIdeology: (id, cultureId) => this.ideologyName(id, cultureId),
+      culture: (slot) => culture[slot] as number,
+      nameOf: (slot) => this.records[slot]?.name ?? '',
+      tick,
+    };
+    const ideologyEvents = this.ideologies.recompute(clusters, inputs);
+    this.emitIdeologyEvents(ideologyEvents);
+  }
+
+  /** Translate faith-layer ideology events into chronicle events (Spanish later). */
+  private emitIdeologyEvents(ideologyEvents: readonly IdeologyEvent[]): void {
+    for (const ev of ideologyEvents) {
+      if (ev.kind === 'schism') this.recentSchisms++;
+      if (ev.kind === 'prophet') this.recentProphets++;
+      const kind = IDEOLOGY_EVENT_KINDS[ev.kind];
+      const subjects = ev.subjectSlot >= 0 ? [ev.subjectSlot] : [];
+      const ideologyIds =
+        ev.otherIdeologyId >= 0 ? [ev.ideologyId, ev.otherIdeologyId] : [ev.ideologyId];
+      this.events.emit(
+        kind,
+        this.world.tick,
+        subjects,
+        {
+          ideologyName: ev.ideologyName,
+          otherIdeologyName: ev.otherIdeologyName,
+          name: ev.subjectName,
+          size: ev.size,
+        },
+        [],
+        ideologyIds,
+      );
+    }
+  }
+
+  /** A stable ideology name: fork a stream by id so the name never drifts. */
+  private ideologyName(ideologyId: number, cultureId: number): string {
+    const phon = this.phonologies[cultureId % this.phonologies.length] as Phonology;
+    return generateIdeologyName(phon, this.masterRng.fork(`ideologyname:${ideologyId}`));
+  }
+
   /** Whether two beings share lineage (a parent name in common, or parent/child). */
   private areKin(a: BeingRecord, b: BeingRecord): boolean {
     if (a.parentNames.length === 0 && b.parentNames.length === 0) return false;
@@ -1007,26 +1266,49 @@ export class LivingWorld implements SimLifecycle {
 
     // Clan-level signals (Phase 2) for the social-scale drama terms.
     const clanSignals = this.computeClanSignals(population);
+    // Faith-level signals (Phase 3) for the faith-scale drama terms.
+    const ideoSignals = this.computeIdeologySignals(population);
+    const thread = pickIdeologicalThread({
+      recentSchisms: this.recentSchisms,
+      recentProphets: this.recentProphets,
+      topIdeologyShare: ideoSignals.topIdeologyShare,
+      hottestFervour: ideoSignals.hottestFervour,
+      tornClans: ideoSignals.tornClans,
+      splinters: ideoSignals.splinters,
+    });
+
+    const worldDrama = (peak: number): WorldDramaInput => ({
+      population,
+      carryingCapacity: this.config.carryingCapacity,
+      recentBirths: this.recentBirths,
+      recentDeaths: this.recentDeaths,
+      peakSalience: peak,
+      meanHealth,
+      clanCount: clanSignals.clanCount,
+      topClanShare: clanSignals.topClanShare,
+      hottestFeudRivalry: clanSignals.hottestFeudRivalry,
+      borderlings: clanSignals.borderlings,
+      ideologyCount: ideoSignals.ideologyCount,
+      topIdeologyShare: ideoSignals.topIdeologyShare,
+      hottestFervour: ideoSignals.hottestFervour,
+      recentSchisms: this.recentSchisms,
+      tornClans: ideoSignals.tornClans,
+    });
 
     this.director = directorStep(
       inputs,
-      {
-        population,
-        carryingCapacity: this.config.carryingCapacity,
-        recentBirths: this.recentBirths,
-        recentDeaths: this.recentDeaths,
-        peakSalience: 0, // filled below from the chosen focus
-        meanHealth,
-        clanCount: clanSignals.clanCount,
-        topClanShare: clanSignals.topClanShare,
-        hottestFeudRivalry: clanSignals.hottestFeudRivalry,
-        borderlings: clanSignals.borderlings,
-      },
+      worldDrama(0),
       (slot) => (((slot * 2246822519) >>> 0) / 4294967296) * 0.001,
       {
         topClanId: clanSignals.topClanId,
         topClanShare: clanSignals.topClanShare,
         hottestFeudRivalry: clanSignals.hottestFeudRivalry,
+      },
+      {
+        topIdeologyId: ideoSignals.topIdeologyId,
+        topIdeologyShare: ideoSignals.topIdeologyShare,
+        hottestFervour: ideoSignals.hottestFervour,
+        thread,
       },
     );
 
@@ -1039,23 +1321,56 @@ export class LivingWorld implements SimLifecycle {
       if (s > peak) peak = s;
     }
     // Recompute drama now that we know the real peak salience.
-    const drama = directorStep(
-      [],
-      {
-        population,
-        carryingCapacity: this.config.carryingCapacity,
-        recentBirths: this.recentBirths,
-        recentDeaths: this.recentDeaths,
-        peakSalience: peak,
-        meanHealth,
-        clanCount: clanSignals.clanCount,
-        topClanShare: clanSignals.topClanShare,
-        hottestFeudRivalry: clanSignals.hottestFeudRivalry,
-        borderlings: clanSignals.borderlings,
-      },
-      () => 0,
-    ).drama;
+    const drama = directorStep([], worldDrama(peak), () => 0).drama;
     this.director = { ...this.director, drama };
+  }
+
+  /** Summarise the derived ideology landscape for the Director's faith drama. */
+  private computeIdeologySignals(population: number): {
+    ideologyCount: number;
+    topIdeologyId: number;
+    topIdeologyShare: number;
+    hottestFervour: number;
+    tornClans: number;
+    splinters: number;
+  } {
+    const ideologies = this.ideologies.all;
+    let topId = -1;
+    let topSize = 0;
+    let hottestFervour = 0;
+    let splinters = 0;
+    let adherents = 0;
+    for (const ideo of ideologies) {
+      adherents += ideo.members.length;
+      if (ideo.members.length > topSize) {
+        topSize = ideo.members.length;
+        topId = ideo.id;
+      }
+      const fervour = ideo.meanConviction + ideo.martyrFervour;
+      if (fervour > hottestFervour) hottestFervour = fervour;
+      if (ideo.members.length <= this.config.ideologyMinSize + 1) splinters++;
+    }
+    // Torn clans: a clan whose members span 2+ distinct ideologies (the seed of
+    // Phase-4 ideological conflict — faith cross-cuts blood).
+    let tornClans = 0;
+    for (const clan of this.clans.all) {
+      const faiths = new Set<number>();
+      for (const slot of clan.members) {
+        const iid = this.ideologies.ideologyIdOf(slot);
+        if (iid >= 0) faiths.add(iid);
+        if (faiths.size >= 2) break;
+      }
+      if (faiths.size >= 2) tornClans++;
+    }
+    const share = adherents > 0 ? topSize / adherents : population > 0 ? topSize / population : 0;
+    return {
+      ideologyCount: ideologies.length,
+      topIdeologyId: topId,
+      topIdeologyShare: share,
+      hottestFervour: clamp01(hottestFervour),
+      tornClans,
+      splinters,
+    };
   }
 
   /** Summarise the derived clan landscape for the Director's social drama terms. */
@@ -1139,6 +1454,7 @@ export class LivingWorld implements SimLifecycle {
     hasher.writeUint32(this.events.digest >>> 0);
     this.affinity.hashInto(hasher);
     this.clans.hashInto(hasher);
+    this.ideologies.hashInto(hasher);
     return hasher.digestHex();
   }
 
@@ -1168,6 +1484,14 @@ export class LivingWorld implements SimLifecycle {
         const clan = this.clans.clanById(clanId);
         if (clan !== undefined) drawHue = clan.hue;
       }
+      // Ideology mark (Phase 3): a being's faith id + hue, so the renderer can
+      // draw a secondary ring / color-by-ideology toggle (marca = ideología).
+      const ideologyId = isBeing ? this.ideologies.ideologyIdOf(i) : -1;
+      let ideologyHue = -1;
+      if (ideologyId >= 0) {
+        const ideo = this.ideologies.ideologyById(ideologyId);
+        if (ideo !== undefined) ideologyHue = ideo.hue;
+      }
       entities.push({
         id: i,
         x: px[i] as number,
@@ -1178,6 +1502,8 @@ export class LivingWorld implements SimLifecycle {
         vitality,
         highlighted: i === this.director.focusSlot,
         clanId,
+        ideologyId,
+        ideologyHue,
       });
     });
 
@@ -1191,14 +1517,36 @@ export class LivingWorld implements SimLifecycle {
       size: c.members.length,
     }));
 
+    const ideologies = this.ideologies.all.map((i) => ({
+      id: i.id,
+      name: i.name,
+      hue: i.hue,
+      size: i.members.length,
+    }));
+    // Dominant faith = the ideology with the most adherents (ascending-id tiebreak).
+    let domName = '';
+    let domHue = -1;
+    let domSize = 0;
+    for (const i of this.ideologies.all) {
+      if (i.members.length > domSize) {
+        domSize = i.members.length;
+        domName = i.name;
+        domHue = i.hue;
+      }
+    }
+
     return {
       tick: this.world.tick,
       worldWidth: this.config.worldWidth,
       worldHeight: this.config.worldHeight,
       entities,
       clans,
+      ideologies,
       population: this.countBeings(),
       clanCount: this.clans.all.length,
+      ideologyCount: this.ideologies.all.length,
+      dominantIdeologyName: domName,
+      dominantIdeologyHue: domHue,
       drama: this.director.drama,
       focusSlot: this.director.focusSlot,
     };
@@ -1218,6 +1566,12 @@ export class LivingWorld implements SimLifecycle {
     const age = this.world.getFast('life', 'age', slot);
     const clanId = this.clans.clanIdOf(slot);
     const clan = clanId >= 0 ? this.clans.clanById(clanId) : undefined;
+    // Belief + faith (Phase 3).
+    const beliefs: Record<BeliefAxis, number> = {} as Record<BeliefAxis, number>;
+    for (const axis of BELIEF_AXES) beliefs[axis] = this.world.getFast('belief', axis, slot);
+    const conviction = this.world.getFast('belief', 'conviction', slot);
+    const ideologyId = this.ideologies.ideologyIdOf(slot);
+    const ideology = ideologyId >= 0 ? this.ideologies.ideologyById(ideologyId) : undefined;
     // Strongest social ties: resolve partner names + whether they are clanmates.
     const ties = this.affinity
       .tiesOf(slot)
@@ -1251,6 +1605,11 @@ export class LivingWorld implements SimLifecycle {
       clanId,
       clanName: clan?.name ?? '',
       ties,
+      beliefs,
+      conviction,
+      ideologyId,
+      ideologyName: ideology?.name ?? '',
+      isProphet: ideology !== undefined && ideology.prophetSlot === slot,
     };
   }
 
@@ -1259,6 +1618,18 @@ export class LivingWorld implements SimLifecycle {
     const clan = this.clans.clanById(clanId);
     if (clan === undefined) return null;
     return this.buildSaga(clan);
+  }
+
+  /** Build an ideology page for a given ideology id, or null if unknown. */
+  ideologyPageOf(ideologyId: number): IdeologyPage | null {
+    const ideo = this.ideologies.ideologyById(ideologyId);
+    if (ideo === undefined) return null;
+    return this.buildIdeologyPage(ideo);
+  }
+
+  /** The ideology a being adheres to, or -1. Lets the UI open a page from a being. */
+  ideologyIdOfBeing(slot: number): number {
+    return this.ideologies.ideologyIdOf(slot);
   }
 
   /** The clan a being belongs to, or -1. Lets the UI open a saga from a being. */
@@ -1336,10 +1707,69 @@ export class LivingWorld implements SimLifecycle {
     };
   }
 
+  /** Build an ideology page projection from a derived ideology (Phase 3). */
+  private buildIdeologyPage(ideo: Ideology): IdeologyPage {
+    const meanBelief: Record<BeliefAxis, number> = {} as Record<BeliefAxis, number>;
+    for (let i = 0; i < BELIEF_AXES.length; i++) {
+      meanBelief[BELIEF_AXES[i] as BeliefAxis] = ideo.meanBelief[i] as number;
+    }
+    // Notables: the ideology's most salient adherents (Director salience), top 5,
+    // with the prophet flagged.
+    const notables: IdeologyNotable[] = [];
+    for (const slot of ideo.members) {
+      const rec = this.records[slot];
+      if (rec === undefined) continue;
+      notables.push({
+        slot,
+        name: rec.name,
+        salience: rec.salience,
+        isProphet: slot === ideo.prophetSlot,
+      });
+    }
+    notables.sort((a, b) => {
+      if (a.isProphet !== b.isProphet) return a.isProphet ? -1 : 1;
+      return b.salience !== a.salience ? b.salience - a.salience : a.slot - b.slot;
+    });
+    const topNotables = notables.slice(0, 5);
+
+    // Children: sects that schismed from this ideology (parent/child tree).
+    const children: IdeologyChild[] = [];
+    for (const other of this.ideologies.all) {
+      if (other.parentId === ideo.id) children.push({ id: other.id, name: other.name });
+    }
+    const parent =
+      ideo.parentId >= 0
+        ? (() => {
+            const p = this.ideologies.ideologyById(ideo.parentId);
+            return p !== undefined ? { id: p.id, name: p.name } : null;
+          })()
+        : null;
+
+    return {
+      id: ideo.id,
+      name: ideo.name,
+      hue: ideo.hue,
+      foundedTick: ideo.foundedTick,
+      size: ideo.members.length,
+      meanBelief,
+      meanConviction: ideo.meanConviction,
+      tenetKeys: dogmaTenetKeys(ideo.meanBelief, 0.18),
+      sizeHistory: ideo.sizeHistory.slice(),
+      prophetName: ideo.prophetName,
+      prophetSlot: ideo.prophetSlot,
+      parent,
+      children,
+      notables: topNotables,
+      martyrs: ideo.martyrs.slice(),
+      events: this.events.forIdeology(ideo.id, 16),
+    };
+  }
+
   dispose(): void {
     this.records.length = 0;
     this.affinity.clear();
     this.clans.clear();
+    this.ideologies.clear();
   }
 
   // --- Small helpers ---------------------------------------------------------

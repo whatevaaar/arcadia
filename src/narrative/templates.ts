@@ -144,4 +144,74 @@ export const LIVE_FEED_GRAMMAR: Grammar = {
     'La disputa entre los {clan} y los {other} se enfría.',
     'Vuelve la calma entre los {clan} y los {other}.',
   ],
+
+  // --- Phase 3: beliefs / ideologies ---------------------------------------
+  // {ideology} = faith name, {other} = a second faith, {name} = a person
+  // (prophet/martyr), {size} = adherent count.
+  faith_founded: [
+    'Nace una nueva fe en la pradera: {ideology}, #creed_birth#.',
+    'De corazones afines surge {ideology}; #creed_birth#.',
+    'Se proclama por primera vez {ideology}, y los convencidos se reconocen.',
+    'Cuaja una creencia compartida: {ideology} tiene ya sus primeros fieles.',
+  ],
+  creed_birth: [
+    'un credo que une a quienes lo abrazan',
+    'una verdad que pasa de voz en voz',
+    'un sentir común hecho doctrina',
+    'una luz que algunos juran seguir',
+  ],
+
+  prophet_rises: [
+    '{name} se alza como profeta de {ideology}; su fervor arrastra a los demás.',
+    'En {name} halla {ideology} su voz: predica con ardor y gana adeptos.',
+    'La convicción de {name} enciende {ideology}; muchos le siguen.',
+    '{name} proclama la palabra de {ideology} y se vuelve su guía.',
+  ],
+
+  // Schism WITH a named sect (parent {ideology} -> child {other}). Every variant
+  // names both faiths, so a schism event always reads with its two creeds.
+  schism: [
+    'Una herejía parte {ideology}: de ella nace {other}.',
+    'La duda quiebra {ideology}; los disidentes fundan {other}.',
+    'Lo que era una sola fe se escinde: de {ideology} brota la secta {other}.',
+    'El cisma divide a los fieles de {ideology}; surge {other}.',
+    'La discordia rompe {ideology} en dos: así aparece {other}.',
+  ],
+
+  // Schism WITHOUT a named sect (a faith whose internal doctrine is fracturing,
+  // variance-only heresy) — names only {ideology}.
+  schism_internal: [
+    'Crece la discordia dentro de {ideology}; su doctrina amenaza con quebrarse.',
+    'La herejía fermenta en {ideology}: los fieles ya no creen lo mismo.',
+    'Se agrietan las certezas de {ideology}; el cisma se avecina.',
+    'Las dudas carcomen {ideology} desde dentro.',
+  ],
+
+  ideology_spreads: [
+    'La fe {ideology} se extiende; cada vez más almas la abrazan.',
+    'Gana terreno {ideology}: sus fieles se multiplican en la pradera.',
+    'Prende {ideology} entre los indecisos y crece su rebaño.',
+    'Avanza {ideology}, y su credo llega a nuevos corazones.',
+  ],
+
+  ideology_declines: [
+    'Mengua {ideology}; sus fieles la abandonan poco a poco.',
+    'Pierde fuerza {ideology}: su voz se apaga entre los vivos.',
+    'Se enfría la fe en {ideology} y sus filas se adelgazan.',
+    'Flaquea {ideology}; el fervor que la sostenía se disipa.',
+  ],
+
+  ideology_extinct: [
+    'Muere la última llama de {ideology}; su dogma pasa al olvido.',
+    'Nadie profesa ya {ideology}; la fe se extingue.',
+    'Se apaga {ideology}: no quedan fieles que la sostengan.',
+    'Queda sin creyentes {ideology}, y su nombre se vuelve recuerdo.',
+  ],
+
+  martyrdom: [
+    'Cae {name}, fiel de {ideology}, y su muerte vuelve sagrada la fe.',
+    'La pérdida de {name} forja un mártir: {ideology} arde con nuevo fervor.',
+    'Muere {name}, y su memoria endurece la creencia de {ideology}.',
+    '{name} parte, pero su sacrificio consagra a {ideology} entre los suyos.',
+  ],
 };

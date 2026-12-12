@@ -16,13 +16,15 @@
 
 import { LivingWorld } from '../sim/living-world.js';
 import { Canvas2DRenderer } from '../render/canvas2d-renderer.js';
-import type { Renderer, Camera, Viewport } from '../render/renderer.js';
+import type { Renderer, Camera, Viewport, ColorMode } from '../render/renderer.js';
 import type { WorldReadModel } from '../render/read-model.js';
 import { Controls } from '../ui/controls.js';
 import { ChroniclePanel } from '../ui/chronicle-panel.js';
 import type { ChronicleLine } from '../ui/chronicle-panel.js';
 import { BiographyDrawer } from '../ui/biography-drawer.js';
 import { ClanSagaDrawer } from '../ui/clan-saga-drawer.js';
+import { IdeologyDrawer } from '../ui/ideology-drawer.js';
+import { IdeologyLegend } from '../ui/ideology-legend.js';
 import { renderEvent, isDramatic } from '../narrative/chronicler.js';
 import type { ChronicleOptions } from '../narrative/chronicler.js';
 import { FIXED_DT, SIM_HZ } from '../engine/time.js';
@@ -47,8 +49,12 @@ const EMPTY_MODEL: WorldReadModel = {
   worldHeight: 0,
   entities: [],
   clans: [],
+  ideologies: [],
   population: 0,
   clanCount: 0,
+  ideologyCount: 0,
+  dominantIdeologyName: '',
+  dominantIdeologyHue: -1,
   drama: 0,
   focusSlot: -1,
 };
@@ -67,6 +73,8 @@ export class App {
   private chronicle: ChroniclePanel;
   private biography: BiographyDrawer;
   private saga: ClanSagaDrawer;
+  private ideologyDrawer: IdeologyDrawer;
+  private legend: IdeologyLegend;
   private loop: Loop;
 
   private seed: string;
@@ -74,6 +82,10 @@ export class App {
   private selectedEntityId: number | null = null;
   /** The clan whose saga is currently open, or null. */
   private selectedClanId: number | null = null;
+  /** The ideology whose page is currently open, or null. */
+  private selectedIdeologyId: number | null = null;
+  /** How beings are tinted (clan hue vs ideology hue), Phase 3. */
+  private colorMode: ColorMode = 'clan';
   private chronicleOpts: ChronicleOptions;
 
   private prevModel: WorldReadModel = EMPTY_MODEL;
@@ -102,6 +114,7 @@ export class App {
       onSetSpeed: (s) => this.setSpeed(s),
       onStepOnce: () => this.loop.stepOnce(),
       onCopyWorld: () => void this.copyWorld(),
+      onToggleColorMode: () => this.toggleColorMode(),
     });
 
     this.chronicle = new ChroniclePanel(container, {
@@ -113,6 +126,7 @@ export class App {
       {
         onClose: () => this.closeBiography(),
         onOpenClan: (clanId) => this.openClan(clanId),
+        onOpenIdeology: (ideologyId) => this.openIdeology(ideologyId),
       },
       this.chronicleOpts,
       TICKS_PER_YEAR,
@@ -128,6 +142,21 @@ export class App {
       this.chronicleOpts,
       TICKS_PER_YEAR,
     );
+
+    this.ideologyDrawer = new IdeologyDrawer(
+      container,
+      {
+        onClose: () => this.closeIdeology(),
+        onFocusMember: (slot) => this.focusOn(slot),
+        onOpenIdeology: (ideologyId) => this.openIdeology(ideologyId),
+      },
+      this.chronicleOpts,
+      TICKS_PER_YEAR,
+    );
+
+    this.legend = new IdeologyLegend(container, {
+      onOpenIdeology: (ideologyId) => this.openIdeology(ideologyId),
+    });
 
     this.loop = new Loop({
       tick: () => this.tick(),
@@ -180,9 +209,12 @@ export class App {
     this.prevModel = this.currentModel;
     this.selectedEntityId = null;
     this.selectedClanId = null;
+    this.selectedIdeologyId = null;
     this.chronicle.clear();
     this.biography.hide();
     this.saga.hide();
+    this.ideologyDrawer.hide();
+    this.legend.clear();
     this.refreshControls();
   }
 
@@ -212,6 +244,8 @@ export class App {
     this.pumpChronicle();
     this.refreshBiography();
     this.refreshSaga();
+    this.refreshIdeology();
+    this.legend.update(this.currentModel.ideologies);
     this.refreshControls();
   }
 
@@ -248,10 +282,20 @@ export class App {
       tick: this.currentModel.tick,
       population: this.currentModel.population,
       clanCount: this.currentModel.clanCount,
+      ideologyCount: this.currentModel.ideologyCount,
+      dominantIdeologyName: this.currentModel.dominantIdeologyName,
       paused: this.loop.isPaused(),
       speed: this.speed,
       drama: this.currentModel.drama,
+      colorMode: this.colorMode,
     });
+  }
+
+  /** Toggle how beings are tinted: clan hue <-> ideology hue (Phase 3). */
+  private toggleColorMode(): void {
+    this.colorMode = this.colorMode === 'clan' ? 'ideology' : 'clan';
+    this.renderer.setColorMode(this.colorMode);
+    this.refreshControls();
   }
 
   // --- Observer controls -----------------------------------------------------
@@ -307,6 +351,31 @@ export class App {
     this.saga.show(saga);
   }
 
+  /** Open an ideology's page (Phase 3). */
+  private openIdeology(ideologyId: number): void {
+    const page = this.sim.ideologyPageOf(ideologyId);
+    if (page === null) return;
+    this.selectedIdeologyId = ideologyId;
+    this.ideologyDrawer.show(page);
+  }
+
+  private closeIdeology(): void {
+    this.selectedIdeologyId = null;
+    this.ideologyDrawer.hide();
+  }
+
+  /** Keep the open ideology page in sync with the (recomputed) derived faith. */
+  private refreshIdeology(): void {
+    if (this.selectedIdeologyId === null) return;
+    const page = this.sim.ideologyPageOf(this.selectedIdeologyId);
+    if (page === null) {
+      // The ideology went extinct; close the drawer.
+      this.closeIdeology();
+      return;
+    }
+    this.ideologyDrawer.show(page);
+  }
+
   // --- Camera / viewport / picking ------------------------------------------
 
   private viewport(): Viewport {
@@ -338,7 +407,9 @@ export class App {
         target.closest('.arcadia-topbar') !== null ||
         target.closest('.arcadia-chronicle') !== null ||
         target.closest('.arcadia-bio') !== null ||
-        target.closest('.arcadia-saga') !== null
+        target.closest('.arcadia-saga') !== null ||
+        target.closest('.arcadia-ideology') !== null ||
+        target.closest('.arcadia-legend') !== null
       ) {
         return;
       }
@@ -368,6 +439,7 @@ export class App {
     }
     this.closeBiography();
     this.closeSaga();
+    this.closeIdeology();
   }
 
   /** The currently selected entity id (for tests / debugging). */
@@ -383,6 +455,8 @@ export class App {
     this.chronicle.dispose();
     this.biography.dispose();
     this.saga.dispose();
+    this.ideologyDrawer.dispose();
+    this.legend.dispose();
     this.renderer.dispose();
     this.sim.dispose();
   }

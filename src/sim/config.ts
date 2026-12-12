@@ -140,6 +140,50 @@ export interface WorldConfig {
   /** Rivalry below which an ignited feud "cools" (narrated). */
   readonly feudCoolThreshold: number;
 
+  // --- Beliefs / ideologies (Phase 3, ADR-0010/0013) --------------------------
+  /** Belief transmission (Deffuant–Weisbuch) cadence (ticks); between affinity
+   * and clan cadences so beliefs spread smoothly but cheaply. */
+  readonly beliefCadence: number;
+  /** Ideology (belief-cluster) recompute cadence (ticks); coarser, like clans. */
+  readonly ideologyCadence: number;
+  /** Fraction in [0,1] of eligible belief pairs that interact each cadence
+   * (deterministic subsample — cheaper, more organic than every pair). */
+  readonly beliefInteractionRate: number;
+  /** Deffuant confidence threshold: belief distance within which pairs converge. */
+  readonly confidenceThreshold: number;
+  /** Deffuant convergence factor µ in (0,0.5]: fraction of the gap closed/step. */
+  readonly beliefMu: number;
+  /** Distance beyond which strong-conviction clashes diverge (polarization). */
+  readonly repulsionThreshold: number;
+  /** Divergence factor past repulsionThreshold for high-conviction pairs. */
+  readonly beliefRepulsion: number;
+  /** Min mean conviction for a beyond-threshold clash to actually repel. */
+  readonly repulsionMinConviction: number;
+  /** Std-dev of per-axis belief drift inherited at birth (soft parental prior). */
+  readonly beliefInheritSigma: number;
+  /** Weight of piety in a being's conviction at birth. */
+  readonly convictionPietyWeight: number;
+  /** Weight of ambition in a being's conviction at birth. */
+  readonly convictionAmbitionWeight: number;
+  /** Belief distance within which a being joins a belief cluster (ideology). */
+  readonly ideologyClusterRadius: number;
+  /** Min adherents for a belief cluster to be promoted to a named ideology. */
+  readonly ideologyMinSize: number;
+  /** Jaccard overlap above which a new cluster inherits a prior ideology's id. */
+  readonly ideologyContinuityJaccard: number;
+  /** Internal belief variance above which a surviving ideology is said to schism. */
+  readonly schismVariance: number;
+  /** Adherent-share swing above which a spread/decline event narrates. */
+  readonly ideologySpreadDelta: number;
+  /** Max adherent-count samples retained per ideology (growth curve). */
+  readonly ideologySizeHistoryCap: number;
+  /** Martyr fervour retention per ideology cadence (decay). */
+  readonly martyrFervourRetain: number;
+  /** Fervour granted a faith when one of its notables is martyred. */
+  readonly martyrFervourGain: number;
+  /** Director salience above which a dying adherent counts as a martyr. */
+  readonly martyrSalienceThreshold: number;
+
   // --- Bounded memory ----------------------------------------------------------
   /** Max notable events retained per being (ring buffer). */
   readonly memoryCapacity: number;
@@ -231,6 +275,46 @@ export const DEFAULT_WORLD_CONFIG: WorldConfig = {
   feudRivalryRetain: 0.97,
   feudIgniteThreshold: 1,
   feudCoolThreshold: 0.4,
+
+  // --- Beliefs / ideologies (Phase 3; tuned for a watchable demo, ADR-0013) ---
+  // Belief space is 4-D in [0,1] (max distance 2.0). Transmission runs every 45
+  // ticks (~1.5 s), ideologies recompute every 240 ticks (~8 s): coarse enough
+  // to be cheap and stable, fine enough to respond within seconds. The thresholds
+  // below were tuned (see tests/ideology-regression.test.ts) so beliefs form
+  // SEVERAL ideologies that spread and occasionally schism — not instant
+  // monoculture (threshold too high), not frozen noise (threshold too low).
+  beliefCadence: 45,
+  ideologyCadence: 240,
+  // A low subsample so convergence is gradual — belief space must NOT homogenise
+  // into one blob (monoculture); a slow trickle lets several attractors coexist.
+  beliefInteractionRate: 0.22,
+  // Confidence threshold well below half the max distance (2.0): only genuinely
+  // like-minded neighbours converge, so belief space FRAGMENTS into several
+  // basins (the number of stable opinion clusters grows as the threshold falls).
+  confidenceThreshold: 0.34,
+  beliefMu: 0.12,
+  // Repulsion only for genuinely opposed, zealous pairs: polarization, not chaos.
+  repulsionThreshold: 0.95,
+  beliefRepulsion: 0.015,
+  repulsionMinConviction: 0.62,
+  // Children start near their parents' beliefs with modest drift (a soft prior).
+  beliefInheritSigma: 0.14,
+  convictionPietyWeight: 0.5,
+  convictionAmbitionWeight: 0.3,
+  // Cluster radius a touch below the confidence threshold so each converged
+  // basin coalesces into ONE named ideology without swallowing its neighbours.
+  ideologyClusterRadius: 0.33,
+  ideologyMinSize: 7,
+  ideologyContinuityJaccard: 0.28,
+  // Variance (~mean sq distance from centroid) above which a faith is schisming.
+  schismVariance: 0.1,
+  ideologySpreadDelta: 0.1,
+  ideologySizeHistoryCap: 64,
+  martyrFervourRetain: 0.9,
+  martyrFervourGain: 0.6,
+  // Only genuinely prominent adherents become martyrs (salience peaks ~4-6); a
+  // high bar keeps martyrdom a rare, meaningful event, not constant noise.
+  martyrSalienceThreshold: 4.2,
 
   memoryCapacity: 8,
 };

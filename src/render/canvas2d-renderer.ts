@@ -10,7 +10,7 @@
 // and current snapshots. It never mutates sim state. The real clock is NOT used
 // here for state — only `alpha` (passed in) drives interpolation.
 
-import type { Camera, PickResult, Renderer, Viewport } from './renderer.js';
+import type { Camera, ColorMode, PickResult, Renderer, Viewport } from './renderer.js';
 import type { RenderEntity, WorldReadModel } from './read-model.js';
 import { DrawKind } from './read-model.js';
 
@@ -33,6 +33,12 @@ export class Canvas2DRenderer implements Renderer {
   private canvas: HTMLCanvasElement | null = null;
   private ctx: CanvasRenderingContext2D | null = null;
   private viewport: Viewport = { width: 0, height: 0, dpr: 1 };
+  /** How beings are tinted (Phase 3 toggle; default clan hue + ideology ring). */
+  private colorMode: ColorMode = 'clan';
+
+  setColorMode(mode: ColorMode): void {
+    this.colorMode = mode;
+  }
 
   init(container: HTMLElement, viewport: Viewport): void {
     const canvas = document.createElement('canvas');
@@ -110,14 +116,29 @@ export class Canvas2DRenderer implements Renderer {
       const screenR = Math.max(1.4, r * camera.zoom * breathe);
 
       const light = 38 + entity.vitality * 34; // dimmer when unhealthy
+      // Fill hue: clan hue by default; ideology hue when the observer toggles to
+      // "color by ideology" (marca = ideología, brief §UI). Unaffiliated beings
+      // keep their base hue in either mode.
+      const fillHue =
+        this.colorMode === 'ideology' && entity.ideologyHue >= 0 ? entity.ideologyHue : entity.hue;
       ctx.beginPath();
       ctx.arc(screenX, screenY, screenR, 0, Math.PI * 2);
-      ctx.fillStyle = `hsl(${entity.hue.toFixed(1)}, 72%, ${light.toFixed(0)}%)`;
+      ctx.fillStyle = `hsl(${fillHue.toFixed(1)}, 72%, ${light.toFixed(0)}%)`;
       ctx.fill();
+
+      // Ideology MARK: in clan mode, a thin secondary ring in the faith hue marks
+      // a being's ideology WITHOUT losing clan readability (the fill stays clan).
+      if (this.colorMode === 'clan' && entity.ideologyHue >= 0) {
+        ctx.beginPath();
+        ctx.arc(screenX, screenY, screenR + 2.2, 0, Math.PI * 2);
+        ctx.strokeStyle = `hsla(${entity.ideologyHue.toFixed(1)}, 85%, 66%, 0.85)`;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
 
       if (entity.highlighted) {
         ctx.beginPath();
-        ctx.arc(screenX, screenY, screenR + 4, 0, Math.PI * 2);
+        ctx.arc(screenX, screenY, screenR + 4.5, 0, Math.PI * 2);
         ctx.strokeStyle = 'rgba(92, 200, 255, 0.9)';
         ctx.lineWidth = 2;
         ctx.stroke();

@@ -59,6 +59,17 @@ export interface WorldDramaInput {
   readonly hottestFeudRivalry?: number;
   /** Beings sitting between two clans (contested, cross-pressured), as a count. */
   readonly borderlings?: number;
+  // --- Phase 3: faith-scale drama (ideologies) ------------------------------
+  /** Number of distinguishable ideologies (0 if beliefs not yet clustered). */
+  readonly ideologyCount?: number;
+  /** Fraction of adherents in the dominant ideology (0..1): a rising faith. */
+  readonly topIdeologyShare?: number;
+  /** The mean conviction/fervour of the most zealous ideology (0..1). */
+  readonly hottestFervour?: number;
+  /** Recent schisms in the trailing window (a world in religious upheaval). */
+  readonly recentSchisms?: number;
+  /** Clans that are religiously torn (members split across 2+ ideologies). */
+  readonly tornClans?: number;
 }
 
 /** The Director's current focus + readouts (presentation only). */
@@ -76,7 +87,25 @@ export interface DirectorState {
   readonly topClanShare: number;
   /** The hottest feud's rivalry score. */
   readonly hottestFeudRivalry: number;
+  // --- Phase 3 readouts (presentation only) ---------------------------------
+  /** The id of the currently dominant ideology, or -1. */
+  readonly topIdeologyId: number;
+  /** The dominant ideology's adherent share (0..1). */
+  readonly topIdeologyShare: number;
+  /** The hottest faith's fervour (mean conviction). */
+  readonly hottestFervour: number;
+  /** The single hottest ideological thread (a stable English key), for the UI. */
+  readonly ideologicalThread: IdeologicalThread;
 }
+
+/** The kind of the hottest ideological thread the Director is surfacing. */
+export type IdeologicalThread =
+  | 'none'
+  | 'prophet' // a prophet rising / zealous founder
+  | 'schism' // a great schism underway
+  | 'crusade' // a zealous, expanding faith
+  | 'heretic' // a lone heretic / tiny splinter
+  | 'tornClan'; // a clan torn between faiths
 
 /**
  * Score one being's salience (narrative interestingness). A weighted sum of
@@ -150,17 +179,68 @@ export function computeDrama(w: WorldDramaInput): number {
   // Borderlings: beings between clans (cross-pressured, torn loyalties).
   const borderTension = clamp01((w.borderlings ?? 0) / 8);
 
+  // --- Faith-scale terms (Phase 3). A world where BELIEFS — not just blood —
+  // divide people reads as more dramatic. Each in ~[0,1], weighted modestly so
+  // the individual + clan drama still carries an early, faithless world.
+  // Zeal: a fervent faith (high mean conviction) is a powder keg.
+  const zeal = clamp01(((w.hottestFervour ?? 0) - 0.4) / 0.5);
+  // Creed dominance: a faith sweeping the world is a "rising religion".
+  const creedDominance = clamp01(((w.topIdeologyShare ?? 0) - 0.3) / 0.5);
+  // Schism: recent splits are the most dramatic faith events.
+  const schismHeat = clamp01((w.recentSchisms ?? 0) / 2);
+  // Faith pluralism: several competing creeds is more dramatic than one/none.
+  const creeds = w.ideologyCount ?? 0;
+  const creedPluralism = clamp01(creeds / 4);
+  // Torn clans: a clan split across faiths is the seed of ideological conflict.
+  const tornTension = clamp01((w.tornClans ?? 0) / 3);
+
   const raw =
-    0.2 * churn +
-    0.14 * tension +
-    0.14 * peril +
-    0.18 * spotlight +
-    0.1 * fragility +
-    0.1 * feud +
-    0.07 * dominance +
-    0.04 * pluralism +
-    0.03 * borderTension;
+    0.18 * churn +
+    0.12 * tension +
+    0.12 * peril +
+    0.16 * spotlight +
+    0.08 * fragility +
+    0.08 * feud +
+    0.06 * dominance +
+    0.03 * pluralism +
+    0.03 * borderTension +
+    0.05 * schismHeat +
+    0.04 * zeal +
+    0.02 * creedDominance +
+    0.02 * creedPluralism +
+    0.01 * tornTension;
   return clamp01(raw);
+}
+
+/** Inputs to {@link pickIdeologicalThread} (the hottest faith storyline). */
+export interface IdeologicalThreadInput {
+  /** Recent schism events in the trailing window. */
+  readonly recentSchisms: number;
+  /** A newly-risen prophet this window (a founder emerged). */
+  readonly recentProphets: number;
+  /** The dominant faith's adherent share (0..1). */
+  readonly topIdeologyShare: number;
+  /** The hottest faith's fervour / mean conviction (0..1). */
+  readonly hottestFervour: number;
+  /** Clans torn between faiths (members across 2+ ideologies). */
+  readonly tornClans: number;
+  /** Count of tiny splinter faiths (lone heretics). */
+  readonly splinters: number;
+}
+
+/**
+ * Pick the single hottest ideological thread to surface (pure, deterministic).
+ * A fixed priority of legible storylines: a great schism beats a new prophet
+ * beats a torn clan beats a crusading faith beats a lone heretic. Thresholds are
+ * explicit so this is tunable. Returns 'none' for a faithless/quiet world.
+ */
+export function pickIdeologicalThread(w: IdeologicalThreadInput): IdeologicalThread {
+  if (w.recentSchisms >= 1) return 'schism';
+  if (w.recentProphets >= 1) return 'prophet';
+  if (w.tornClans >= 1) return 'tornClan';
+  if (w.topIdeologyShare >= 0.5 && w.hottestFervour >= 0.55) return 'crusade';
+  if (w.splinters >= 1) return 'heretic';
+  return 'none';
 }
 
 /** Optional clan-level readout the Director surfaces (presentation only). */
@@ -168,6 +248,14 @@ export interface ClanDramaReadout {
   readonly topClanId: number;
   readonly topClanShare: number;
   readonly hottestFeudRivalry: number;
+}
+
+/** Optional faith-level readout the Director surfaces (presentation only). */
+export interface IdeologyDramaReadout {
+  readonly topIdeologyId: number;
+  readonly topIdeologyShare: number;
+  readonly hottestFervour: number;
+  readonly thread: IdeologicalThread;
 }
 
 /**
@@ -181,6 +269,7 @@ export function directorStep(
   world: WorldDramaInput,
   tieJitterOf: (slot: number) => number,
   clan: ClanDramaReadout = EMPTY_CLAN_READOUT,
+  ideology: IdeologyDramaReadout = EMPTY_IDEOLOGY_READOUT,
 ): DirectorState {
   let focusSlot = -1;
   let focusSalience = -1;
@@ -199,6 +288,10 @@ export function directorStep(
     topClanId: clan.topClanId,
     topClanShare: clan.topClanShare,
     hottestFeudRivalry: clan.hottestFeudRivalry,
+    topIdeologyId: ideology.topIdeologyId,
+    topIdeologyShare: ideology.topIdeologyShare,
+    hottestFervour: ideology.hottestFervour,
+    ideologicalThread: ideology.thread,
   };
 }
 
@@ -206,6 +299,13 @@ const EMPTY_CLAN_READOUT: ClanDramaReadout = {
   topClanId: -1,
   topClanShare: 0,
   hottestFeudRivalry: 0,
+};
+
+const EMPTY_IDEOLOGY_READOUT: IdeologyDramaReadout = {
+  topIdeologyId: -1,
+  topIdeologyShare: 0,
+  hottestFervour: 0,
+  thread: 'none',
 };
 
 function clamp01(x: number): number {

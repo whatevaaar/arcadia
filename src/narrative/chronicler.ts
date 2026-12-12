@@ -15,9 +15,15 @@ import type { Bindings } from './grammar.js';
 import { LIVE_FEED_GRAMMAR } from './templates.js';
 import { years } from './morphology.js';
 
-/** Map an event kind to its grammar root rule name. */
-function rootRuleFor(kind: EventKind): string {
-  return kind; // enum values match the grammar root rule names by construction.
+/** Map an event to its grammar root rule name. Most kinds map 1:1 to a rule by
+ * their enum value; a schism picks a parent→child vs internal-only phrasing based
+ * on whether a sect name is present (so the line always reads with the right
+ * number of faith names). */
+function rootRuleFor(event: SimEvent): string {
+  if (event.kind === EventKind.Schism) {
+    return (event.payload.otherIdeologyName ?? '') !== '' ? 'schism' : 'schism_internal';
+  }
+  return event.kind; // enum values match the grammar root rule names by construction.
 }
 
 /**
@@ -46,18 +52,24 @@ export interface ChronicleOptions {
 export function renderEvent(event: SimEvent, opts: ChronicleOptions): string {
   const rng = Rng.fromSeed(`${opts.worldSalt}:ev:${event.id}`);
   const isClan = isClanEvent(event.kind);
+  const isIdeology = isIdeologyEvent(event.kind);
   const bindings: Bindings = {
     name: event.payload.name ?? '',
-    // For clan events, {clan}/{other} bind to the clan names; for life events,
-    // {other} binds to the partner being. This keeps the i18n boundary clean:
-    // the sim carries structured fields; the grammar names them in Spanish.
-    other: isClan ? (event.payload.otherClanName ?? '') : (event.payload.otherName ?? ''),
+    // {other} binds to the partner being (life), the second clan (clan), or the
+    // second faith (ideology), depending on the event family. This keeps the i18n
+    // boundary clean: the sim carries structured fields; the grammar names them.
+    other: isClan
+      ? (event.payload.otherClanName ?? '')
+      : isIdeology
+        ? (event.payload.otherIdeologyName ?? '')
+        : (event.payload.otherName ?? ''),
     clan: event.payload.clanName ?? '',
+    ideology: event.payload.ideologyName ?? '',
     child: event.payload.childName ?? '',
     size: event.payload.size !== undefined ? String(event.payload.size) : '',
     age: event.payload.age !== undefined ? ageToYears(event.payload.age, opts.ticksPerYear) : '',
   };
-  return expandRule(LIVE_FEED_GRAMMAR, rootRuleFor(event.kind), bindings, rng);
+  return expandRule(LIVE_FEED_GRAMMAR, rootRuleFor(event), bindings, rng);
 }
 
 /** Render a batch of events (oldest-first) to lines, newest-last. */
@@ -75,7 +87,13 @@ export function isDramatic(kind: EventKind): boolean {
     kind === EventKind.ClanMerged ||
     kind === EventKind.ClanSplit ||
     kind === EventKind.ClanDissolved ||
-    kind === EventKind.FeudIgnited
+    kind === EventKind.FeudIgnited ||
+    // Phase 3: faith upheavals are inherently dramatic.
+    kind === EventKind.FaithFounded ||
+    kind === EventKind.ProphetRises ||
+    kind === EventKind.Schism ||
+    kind === EventKind.Martyrdom ||
+    kind === EventKind.IdeologyExtinct
   );
 }
 
@@ -91,5 +109,18 @@ export function isClanEvent(kind: EventKind): boolean {
     kind === EventKind.ClanMigration ||
     kind === EventKind.FeudIgnited ||
     kind === EventKind.FeudCooled
+  );
+}
+
+/** Whether an event kind is a Phase-3 ideology/faith event. */
+export function isIdeologyEvent(kind: EventKind): boolean {
+  return (
+    kind === EventKind.FaithFounded ||
+    kind === EventKind.ProphetRises ||
+    kind === EventKind.Schism ||
+    kind === EventKind.IdeologySpreads ||
+    kind === EventKind.IdeologyDeclines ||
+    kind === EventKind.IdeologyExtinct ||
+    kind === EventKind.Martyrdom
   );
 }
