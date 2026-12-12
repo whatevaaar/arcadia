@@ -8,7 +8,7 @@
 // page. The log is append-only and part of hashed state (a rolling digest), so
 // the event stream is reproducible per seed for regression tests.
 
-/** The Phase-1 event taxonomy. Extended in later phases (clans, beliefs, war). */
+/** The event taxonomy. Phase 1 (life) + Phase 2 (society/clans). */
 export enum EventKind {
   Birth = 'birth',
   DeathStarvation = 'death_starvation',
@@ -17,6 +17,25 @@ export enum EventKind {
   Pairing = 'pairing',
   Reproduction = 'reproduction',
   Milestone = 'milestone',
+  // --- Phase 2: society / clans (ADR-0007/0009) ---
+  /** A new clan coalesced from the affinity graph. */
+  ClanFounded = 'clan_founded',
+  /** A being joined an existing clan. */
+  ClanJoined = 'clan_joined',
+  /** A being left a clan (drifted out of its social cluster). */
+  ClanLeft = 'clan_left',
+  /** Two clans merged into one (their social graphs fused). */
+  ClanMerged = 'clan_merged',
+  /** A clan split into two (a schism of its social graph). */
+  ClanSplit = 'clan_split',
+  /** A clan died out (lost all members). */
+  ClanDissolved = 'clan_dissolved',
+  /** A clan migrated (its territory centroid shifted markedly). */
+  ClanMigration = 'clan_migration',
+  /** A feud ignited between two clans (rivalry crossed a threshold). */
+  FeudIgnited = 'feud_ignited',
+  /** A feud cooled between two clans (rivalry fell back down). */
+  FeudCooled = 'feud_cooled',
 }
 
 /** Structured payload fields an event may carry (all optional, numeric/string). */
@@ -33,6 +52,13 @@ export interface EventPayload {
   readonly milestone?: string;
   /** A salience hint computed at emission (Director uses it; chronicle too). */
   readonly salience?: number;
+  // --- Phase 2: clan event fields -------------------------------------------
+  /** The subject clan's display name (denormalised for stable rendering). */
+  readonly clanName?: string;
+  /** A second clan's display name (merge/split/feud). */
+  readonly otherClanName?: string;
+  /** A member count (clan founded/dissolved: the size at that moment). */
+  readonly size?: number;
 }
 
 /** A structured, deterministic event record (ADR-0006). */
@@ -45,6 +71,8 @@ export interface SimEvent {
   /** The entities involved (subject first). Stable slot indices. */
   readonly subjects: readonly number[];
   readonly payload: EventPayload;
+  /** Clan ids this event concerns (for clan-saga lookup), or empty. Phase 2. */
+  readonly clanIds: readonly number[];
 }
 
 /**
@@ -65,12 +93,13 @@ export class EventLog {
     this.capacity = capacity;
   }
 
-  /** Emit a new event; returns the stored record. Subjects are copied. */
+  /** Emit a new event; returns the stored record. Subjects/clanIds are copied. */
   emit(
     kind: EventKind,
     tick: number,
     subjects: readonly number[],
     payload: EventPayload,
+    clanIds: readonly number[] = EMPTY_CLANS,
   ): SimEvent {
     const event: SimEvent = {
       id: this.nextId++,
@@ -78,6 +107,7 @@ export class EventLog {
       tick,
       subjects: subjects.slice(),
       payload,
+      clanIds: clanIds.length > 0 ? clanIds.slice() : EMPTY_CLANS,
     };
     this.ring.push(event);
     if (this.ring.length > this.capacity) this.ring.shift();
@@ -97,6 +127,16 @@ export class EventLog {
     for (let i = this.ring.length - 1; i >= 0 && out.length < limit; i--) {
       const e = this.ring[i] as SimEvent;
       if (e.subjects.includes(slot)) out.push(e);
+    }
+    return out;
+  }
+
+  /** The most recent events concerning a given clan id, newest-first (Phase 2). */
+  forClan(clanId: number, limit: number): SimEvent[] {
+    const out: SimEvent[] = [];
+    for (let i = this.ring.length - 1; i >= 0 && out.length < limit; i--) {
+      const e = this.ring[i] as SimEvent;
+      if (e.clanIds.includes(clanId)) out.push(e);
     }
     return out;
   }
@@ -122,9 +162,13 @@ export class EventLog {
     mix(kindOrdinal(event.kind));
     mix(event.tick | 0);
     for (const s of event.subjects) mix(s | 0);
+    for (const c of event.clanIds) mix((c | 0) ^ 0x5c1a);
     this.streamDigest = h >>> 0;
   }
 }
+
+/** Shared empty clan-id array (avoids per-event allocation for life events). */
+const EMPTY_CLANS: readonly number[] = [];
 
 const KIND_ORDER: readonly EventKind[] = [
   EventKind.Birth,
@@ -134,6 +178,15 @@ const KIND_ORDER: readonly EventKind[] = [
   EventKind.Pairing,
   EventKind.Reproduction,
   EventKind.Milestone,
+  EventKind.ClanFounded,
+  EventKind.ClanJoined,
+  EventKind.ClanLeft,
+  EventKind.ClanMerged,
+  EventKind.ClanSplit,
+  EventKind.ClanDissolved,
+  EventKind.ClanMigration,
+  EventKind.FeudIgnited,
+  EventKind.FeudCooled,
 ];
 
 /** The stable ordinal of an event kind (for the hash-folded digest). */

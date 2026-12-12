@@ -72,6 +72,10 @@ export class Canvas2DRenderer implements Renderer {
 
     this.drawGrid(ctx, current, camera, originX, originY);
 
+    // Pass 0: clan territories (Phase 2), drawn under everything as subtle tinted
+    // blobs with a label at the centroid, so clans read as places on the map.
+    this.drawTerritories(ctx, current, camera, originX, originY);
+
     // Pass 1: resource nodes (drawn under beings). Squares, size/brightness by
     // fill level, so a depleted node reads dim and a full node glows.
     for (const entity of current.entities) {
@@ -143,6 +147,44 @@ export class Canvas2DRenderer implements Renderer {
       ctx.lineTo(originX + model.worldWidth * camera.zoom, sy);
     }
     ctx.stroke();
+  }
+
+  /** Draw clan territories as soft tinted blobs with a centroid label. */
+  private drawTerritories(
+    ctx: CanvasRenderingContext2D,
+    model: WorldReadModel,
+    camera: Camera,
+    originX: number,
+    originY: number,
+  ): void {
+    for (const clan of model.clans) {
+      if (clan.radius <= 0) continue;
+      const cx = originX + clan.centroidX * camera.zoom;
+      const cy = originY + clan.centroidY * camera.zoom;
+      const r = Math.max(8, clan.radius * camera.zoom);
+      // Radial gradient: tinted at the centroid, fading to transparent at the rim.
+      const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      grad.addColorStop(0, `hsla(${clan.hue.toFixed(0)}, 60%, 55%, 0.16)`);
+      grad.addColorStop(1, `hsla(${clan.hue.toFixed(0)}, 60%, 55%, 0)`);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+      // A faint rim for legibility.
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = `hsla(${clan.hue.toFixed(0)}, 60%, 60%, 0.22)`;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      // Centroid label (clan name).
+      ctx.fillStyle = `hsla(${clan.hue.toFixed(0)}, 70%, 72%, 0.9)`;
+      ctx.font = '600 12px Inter, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(clan.name, cx, cy);
+    }
+    ctx.textAlign = 'start';
+    ctx.textBaseline = 'alphabetic';
   }
 
   pick(

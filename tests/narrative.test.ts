@@ -68,7 +68,7 @@ describe('chronicler', () => {
   const opts = { ticksPerYear: 360, worldSalt: 'world-1' };
 
   function ev(kind: EventKind, id: number, payload: SimEvent['payload']): SimEvent {
-    return { id, kind, tick: 100, subjects: [1], payload };
+    return { id, kind, tick: 100, subjects: [1], payload, clanIds: [] };
   }
 
   it('renders a birth to non-empty Spanish, deterministically', () => {

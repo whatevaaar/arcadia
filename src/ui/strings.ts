@@ -24,6 +24,7 @@ export const UI_STRINGS = {
   seedLabel: 'semilla',
   tickLabel: 'época',
   populationLabel: 'población',
+  clansLabel: 'clanes',
   dramaLabel: 'drama',
   stepOnce: 'avanzar un tick',
   sourceLink: 'código fuente',
@@ -50,6 +51,27 @@ export const UI_STRINGS = {
   bioMature: 'adulta',
   bioYoung: 'joven',
   bioStatus: 'estado',
+  bioClan: 'clan',
+  bioNoClan: 'sin clan',
+  bioTies: 'vínculos',
+  bioNoTies: 'aún sin vínculos fuertes',
+
+  // Clan saga drawer.
+  sagaClose: 'cerrar',
+  sagaTitle: 'saga del clan',
+  sagaFounded: 'fundado',
+  sagaSize: 'miembros',
+  sagaCulture: 'raíz',
+  sagaTerritory: 'territorio',
+  sagaMeanGenes: 'carácter del clan',
+  sagaNotables: 'figuras notables',
+  sagaRivalries: 'rivalidades',
+  sagaNoRivalries: 'sin rivalidades conocidas',
+  sagaEvents: 'crónica del clan',
+  sagaNoEvents: 'aún sin crónica',
+  sagaGrowth: 'tamaño en el tiempo',
+  sagaFeudIgnited: 'enemistad viva',
+  sagaFeudCooled: 'enemistad latente',
 } as const;
 
 /** Spanish labels for the heritable genes (display order matches GENE_KEYS). */

@@ -28,6 +28,8 @@ export interface ControlState {
   readonly seed: string;
   readonly tick: number;
   readonly population: number;
+  /** Number of distinguishable clans (Phase 2). */
+  readonly clanCount: number;
   readonly paused: boolean;
   readonly speed: SpeedStep;
   /** The Director's drama score in [0,1] (ADR-0006 readout). */
@@ -47,6 +49,7 @@ export class Controls implements Disposable {
   private readonly seedValue: HTMLSpanElement;
   private readonly tickValue: HTMLSpanElement;
   private readonly popValue: HTMLSpanElement;
+  private readonly clansValue: HTMLSpanElement;
   private readonly dramaValue: HTMLSpanElement;
   private readonly pauseButton: HTMLButtonElement;
   private readonly speedButtons: Map<SpeedStep, HTMLButtonElement> = new Map();
@@ -91,6 +94,7 @@ export class Controls implements Disposable {
     this.seedValue = this.appendReadout(`${UI_STRINGS.seedLabel}:`, 'arcadia-seed');
     this.tickValue = this.appendReadout(`${UI_STRINGS.tickLabel}:`, 'arcadia-tick');
     this.popValue = this.appendReadout(`${UI_STRINGS.populationLabel}:`, 'arcadia-pop');
+    this.clansValue = this.appendReadout(`${UI_STRINGS.clansLabel}:`, 'arcadia-clans');
     this.dramaValue = this.appendReadout(`${UI_STRINGS.dramaLabel}:`, 'arcadia-drama');
 
     this.copyButton = button(UI_STRINGS.copyWorld, 'arcadia-btn');
@@ -127,6 +131,7 @@ export class Controls implements Disposable {
     this.seedValue.textContent = state.seed;
     this.tickValue.textContent = String(state.tick);
     this.popValue.textContent = String(state.population);
+    this.clansValue.textContent = String(state.clanCount);
     this.dramaValue.textContent = formatPercent(state.drama);
     this.pauseButton.textContent = state.paused ? UI_STRINGS.resume : UI_STRINGS.pause;
     for (const [step, b] of this.speedButtons) {

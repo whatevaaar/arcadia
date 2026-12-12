@@ -22,6 +22,7 @@ import { Controls } from '../ui/controls.js';
 import { ChroniclePanel } from '../ui/chronicle-panel.js';
 import type { ChronicleLine } from '../ui/chronicle-panel.js';
 import { BiographyDrawer } from '../ui/biography-drawer.js';
+import { ClanSagaDrawer } from '../ui/clan-saga-drawer.js';
 import { renderEvent, isDramatic } from '../narrative/chronicler.js';
 import type { ChronicleOptions } from '../narrative/chronicler.js';
 import { FIXED_DT, SIM_HZ } from '../engine/time.js';
@@ -45,7 +46,9 @@ const EMPTY_MODEL: WorldReadModel = {
   worldWidth: 0,
   worldHeight: 0,
   entities: [],
+  clans: [],
   population: 0,
+  clanCount: 0,
   drama: 0,
   focusSlot: -1,
 };
@@ -63,11 +66,14 @@ export class App {
   private controls: Controls;
   private chronicle: ChroniclePanel;
   private biography: BiographyDrawer;
+  private saga: ClanSagaDrawer;
   private loop: Loop;
 
   private seed: string;
   private speed: SpeedStep = 1;
   private selectedEntityId: number | null = null;
+  /** The clan whose saga is currently open, or null. */
+  private selectedClanId: number | null = null;
   private chronicleOpts: ChronicleOptions;
 
   private prevModel: WorldReadModel = EMPTY_MODEL;
@@ -104,7 +110,21 @@ export class App {
 
     this.biography = new BiographyDrawer(
       container,
-      { onClose: () => this.closeBiography() },
+      {
+        onClose: () => this.closeBiography(),
+        onOpenClan: (clanId) => this.openClan(clanId),
+      },
+      this.chronicleOpts,
+      TICKS_PER_YEAR,
+    );
+
+    this.saga = new ClanSagaDrawer(
+      container,
+      {
+        onClose: () => this.closeSaga(),
+        onFocusMember: (slot) => this.focusOn(slot),
+        onOpenClan: (clanId) => this.openClan(clanId),
+      },
       this.chronicleOpts,
       TICKS_PER_YEAR,
     );
@@ -159,8 +179,10 @@ export class App {
     this.currentModel = this.sim.projectReadModel();
     this.prevModel = this.currentModel;
     this.selectedEntityId = null;
+    this.selectedClanId = null;
     this.chronicle.clear();
     this.biography.hide();
+    this.saga.hide();
     this.refreshControls();
   }
 
@@ -189,6 +211,7 @@ export class App {
   private afterFrame(): void {
     this.pumpChronicle();
     this.refreshBiography();
+    this.refreshSaga();
     this.refreshControls();
   }
 
@@ -224,6 +247,7 @@ export class App {
       seed: this.seed,
       tick: this.currentModel.tick,
       population: this.currentModel.population,
+      clanCount: this.currentModel.clanCount,
       paused: this.loop.isPaused(),
       speed: this.speed,
       drama: this.currentModel.drama,
@@ -258,6 +282,31 @@ export class App {
     this.biography.hide();
   }
 
+  /** Open a clan's saga (Phase 2). */
+  private openClan(clanId: number): void {
+    const saga = this.sim.sagaOf(clanId);
+    if (saga === null) return;
+    this.selectedClanId = clanId;
+    this.saga.show(saga);
+  }
+
+  private closeSaga(): void {
+    this.selectedClanId = null;
+    this.saga.hide();
+  }
+
+  /** Keep the open saga in sync with the (recomputed) derived clan. */
+  private refreshSaga(): void {
+    if (this.selectedClanId === null) return;
+    const saga = this.sim.sagaOf(this.selectedClanId);
+    if (saga === null) {
+      // The clan dissolved; close the drawer.
+      this.closeSaga();
+      return;
+    }
+    this.saga.show(saga);
+  }
+
   // --- Camera / viewport / picking ------------------------------------------
 
   private viewport(): Viewport {
@@ -288,24 +337,37 @@ export class App {
       if (
         target.closest('.arcadia-topbar') !== null ||
         target.closest('.arcadia-chronicle') !== null ||
-        target.closest('.arcadia-bio') !== null
+        target.closest('.arcadia-bio') !== null ||
+        target.closest('.arcadia-saga') !== null
       ) {
         return;
       }
     }
 
     const rect = this.container.getBoundingClientRect();
-    const result = this.renderer.pick(
-      ev.clientX - rect.left,
-      ev.clientY - rect.top,
-      this.currentModel,
-      this.camera(),
-    );
-    if (result === null) {
-      this.closeBiography();
-    } else {
+    const sx = ev.clientX - rect.left;
+    const sy = ev.clientY - rect.top;
+    const result = this.renderer.pick(sx, sy, this.currentModel, this.camera());
+    if (result !== null) {
       this.focusOn(result.entityId);
+      return;
     }
+    // No being hit: did the click land in a clan's territory? If so, open its
+    // saga (clicking a clan label/territory, brief §clan saga). Convert the
+    // screen point back to world space using the inverse camera transform.
+    const cam = this.camera();
+    const vp = this.viewport();
+    const originX = vp.width / 2 - cam.centerX * cam.zoom;
+    const originY = vp.height / 2 - cam.centerY * cam.zoom;
+    const worldX = (sx - originX) / cam.zoom;
+    const worldY = (sy - originY) / cam.zoom;
+    const clanId = this.sim.clanAt(worldX, worldY);
+    if (clanId >= 0) {
+      this.openClan(clanId);
+      return;
+    }
+    this.closeBiography();
+    this.closeSaga();
   }
 
   /** The currently selected entity id (for tests / debugging). */
@@ -320,6 +382,7 @@ export class App {
     this.controls.dispose();
     this.chronicle.dispose();
     this.biography.dispose();
+    this.saga.dispose();
     this.renderer.dispose();
     this.sim.dispose();
   }

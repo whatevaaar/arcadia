@@ -45,10 +45,16 @@ export interface ChronicleOptions {
  */
 export function renderEvent(event: SimEvent, opts: ChronicleOptions): string {
   const rng = Rng.fromSeed(`${opts.worldSalt}:ev:${event.id}`);
+  const isClan = isClanEvent(event.kind);
   const bindings: Bindings = {
     name: event.payload.name ?? '',
-    other: event.payload.otherName ?? '',
+    // For clan events, {clan}/{other} bind to the clan names; for life events,
+    // {other} binds to the partner being. This keeps the i18n boundary clean:
+    // the sim carries structured fields; the grammar names them in Spanish.
+    other: isClan ? (event.payload.otherClanName ?? '') : (event.payload.otherName ?? ''),
+    clan: event.payload.clanName ?? '',
     child: event.payload.childName ?? '',
+    size: event.payload.size !== undefined ? String(event.payload.size) : '',
     age: event.payload.age !== undefined ? ageToYears(event.payload.age, opts.ticksPerYear) : '',
   };
   return expandRule(LIVE_FEED_GRAMMAR, rootRuleFor(event.kind), bindings, rng);
@@ -64,6 +70,26 @@ export function isDramatic(kind: EventKind): boolean {
   return (
     kind === EventKind.DeathStarvation ||
     kind === EventKind.DeathAge ||
-    kind === EventKind.Reproduction
+    kind === EventKind.Reproduction ||
+    // Phase 2: social upheavals are inherently dramatic.
+    kind === EventKind.ClanMerged ||
+    kind === EventKind.ClanSplit ||
+    kind === EventKind.ClanDissolved ||
+    kind === EventKind.FeudIgnited
+  );
+}
+
+/** Whether an event kind is a Phase-2 clan/society event. */
+export function isClanEvent(kind: EventKind): boolean {
+  return (
+    kind === EventKind.ClanFounded ||
+    kind === EventKind.ClanJoined ||
+    kind === EventKind.ClanLeft ||
+    kind === EventKind.ClanMerged ||
+    kind === EventKind.ClanSplit ||
+    kind === EventKind.ClanDissolved ||
+    kind === EventKind.ClanMigration ||
+    kind === EventKind.FeudIgnited ||
+    kind === EventKind.FeudCooled
   );
 }

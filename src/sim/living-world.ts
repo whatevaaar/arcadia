@@ -25,13 +25,18 @@ import type { GeneKey, GeneVector, NeedKey, NeedVector } from './genes.js';
 import { POSITION, VELOCITY, GENES, NEEDS, LIFE, RESOURCE, VISUAL } from './components.js';
 import { SpatialHash } from './spatial-hash.js';
 import { EventLog, EventKind } from './events.js';
-import { makePhonology, generateName } from './culturegen.js';
+import { makePhonology, generateName, generateClanName } from './culturegen.js';
 import type { Phonology } from './culturegen.js';
 import { selectAction, actionId, actionOf } from './utility-ai.js';
 import type { PerceptionContext } from './utility-ai.js';
 import { directorStep, salienceOf } from './director.js';
 import type { BeingSalienceInput, DirectorState } from './director.js';
 import type { BeingBiography } from './biography.js';
+import { AffinityGraph, affinityIncrement, geneDistanceL1 } from './affinity.js';
+import { buildGraph, detectCommunities } from './community.js';
+import { ClanRegistry } from './society.js';
+import type { Clan, ClanEvent, SocietyInputs } from './society.js';
+import type { ClanSaga, ClanNotable, ClanRivalry } from './clan-saga.js';
 
 const BEING_COMPONENTS = ['position', 'velocity', 'genes', 'needs', 'life', 'visual'];
 
@@ -51,6 +56,17 @@ interface BeingRecord {
 /** The number of distinct cultures seeded into a world. */
 const CULTURE_COUNT = 3;
 
+/** Map society-layer clan-event kinds to the chronicle EventKind taxonomy. */
+const CLAN_EVENT_KINDS: Record<ClanEvent['kind'], EventKind> = {
+  founded: EventKind.ClanFounded,
+  merged: EventKind.ClanMerged,
+  split: EventKind.ClanSplit,
+  dissolved: EventKind.ClanDissolved,
+  migration: EventKind.ClanMigration,
+  feudIgnited: EventKind.FeudIgnited,
+  feudCooled: EventKind.FeudCooled,
+};
+
 export class LivingWorld implements SimLifecycle {
   private readonly world: World;
   private readonly masterRng: Rng;
@@ -62,7 +78,18 @@ export class LivingWorld implements SimLifecycle {
   /** Side table keyed by entity slot; undefined for non-being slots. */
   private readonly records: (BeingRecord | undefined)[] = [];
 
-  private director: DirectorState = { focusSlot: -1, focusSalience: 0, drama: 0 };
+  /** Phase 2 society substrate: per-individual affinity graph + derived clans. */
+  private readonly affinity: AffinityGraph;
+  private readonly clans: ClanRegistry;
+
+  private director: DirectorState = {
+    focusSlot: -1,
+    focusSalience: 0,
+    drama: 0,
+    topClanId: -1,
+    topClanShare: 0,
+    hottestFeudRivalry: 0,
+  };
 
   /** Rolling windows for the drama metric (births/deaths in recent ticks). */
   private recentBirths = 0;
@@ -74,6 +101,18 @@ export class LivingWorld implements SimLifecycle {
     this.world = new World(config.maxBeings + config.resourceNodes + 8);
     this.grid = new SpatialHash(config.worldWidth, config.worldHeight, config.cellSize);
     this.events = new EventLog(300);
+    this.affinity = new AffinityGraph(config.maxTiesPerBeing);
+    this.clans = new ClanRegistry(
+      {
+        clanMinSize: config.clanMinSize,
+        clanContinuityJaccard: config.clanContinuityJaccard,
+        clanMigrationDistance: config.clanMigrationDistance,
+        feudIgniteThreshold: config.feudIgniteThreshold,
+        feudCoolThreshold: config.feudCoolThreshold,
+        clanSizeHistoryCap: config.clanSizeHistoryCap,
+      },
+      config.maxBeings + config.resourceNodes + 8,
+    );
 
     this.world.registerComponent(POSITION);
     this.world.registerComponent(VELOCITY);
@@ -186,6 +225,7 @@ export class LivingWorld implements SimLifecycle {
       cultureId,
       salience: 0,
     };
+    this.affinity.ensure(e.index);
     return e;
   }
 
@@ -217,6 +257,22 @@ export class LivingWorld implements SimLifecycle {
     this.systemEat(dt);
     this.systemReproduce(this.masterRng.fork(`reproduce@${tick}`), dt);
     this.systemAgingAndDeath(dt);
+
+    // --- Phase 2: society (heavy, on sub-cadences, ADR-0005) -----------------
+    // Affinity accrues from co-location + similarity + kinship + shared memory,
+    // and feud rivalry accrues at territorial borders. Then decay + prune.
+    if (tick % this.config.affinityCadence === 0) {
+      this.systemAffinity();
+    }
+    // Clans recompute from the affinity graph (community detection) on a coarser
+    // cadence; feuds always decay on the affinity cadence for a smooth curve.
+    if (tick % this.config.clanCadence === 0) {
+      this.runClans();
+    }
+    if (tick % this.config.affinityCadence === 0) {
+      const feudEvents = this.clans.decayFeuds(this.config.feudRivalryRetain);
+      this.emitClanEvents(feudEvents);
+    }
 
     // Director on a sub-cadence (fixed phase 0).
     if (tick % this.config.directorCadence === 0) {
@@ -285,6 +341,9 @@ export class LivingWorld implements SimLifecycle {
       let threatAccum = 0;
       const mySex = sex[i] as number;
       const mature = (age[i] as number) >= this.config.maturityAge;
+      // Clan signals (Phase 2): the being reads its DERIVED clan membership and
+      // conditions its behavior on it (ADR-0007). The clan is never an actor.
+      const myClan = this.clans.clanIdOf(i);
 
       this.grid.queryCircle(x, y, R, (slot) => {
         if (slot === i) return;
@@ -303,7 +362,18 @@ export class LivingWorld implements SimLifecycle {
           // danger, not mere proximity).
           const aggr = this.world.getFast('genes', 'aggression', slot);
           if (aggr > 0.7 && d < R * 0.4) {
-            threatAccum += (aggr - 0.7) * (1 - d / (R * 0.4));
+            let contribution = (aggr - 0.7) * (1 - d / (R * 0.4));
+            // Clan tolerance: a clanmate's aggression is far less threatening
+            // (in-group cooperation). A rival-clan member's is MORE so (feud
+            // tension at borders), scaled by the live rivalry score.
+            const otherClan = this.clans.clanIdOf(slot);
+            if (myClan >= 0 && otherClan === myClan) {
+              contribution *= 1 - this.config.clanThreatReduction;
+            } else if (myClan >= 0 && otherClan >= 0 && otherClan !== myClan) {
+              const rivalry = this.clans.rivalryBetween(myClan, otherClan);
+              contribution *= 1 + clamp01(rivalry) * 0.8;
+            }
+            threatAccum += contribution;
           }
           // Mate candidacy: mature, opposite sex, within range.
           const otherMature = (age[slot] as number) >= this.config.maturityAge;
@@ -374,7 +444,30 @@ export class LivingWorld implements SimLifecycle {
           break;
         case 'wander':
         case 'socialize':
+          // Clan cohesion (Phase 2): a clan member who has strayed beyond its
+          // clan's territory is pulled back toward the centroid, so clans stay
+          // spatially legible. Still an INDIVIDUAL reading a derived signal
+          // (ADR-0007), blended with random wander for organic motion.
           targetHeading = this.wanderHeading(heading[i] as number, rng);
+          if (myClan >= 0) {
+            const clan = this.clans.clanById(myClan);
+            if (clan !== undefined) {
+              const cdx = clan.centroidX - x;
+              const cdy = clan.centroidY - y;
+              const distToHome = sqrt(cdx * cdx + cdy * cdy);
+              // Only pull when outside ~the territory radius; strength grows with
+              // how far out they are (clamped), tuned by clanCohesion.
+              const beyond = distToHome - clan.radius;
+              if (beyond > 0) {
+                // clanCohesion (0..~10) scales how strongly straying members are
+                // drawn home; normalise it to a [0,1] blend weight.
+                const strength = this.config.clanCohesion / 20;
+                const pull = clamp01((beyond / (this.config.socialRadius * 2)) * strength);
+                const homeHeading = angleTo(x, y, clan.centroidX, clan.centroidY);
+                targetHeading = blendAngle(targetHeading, homeHeading, pull);
+              }
+            }
+          }
           break;
         case 'eat':
         case 'rest':
@@ -704,8 +797,172 @@ export class LivingWorld implements SimLifecycle {
       // Decrementing parents' living-offspring counts is skipped: parent refs
       // are by name for lineage, and offspring count is a soft dynasty signal.
       this.records[slot] = undefined;
+      this.affinity.remove(slot);
       this.world.destroySlot(slot);
     }
+  }
+
+  // --- Phase 2: society systems ----------------------------------------------
+
+  /**
+   * Build/reinforce the affinity graph from co-location (via the spatial hash,
+   * never a global O(n^2) scan) plus gene similarity, kinship and shared memory;
+   * accrue feud rivalry where members of different clans meet near territorial
+   * borders; then decay + prune. Runs on the affinity cadence (ADR-0005). Pure
+   * and deterministic: iteration is ascending-slot, no RNG, no clock.
+   */
+  private systemAffinity(): void {
+    const px = this.world.column('position', 'x') as Float64Array;
+    const py = this.world.column('position', 'y') as Float64Array;
+    const c = this.config;
+    const R = c.socialRadius;
+
+    // Reinforce ties for every co-located pair once (a<b) to keep it symmetric.
+    this.world.query(BEING_COMPONENTS, (e) => {
+      const a = e.index;
+      const ax = px[a] as number;
+      const ay = py[a] as number;
+      const recA = this.records[a];
+      if (recA === undefined) return;
+      const genesA = this.readGenesArray(a);
+      const clanA = this.clans.clanIdOf(a);
+
+      this.grid.queryCircle(ax, ay, R, (b) => {
+        if (b <= a) return; // each undirected pair once, ascending
+        const recB = this.records[b];
+        if (recB === undefined) return; // skip resources
+        const dx = (px[b] as number) - ax;
+        const dy = (py[b] as number) - ay;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > R * R) return;
+
+        const genesB = this.readGenesArray(b);
+        const geneDist = geneDistanceL1(genesA, genesB);
+        const kin = this.areKin(recA, recB);
+        const shared = this.sharedMemoryCount(a, b);
+        const inc = affinityIncrement({
+          proximityBase: c.affinityProximityBase,
+          geneDistance: geneDist,
+          geneWeight: c.affinityGeneWeight,
+          kin,
+          kinWeight: c.affinityKinWeight,
+          sharedMemory: shared,
+          sharedMemoryWeight: c.affinitySharedMemoryWeight,
+        });
+        // Symmetric reinforcement (both directions) keeps the undirected edge
+        // well-defined for community detection.
+        this.affinity.reinforce(a, b, inc);
+        this.affinity.reinforce(b, a, inc);
+
+        // Feud: different clans meeting is friction at a border. Closer contact
+        // (deeper into the perception radius) stokes more rivalry.
+        const clanB = this.clans.clanIdOf(b);
+        if (clanA >= 0 && clanB >= 0 && clanA !== clanB) {
+          const closeness = 1 - d2 / (R * R);
+          this.clans.reinforceRivalry(clanA, clanB, c.feudRivalryGain * closeness);
+        }
+      });
+    });
+
+    this.affinity.decayAndPrune(
+      c.affinityRetain,
+      c.affinityFloor,
+      (slot) => this.records[slot] !== undefined,
+    );
+  }
+
+  /**
+   * Recompute clans from the affinity graph: build the symmetric edge list,
+   * run community detection (Leiden, ADR-0009), and let the clan registry match
+   * the new communities to the previous clans for identity continuity and emit
+   * formation/merge/split/dissolution/migration events (ADR-0007). Runs on the
+   * clan cadence; deterministic (seeded tie-breaks + ascending iteration).
+   */
+  private runClans(): void {
+    const tick = this.world.tick;
+    const edges = this.affinity.symmetricEdges(this.config.clanEdgeMinWeight);
+    const slots: number[] = [];
+    this.world.query(BEING_COMPONENTS, (e) => {
+      slots.push(e.index);
+    });
+    const graph = buildGraph(edges, slots);
+    const partition = detectCommunities(graph, this.masterRng.fork(`leiden@${tick}`), {
+      resolution: this.config.clanResolution,
+      maxPasses: 12,
+    });
+
+    const px = this.world.column('position', 'x') as Float64Array;
+    const py = this.world.column('position', 'y') as Float64Array;
+    const culture = this.world.column('life', 'culture') as Uint32Array;
+
+    const inputs: SocietyInputs = {
+      slots,
+      posX: (slot) => px[slot] as number,
+      posY: (slot) => py[slot] as number,
+      genes: (slot) => this.readGenesArray(slot),
+      culture: (slot) => culture[slot] as number,
+      rng: this.masterRng.fork(`clans@${tick}`),
+      nameClan: (clanId, cultureId) => this.clanName(clanId, cultureId),
+      tick,
+    };
+    const clanEvents = this.clans.recompute(partition, inputs);
+    this.emitClanEvents(clanEvents);
+  }
+
+  /** Translate society-layer clan events into chronicle events (Spanish later). */
+  private emitClanEvents(clanEvents: readonly ClanEvent[]): void {
+    for (const ev of clanEvents) {
+      const kind = CLAN_EVENT_KINDS[ev.kind];
+      const subjects = ev.subjectSlot >= 0 ? [ev.subjectSlot] : [];
+      const clanIds = ev.otherClanId >= 0 ? [ev.clanId, ev.otherClanId] : [ev.clanId];
+      this.events.emit(
+        kind,
+        this.world.tick,
+        subjects,
+        {
+          clanName: ev.clanName,
+          otherClanName: ev.otherClanName,
+          size: ev.size,
+        },
+        clanIds,
+      );
+    }
+  }
+
+  /** A stable clan name: fork a stream by the clan id so the name never drifts. */
+  private clanName(clanId: number, cultureId: number): string {
+    const phon = this.phonologies[cultureId % this.phonologies.length] as Phonology;
+    return generateClanName(phon, this.masterRng.fork(`clanname:${clanId}`));
+  }
+
+  /** Whether two beings share lineage (a parent name in common, or parent/child). */
+  private areKin(a: BeingRecord, b: BeingRecord): boolean {
+    if (a.parentNames.length === 0 && b.parentNames.length === 0) return false;
+    // Siblings: shared parent name. Parent/child: one's name in the other's parents.
+    for (const p of a.parentNames) {
+      if (p === b.name) return true;
+      if (b.parentNames.includes(p)) return true;
+    }
+    for (const p of b.parentNames) {
+      if (p === a.name) return true;
+    }
+    return false;
+  }
+
+  /** Count recent events that both beings witnessed (shared history). */
+  private sharedMemoryCount(a: number, b: number): number {
+    const evA = this.events.forEntity(a, 8);
+    let shared = 0;
+    for (const e of evA) if (e.subjects.includes(b)) shared++;
+    return shared;
+  }
+
+  private readGenesArray(slot: number): number[] {
+    const out: number[] = new Array(GENE_KEYS.length);
+    for (let i = 0; i < GENE_KEYS.length; i++) {
+      out[i] = this.world.getFast('genes', GENE_KEYS[i] as string, slot);
+    }
+    return out;
   }
 
   // --- Director --------------------------------------------------------------
@@ -748,6 +1005,9 @@ export class LivingWorld implements SimLifecycle {
     const meanHealth = count > 0 ? healthSum / count : 1;
     const population = count;
 
+    // Clan-level signals (Phase 2) for the social-scale drama terms.
+    const clanSignals = this.computeClanSignals(population);
+
     this.director = directorStep(
       inputs,
       {
@@ -757,8 +1017,17 @@ export class LivingWorld implements SimLifecycle {
         recentDeaths: this.recentDeaths,
         peakSalience: 0, // filled below from the chosen focus
         meanHealth,
+        clanCount: clanSignals.clanCount,
+        topClanShare: clanSignals.topClanShare,
+        hottestFeudRivalry: clanSignals.hottestFeudRivalry,
+        borderlings: clanSignals.borderlings,
       },
       (slot) => (((slot * 2246822519) >>> 0) / 4294967296) * 0.001,
+      {
+        topClanId: clanSignals.topClanId,
+        topClanShare: clanSignals.topClanShare,
+        hottestFeudRivalry: clanSignals.hottestFeudRivalry,
+      },
     );
 
     // Record each being's salience for biography/render, and compute peak.
@@ -779,10 +1048,60 @@ export class LivingWorld implements SimLifecycle {
         recentDeaths: this.recentDeaths,
         peakSalience: peak,
         meanHealth,
+        clanCount: clanSignals.clanCount,
+        topClanShare: clanSignals.topClanShare,
+        hottestFeudRivalry: clanSignals.hottestFeudRivalry,
+        borderlings: clanSignals.borderlings,
       },
       () => 0,
     ).drama;
     this.director = { ...this.director, drama };
+  }
+
+  /** Summarise the derived clan landscape for the Director's social drama terms. */
+  private computeClanSignals(population: number): {
+    clanCount: number;
+    topClanId: number;
+    topClanShare: number;
+    hottestFeudRivalry: number;
+    borderlings: number;
+  } {
+    const clans = this.clans.all;
+    let topClanId = -1;
+    let topSize = 0;
+    for (const clan of clans) {
+      if (clan.members.length > topSize) {
+        topSize = clan.members.length;
+        topClanId = clan.id;
+      }
+    }
+    let hottest = 0;
+    for (const f of this.clans.allFeuds) if (f.rivalry > hottest) hottest = f.rivalry;
+    // Borderlings: unaffiliated beings surrounded by >1 clan nearby (torn).
+    let borderlings = 0;
+    const px = this.world.column('position', 'x') as Float64Array;
+    const py = this.world.column('position', 'y') as Float64Array;
+    const R = this.config.socialRadius;
+    this.world.query(BEING_COMPONENTS, (e) => {
+      const i = e.index;
+      if (this.clans.clanIdOf(i) >= 0) return;
+      const x = px[i] as number;
+      const y = py[i] as number;
+      const seen = new Set<number>();
+      this.grid.queryCircle(x, y, R, (slot) => {
+        if (slot === i || this.records[slot] === undefined) return;
+        const cid = this.clans.clanIdOf(slot);
+        if (cid >= 0) seen.add(cid);
+      });
+      if (seen.size >= 2) borderlings++;
+    });
+    return {
+      clanCount: clans.length,
+      topClanId,
+      topClanShare: population > 0 ? topSize / population : 0,
+      hottestFeudRivalry: hottest,
+      borderlings,
+    };
   }
 
   // --- Projections -----------------------------------------------------------
@@ -810,12 +1129,16 @@ export class LivingWorld implements SimLifecycle {
     return this.events;
   }
 
-  /** A stable digest of world state + event stream at the current tick. */
+  /** A stable digest of world state + event stream + society at the current tick.
+   * The affinity graph and clan/feud state are folded in so Phase-2 social state
+   * is captured by regression hashing (ADR-0002). */
   hash(): string {
     const hasher = new Hasher();
     this.world.hashInto(hasher);
     hasher.writeUint32(this.events.count >>> 0);
     hasher.writeUint32(this.events.digest >>> 0);
+    this.affinity.hashInto(hasher);
+    this.clans.hashInto(hasher);
     return hasher.digestHex();
   }
 
@@ -837,24 +1160,45 @@ export class LivingWorld implements SimLifecycle {
       const vitality = isBeing
         ? clamp01(health[i] as number)
         : clamp01((resFood[i] as number) / Math.max(1, resMax[i] as number));
+      // Beings are colored by their DERIVED clan hue when affiliated (Phase 2);
+      // unaffiliated beings and resources keep their base (culture/food) hue.
+      const clanId = isBeing ? this.clans.clanIdOf(i) : -1;
+      let drawHue = hue[i] as number;
+      if (clanId >= 0) {
+        const clan = this.clans.clanById(clanId);
+        if (clan !== undefined) drawHue = clan.hue;
+      }
       entities.push({
         id: i,
         x: px[i] as number,
         y: py[i] as number,
         radius: radius[i] as number,
-        hue: hue[i] as number,
+        hue: drawHue,
         kind,
         vitality,
         highlighted: i === this.director.focusSlot,
+        clanId,
       });
     });
+
+    const clans = this.clans.all.map((c) => ({
+      id: c.id,
+      name: c.name,
+      hue: c.hue,
+      centroidX: c.centroidX,
+      centroidY: c.centroidY,
+      radius: c.radius,
+      size: c.members.length,
+    }));
 
     return {
       tick: this.world.tick,
       worldWidth: this.config.worldWidth,
       worldHeight: this.config.worldHeight,
       entities,
+      clans,
       population: this.countBeings(),
+      clanCount: this.clans.all.length,
       drama: this.director.drama,
       focusSlot: this.director.focusSlot,
     };
@@ -872,6 +1216,21 @@ export class LivingWorld implements SimLifecycle {
     const needs: Record<NeedKey, number> = {} as Record<NeedKey, number>;
     for (const nd of NEED_KEYS) needs[nd] = this.world.getFast('needs', nd, slot);
     const age = this.world.getFast('life', 'age', slot);
+    const clanId = this.clans.clanIdOf(slot);
+    const clan = clanId >= 0 ? this.clans.clanById(clanId) : undefined;
+    // Strongest social ties: resolve partner names + whether they are clanmates.
+    const ties = this.affinity
+      .tiesOf(slot)
+      .slice(0, 5)
+      .map((t) => {
+        const partner = this.records[t.other];
+        return {
+          name: partner?.name ?? '',
+          weight: t.weight,
+          sameClan: clanId >= 0 && this.clans.clanIdOf(t.other) === clanId,
+        };
+      })
+      .filter((t) => t.name !== '');
     return {
       slot,
       name: rec.name,
@@ -889,11 +1248,98 @@ export class LivingWorld implements SimLifecycle {
       offspringCount: rec.offspring,
       deeds: this.events.forEntity(slot, 12),
       salience: rec.salience,
+      clanId,
+      clanName: clan?.name ?? '',
+      ties,
+    };
+  }
+
+  /** Build a clan saga for a given clan id, or null if the clan is unknown. */
+  sagaOf(clanId: number): ClanSaga | null {
+    const clan = this.clans.clanById(clanId);
+    if (clan === undefined) return null;
+    return this.buildSaga(clan);
+  }
+
+  /** The clan a being belongs to, or -1. Lets the UI open a saga from a being. */
+  clanIdOfBeing(slot: number): number {
+    return this.clans.clanIdOf(slot);
+  }
+
+  /** The clan whose territory contains a world-space point, or -1 (for picking a
+   * clan by clicking its territory). Picks the nearest centroid within radius. */
+  clanAt(x: number, y: number): number {
+    let best = -1;
+    let bestD2 = Infinity;
+    for (const clan of this.clans.all) {
+      const dx = clan.centroidX - x;
+      const dy = clan.centroidY - y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 <= clan.radius * clan.radius && d2 < bestD2) {
+        bestD2 = d2;
+        best = clan.id;
+      }
+    }
+    return best;
+  }
+
+  private buildSaga(clan: Clan): ClanSaga {
+    const meanGenes: Record<GeneKey, number> = {} as Record<GeneKey, number>;
+    for (let i = 0; i < GENE_KEYS.length; i++) {
+      meanGenes[GENE_KEYS[i] as GeneKey] = clan.meanGenes[i] as number;
+    }
+    // Notables: the clan's most salient members (Director salience), top 5.
+    const notables: ClanNotable[] = [];
+    for (const slot of clan.members) {
+      const rec = this.records[slot];
+      if (rec === undefined) continue;
+      notables.push({ slot, name: rec.name, salience: rec.salience });
+    }
+    notables.sort((a, b) =>
+      b.salience !== a.salience ? b.salience - a.salience : a.slot - b.slot,
+    );
+    const topNotables = notables.slice(0, 5);
+
+    // Rivalries: this clan's feuds, strongest-first.
+    const rivalries: ClanRivalry[] = [];
+    for (const f of this.clans.allFeuds) {
+      let otherId = -1;
+      if (f.a === clan.id) otherId = f.b;
+      else if (f.b === clan.id) otherId = f.a;
+      else continue;
+      const other = this.clans.clanById(otherId);
+      if (other === undefined) continue;
+      rivalries.push({
+        otherClanId: otherId,
+        otherClanName: other.name,
+        rivalry: f.rivalry,
+        ignited: f.ignited,
+      });
+    }
+    rivalries.sort((a, b) => b.rivalry - a.rivalry);
+
+    return {
+      id: clan.id,
+      name: clan.name,
+      hue: clan.hue,
+      foundedTick: clan.foundedTick,
+      size: clan.members.length,
+      centroidX: clan.centroidX,
+      centroidY: clan.centroidY,
+      radius: clan.radius,
+      meanGenes,
+      sizeHistory: clan.sizeHistory.slice(),
+      notables: topNotables,
+      rivalries,
+      events: this.events.forClan(clan.id, 16),
+      dominantCulture: clan.dominantCulture,
     };
   }
 
   dispose(): void {
     this.records.length = 0;
+    this.affinity.clear();
+    this.clans.clear();
   }
 
   // --- Small helpers ---------------------------------------------------------
@@ -952,4 +1398,13 @@ function normalizeAngle(a: number): number {
   while (r >= Math.PI) r -= TWO_PI;
   while (r < -Math.PI) r += TWO_PI;
   return r;
+}
+
+/**
+ * Blend two angles by weight `t` in [0,1] (0 = `from`, 1 = `to`) along the
+ * shortest arc. Deterministic; used for mild clan cohesion steering (ADR-0007).
+ */
+function blendAngle(from: number, to: number, t: number): number {
+  const diff = normalizeAngle(to - from);
+  return normalizeAngle(from + diff * t);
 }

@@ -89,6 +89,57 @@ export interface WorldConfig {
   /** The Director recomputes salience every this-many ticks (fixed phase 0). */
   readonly directorCadence: number;
 
+  // --- Society / clans (Phase 2, ADR-0007/0009) -------------------------------
+  /** Affinity graph update cadence (ticks); proximity/decay accrue here. */
+  readonly affinityCadence: number;
+  /** Clan (community-detection) recompute cadence (ticks); coarser than affinity. */
+  readonly clanCadence: number;
+  /** Max ties each being retains (sparse, bounded graph). */
+  readonly maxTiesPerBeing: number;
+  /** Flat affinity gained per cadence for being co-located within the social
+   * radius (the base of bonding by spending time together). */
+  readonly affinityProximityBase: number;
+  /** Weight of gene similarity in the affinity increment. */
+  readonly affinityGeneWeight: number;
+  /** Bonus affinity when two beings share lineage (kinship). */
+  readonly affinityKinWeight: number;
+  /** Weight of shared (co-witnessed) memory in the affinity increment. */
+  readonly affinitySharedMemoryWeight: number;
+  /** Multiplicative affinity retention per cadence (decay = 1 - this). */
+  readonly affinityRetain: number;
+  /** Ties below this weight are pruned. */
+  readonly affinityFloor: number;
+  /** Radius within which co-location accrues affinity (social proximity). */
+  readonly socialRadius: number;
+  /** Min symmetric edge weight for an edge to enter community detection. */
+  readonly clanEdgeMinWeight: number;
+  /** Leiden resolution (>1 -> more, smaller clans). */
+  readonly clanResolution: number;
+  /** Min members for a community to be promoted to a named clan (smaller
+   * clusters read as loose acquaintance, not a clan). */
+  readonly clanMinSize: number;
+  /** Jaccard overlap above which a new clan inherits a previous clan's identity
+   * (id/name/color/founding) — the identity-continuity threshold (ADR-0007). */
+  readonly clanContinuityJaccard: number;
+  /** Centroid shift (world units) above which a clan migration event fires. */
+  readonly clanMigrationDistance: number;
+  /** Max size-history samples retained per clan (for the saga growth curve). */
+  readonly clanSizeHistoryCap: number;
+
+  // --- Clan-conditioned behavior (individuals read derived clan signals) ------
+  /** Strength of spatial cohesion toward clanmates / territory (steering). */
+  readonly clanCohesion: number;
+  /** Extra tolerance: clanmates reduce perceived threat from each other. */
+  readonly clanThreatReduction: number;
+  /** Feud rivalry gained per cadence per cross-clan contact at borders. */
+  readonly feudRivalryGain: number;
+  /** Feud rivalry retention per cadence (decay). */
+  readonly feudRivalryRetain: number;
+  /** Rivalry above which a feud is "ignited" (narrated). */
+  readonly feudIgniteThreshold: number;
+  /** Rivalry below which an ignited feud "cools" (narrated). */
+  readonly feudCoolThreshold: number;
+
   // --- Bounded memory ----------------------------------------------------------
   /** Max notable events retained per being (ring buffer). */
   readonly memoryCapacity: number;
@@ -145,6 +196,41 @@ export const DEFAULT_WORLD_CONFIG: WorldConfig = {
   reproductionMinHealth: 0.45,
 
   directorCadence: 15,
+
+  // --- Society / clans (tuned for a legible demo; see society.ts notes) -------
+  // Affinity accrues on a 30-tick (~1 s) cadence and clans recompute every 150
+  // ticks (~5 s): coarse enough to be cheap and stable, fine enough that clans
+  // respond within a few seconds of the social graph shifting.
+  affinityCadence: 30,
+  clanCadence: 150,
+  maxTiesPerBeing: 10,
+  // Proximity is the dominant driver (beings cluster by where they live), with
+  // gene similarity and kinship pulling kin/like-minded beings together; shared
+  // memory is a lighter seasoning.
+  affinityProximityBase: 0.05,
+  affinityGeneWeight: 0.05,
+  affinityKinWeight: 0.08,
+  affinitySharedMemoryWeight: 0.03,
+  // Slow decay so bonds persist across many cadences -> clans are stable, not
+  // churning every second.
+  affinityRetain: 0.985,
+  affinityFloor: 0.02,
+  socialRadius: 90,
+  clanEdgeMinWeight: 0.12,
+  // Resolution >1 so the world fragments into several mid-size clans rather than
+  // one giant blob (the demo wants 2-5 distinguishable clans).
+  clanResolution: 1.25,
+  clanMinSize: 5,
+  clanContinuityJaccard: 0.3,
+  clanMigrationDistance: 180,
+  clanSizeHistoryCap: 64,
+
+  clanCohesion: 7,
+  clanThreatReduction: 0.6,
+  feudRivalryGain: 0.08,
+  feudRivalryRetain: 0.97,
+  feudIgniteThreshold: 1,
+  feudCoolThreshold: 0.4,
 
   memoryCapacity: 8,
 };

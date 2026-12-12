@@ -169,6 +169,7 @@ export class SmokeWorld implements SimLifecycle {
         kind: DrawKind.Being,
         vitality: 1,
         highlighted: false,
+        clanId: -1,
       });
     });
 
@@ -177,7 +178,9 @@ export class SmokeWorld implements SimLifecycle {
       worldWidth: this.config.worldWidth,
       worldHeight: this.config.worldHeight,
       entities,
+      clans: [],
       population: entities.length,
+      clanCount: 0,
       drama: 0,
       focusSlot: -1,
     };

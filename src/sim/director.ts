@@ -50,6 +50,15 @@ export interface WorldDramaInput {
   readonly peakSalience: number;
   /** Mean health across the population (0..1). */
   readonly meanHealth: number;
+  // --- Phase 2: social-scale drama (clans) ----------------------------------
+  /** Number of distinguishable clans (0 if society not yet computed). */
+  readonly clanCount?: number;
+  /** Fraction of the population in the largest clan (0..1): dominance. */
+  readonly topClanShare?: number;
+  /** The hottest inter-clan rivalry score (feud tension), unbounded ~[0,few]. */
+  readonly hottestFeudRivalry?: number;
+  /** Beings sitting between two clans (contested, cross-pressured), as a count. */
+  readonly borderlings?: number;
 }
 
 /** The Director's current focus + readouts (presentation only). */
@@ -60,6 +69,13 @@ export interface DirectorState {
   readonly focusSalience: number;
   /** The world-level drama score in [0,1] (the owner-requested metric). */
   readonly drama: number;
+  // --- Phase 2 readouts (presentation only) ---------------------------------
+  /** The id of the currently dominant clan, or -1. */
+  readonly topClanId: number;
+  /** The dominant clan's population share (0..1). */
+  readonly topClanShare: number;
+  /** The hottest feud's rivalry score. */
+  readonly hottestFeudRivalry: number;
 }
 
 /**
@@ -105,6 +121,11 @@ export function salienceOf(b: BeingSalienceInput): number {
  *   - spotlight: the peak individual salience (a compelling protagonist exists).
  *   - fragility: being far from a comfortable mid-population (near-extinction or
  *     overcrowding both raise stakes).
+ *
+ * Phase 2 adds SOCIAL-SCALE terms (all optional so Phase-1 callers are
+ * unaffected): a clan rising to dominance, a bitter feud, lone beings caught
+ * between clans, and the churn of a great schism/merge. These lift the drama of
+ * a world where societies — not just individuals — are in motion.
  */
 export function computeDrama(w: WorldDramaInput): number {
   const churn = clamp01((w.recentBirths + w.recentDeaths) / 12);
@@ -116,19 +137,50 @@ export function computeDrama(w: WorldDramaInput): number {
   // high (overcrowded); comfortable mid-range is least fragile.
   const fragility = clamp01(Math.abs(load - 0.6) / 0.6);
 
-  const raw = 0.26 * churn + 0.2 * tension + 0.18 * peril + 0.22 * spotlight + 0.14 * fragility;
+  // --- Social-scale terms (Phase 2). Each in ~[0,1], weighted modestly so the
+  // Phase-1 individual drama still dominates a lonely early world, but a
+  // clan-riven world reads as more dramatic.
+  // Dominance: a clan holding a large share of the world is a "rising power".
+  const dominance = clamp01(((w.topClanShare ?? 0) - 0.3) / 0.5);
+  // Feud: the hottest rivalry, normalised (a rivalry of ~2 reads as maximal).
+  const feud = clamp01((w.hottestFeudRivalry ?? 0) / 2);
+  // Pluralism: a few distinct clans is more dramatic than one blob or none.
+  const clans = w.clanCount ?? 0;
+  const pluralism = clamp01(clans / 4);
+  // Borderlings: beings between clans (cross-pressured, torn loyalties).
+  const borderTension = clamp01((w.borderlings ?? 0) / 8);
+
+  const raw =
+    0.2 * churn +
+    0.14 * tension +
+    0.14 * peril +
+    0.18 * spotlight +
+    0.1 * fragility +
+    0.1 * feud +
+    0.07 * dominance +
+    0.04 * pluralism +
+    0.03 * borderTension;
   return clamp01(raw);
+}
+
+/** Optional clan-level readout the Director surfaces (presentation only). */
+export interface ClanDramaReadout {
+  readonly topClanId: number;
+  readonly topClanShare: number;
+  readonly hottestFeudRivalry: number;
 }
 
 /**
  * Run one Director pass: find the most salient being and compute the drama
  * score. Pure over its inputs; the tiny RNG is only for deterministic tie-breaks
- * between equally-salient beings. Returns the new focus/readout state.
+ * between equally-salient beings. Returns the new focus/readout state. The clan
+ * readout (Phase 2) is passed through to the state for the UI/top bar.
  */
 export function directorStep(
   beings: readonly BeingSalienceInput[],
   world: WorldDramaInput,
   tieJitterOf: (slot: number) => number,
+  clan: ClanDramaReadout = EMPTY_CLAN_READOUT,
 ): DirectorState {
   let focusSlot = -1;
   let focusSalience = -1;
@@ -140,8 +192,21 @@ export function directorStep(
     }
   }
   const drama = computeDrama(world);
-  return { focusSlot, focusSalience: Math.max(0, focusSalience), drama };
+  return {
+    focusSlot,
+    focusSalience: Math.max(0, focusSalience),
+    drama,
+    topClanId: clan.topClanId,
+    topClanShare: clan.topClanShare,
+    hottestFeudRivalry: clan.hottestFeudRivalry,
+  };
 }
+
+const EMPTY_CLAN_READOUT: ClanDramaReadout = {
+  topClanId: -1,
+  topClanShare: 0,
+  hottestFeudRivalry: 0,
+};
 
 function clamp01(x: number): number {
   return x < 0 ? 0 : x > 1 ? 1 : x;

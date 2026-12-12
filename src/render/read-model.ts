@@ -24,7 +24,7 @@ export interface RenderEntity {
   readonly y: number;
   /** Visual radius in world units. */
   readonly radius: number;
-  /** Hue in [0, 360) — encodes culture in Phase 1 (clan identity in Phase 2). */
+  /** Hue in [0, 360) — clan hue when affiliated (Phase 2), else culture hue. */
   readonly hue: number;
   /** Being or resource node. */
   readonly kind: DrawKind;
@@ -32,6 +32,24 @@ export interface RenderEntity {
   readonly vitality: number;
   /** Whether the Director is currently highlighting this entity. */
   readonly highlighted: boolean;
+  /** The being's clan id, or -1 if unaffiliated (Phase 2). */
+  readonly clanId: number;
+}
+
+/** A derived clan's render projection: a territory blob + label (Phase 2). */
+export interface RenderClan {
+  readonly id: number;
+  /** Display name (culturegen), for the centroid label. */
+  readonly name: string;
+  /** Stable hue in [0,360). */
+  readonly hue: number;
+  /** Territory centroid (world space). */
+  readonly centroidX: number;
+  readonly centroidY: number;
+  /** Territory radius (world units). */
+  readonly radius: number;
+  /** Member count (label + sizing). */
+  readonly size: number;
 }
 
 /**
@@ -47,8 +65,12 @@ export interface WorldReadModel {
   readonly worldHeight: number;
   /** Drawable entities, in a stable order matching the previous snapshot. */
   readonly entities: readonly RenderEntity[];
+  /** Derived clan territories/labels (Phase 2), ascending by id. */
+  readonly clans: readonly RenderClan[];
   /** Live being population (for the top bar). */
   readonly population: number;
+  /** Number of distinguishable clans (for the top bar, Phase 2). */
+  readonly clanCount: number;
   /** The Director's drama score in [0,1] (debug readout, ADR-0006). */
   readonly drama: number;
   /** The slot the Director is highlighting, or -1. */

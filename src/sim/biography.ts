@@ -32,4 +32,20 @@ export interface BeingBiography {
   readonly deeds: readonly SimEvent[];
   /** The being's salience as scored by the Director this cadence. */
   readonly salience: number;
+  // --- Phase 2: society -----------------------------------------------------
+  /** The being's clan id, or -1 if unaffiliated. */
+  readonly clanId: number;
+  /** The being's clan name, or '' if unaffiliated. */
+  readonly clanName: string;
+  /** The being's strongest social ties (names + weights), strongest-first. */
+  readonly ties: readonly BiographyTie[];
+}
+
+/** One of a being's strongest affinity ties, for the biography. */
+export interface BiographyTie {
+  readonly name: string;
+  /** Affinity weight in [0,1]. */
+  readonly weight: number;
+  /** Whether this tie is a clanmate. */
+  readonly sameClan: boolean;
 }

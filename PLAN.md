@@ -134,10 +134,26 @@ birth/death; click-to-biography; basic Spanish chronicle; the Director in minima
 
 ---
 
-## Phase 2 · Society
+## Phase 2 · Society — **IMPLEMENTED** ✅
 
 **Goal:** affinity graph → community detection → named clans (derived views) with color and
 territory; clan behaviors; clan pages in chronicles.
+
+> **Status (2026-12-11):** all Phase-2 tasks (2.1–2.6) done; acceptance criteria met.
+> `npm run verify` green (format + lint incl. determinism rule + typecheck + **121** Vitest
+> tests, up from 90). New modules: `src/sim/{affinity,community,society,clan-saga}.ts`,
+> `src/ui/clan-saga-drawer.ts`; extended `events`, `config`, `director`, `living-world`,
+> `culturegen` (clan names), `read-model`, the Canvas2D renderer (clan territories/labels),
+> `biography(-drawer)` (clan + ties), `controls`/`strings` (clan count), and the chronicle
+> grammar (Spanish clan/feud events). New ADR-0012 records the concrete Phase-2 decisions.
+> **Algorithm:** in-house **deterministic Leiden** (Louvain fallback not needed, ADR-0009).
+> **Measured dynamics** (headless, several seeds, pop ~230-280): **7–11 clans** coexist
+> (avg ~8-9); **16–19 clan identities persist ≥1 min**, max lifetimes several minutes; the
+> partition is non-trivial (largest clan < 90% of pop, never all singletons). **Tuned knobs**
+> (`src/sim/config.ts`): affinityCadence 30, clanCadence 150, maxTiesPerBeing 10, socialRadius
+> 90, clanResolution 1.25, clanMinSize 5, clanContinuityJaccard 0.3, affinityRetain 0.985.
+> Determinism, sim/render separation and speed/pause hash-invariance all preserved; clan +
+> affinity state folded into the world hash.
 
 ### Tasks
 2.1 **Affinity graph**: edges from proximity + gene similarity + shared memory; built over

@@ -16,30 +16,36 @@ that happens to narrate: most of the effort lives in the **Director** and the **
 
 ## Status
 
-**Phase 1 ("Vida") implemented.** The world is now alive and observable. On the deterministic
-Phase-0 foundations (seeded PRNG, data-oriented ECS, 30 Hz fixed-timestep loop, interpolated
-Canvas 2D renderer, URL seeds, observer controls) runs a living world of named beings:
+**Phase 2 ("Sociedad") implemented.** On the Phase-0 foundations and the Phase-1 living world,
+**clans now emerge** from individual relationships as derived, named, persistent social bodies:
 
-- **Beings** with heritable **genes** (aggression, curiosity, piety, sociability, ambition,
-  loyalty), dynamic **needs** (hunger, rest, safety, reproduction, belonging, status), age,
-  lifespan, health, a bounded memory of personal events, and a procedurally-generated name.
-- A **2D world** of regenerating food resource nodes with a carrying capacity, so the
-  population finds a homeostasis instead of going extinct or exploding. Perception uses a
-  **spatial hash** (no O(n²) scans).
-- **Utility-AI** action selection (forage, eat, rest, flee, seek mate, reproduce, socialize,
-  wander) with a deterministic tie-break; **reproduction** inherits averaged parental genes
-  plus seeded Gaussian mutation and records lineage.
-- A procedural **Spanish chronicle**: a typed event taxonomy (birth, death, coming-of-age,
-  pairing, reproduction) rendered to evocative, varied Spanish by an in-house Tracery-like
-  grammar, shown in a live scrolling feed. Click an event to focus its subject.
-- **Click any being → biography drawer**: name, culture, age, lineage, genes, needs, and
-  notable deeds, in Spanish.
-- A minimal deterministic **Director** that highlights the most narratively salient being, and
-  a measurable **drama metric** (a pure function of world state) shown in the top bar.
+- A per-individual **affinity graph** (the social substrate): each being tracks its strongest
+  ties, accrued from proximity (co-location via the spatial hash), gene similarity, kinship and
+  shared memory, decaying over time — bounded and sparse so it scales to hundreds of beings.
+- **Clans = community detection** over that graph: an in-house **deterministic Leiden**
+  (Louvain fallback per ADR-0009) partitions beings into clans on a sub-cadence. A
+  deterministic **identity-matching** step (Jaccard overlap) keeps each clan's id, **name**
+  (culturegen), color and founding stable across recomputations — so clans don't flicker — and
+  emits chronicle events for **formation / split / merge / dissolution / migration**.
+- **Clan-conditioned behavior** (individuals read derived clan signals, never a clan-agent):
+  in-clan tolerance, mild spatial **cohesion** toward territory, and the seeds of **feud** —
+  an inter-clan rivalry that rises at territorial borders and ignites/cools narratively.
+- Beings are colored by **clan**; clan **territories** are drawn as tinted blobs with labels at
+  the centroid. Click a clan label/territory → its **saga** (founding, territory, size over
+  time, notable members, rivalries, chronicle); click a being → its biography (now with clan +
+  ties). The top bar shows a **clan count**; the Director's drama gained social-scale terms.
 
-Open the dev build and watch: beings spread out, forage, pair up, raise children, grow old,
-and die, while the chronicle narrates it — all reproducible from the seed. Implementation
-continues phase by phase (clans next) per the plan.
+Everything stays fully deterministic from the seed (clan + affinity state is folded into the
+world hash). The Phase-0/1 world beneath is unchanged:
+
+- **Beings** with heritable **genes**, dynamic **needs**, age, lifespan, health, bounded memory
+  and a procedurally-generated name; a **2D world** of regenerating resources with a carrying
+  capacity; **utility-AI** action selection; inheritance + seeded mutation; a procedural
+  **Spanish chronicle**; click-to-biography; and a deterministic **Director** + drama metric.
+
+Open the dev build and watch beings coalesce into distinguishable, named clans with territory
+that cooperate internally, drift, feud, merge and dissolve — all narrated in Spanish, all
+reproducible from the seed. Implementation continues phase by phase (beliefs next) per the plan.
 
 - Architecture decisions: [`docs/adr/`](docs/adr/)
 - Milestone plan (Phases 0–4): [`PLAN.md`](PLAN.md)
@@ -78,19 +84,20 @@ See the ADRs for the full rationale. Load-bearing invariants:
 
 ### Index of ADRs
 
-| ADR                                                       | Decision                                                                        |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| [0001](docs/adr/ADR-0001-stack.md)                        | Stack: Vite + TypeScript (strict), Canvas 2D, Vitest, no backend                |
-| [0002](docs/adr/ADR-0002-determinism-and-seed.md)         | Determinism: injected SFC32 PRNG + lint-enforced ban on ambient randomness/time |
-| [0003](docs/adr/ADR-0003-ecs-architecture.md)             | Custom data-oriented (SoA) ECS core                                             |
-| [0004](docs/adr/ADR-0004-render-seam.md)                  | Sim/render separation behind a `Renderer` interface                             |
-| [0005](docs/adr/ADR-0005-time-model.md)                   | Fixed-timestep accumulator + interpolated variable render                       |
-| [0006](docs/adr/ADR-0006-procedural-narrative.md)         | Event taxonomy, grammar-based chronicle, culturegen, Director                   |
-| [0007](docs/adr/ADR-0007-individual-is-the-only-agent.md) | The individual is the only agent; macro structures are derived                  |
-| [0008](docs/adr/ADR-0008-copyleft-license.md)             | License: AGPL-3.0-or-later                                                      |
-| [0009](docs/adr/ADR-0009-community-detection.md)          | Community detection: Leiden, Louvain fallback (Phase 2)                         |
-| [0010](docs/adr/ADR-0010-opinion-dynamics.md)             | Opinion dynamics: Deffuant–Weisbuch bounded confidence (Phase 3)                |
-| [0011](docs/adr/ADR-0011-no-ui-framework.md)              | No UI framework in v1; plain TypeScript + DOM                                   |
+| ADR                                                       | Decision                                                                          |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| [0001](docs/adr/ADR-0001-stack.md)                        | Stack: Vite + TypeScript (strict), Canvas 2D, Vitest, no backend                  |
+| [0002](docs/adr/ADR-0002-determinism-and-seed.md)         | Determinism: injected SFC32 PRNG + lint-enforced ban on ambient randomness/time   |
+| [0003](docs/adr/ADR-0003-ecs-architecture.md)             | Custom data-oriented (SoA) ECS core                                               |
+| [0004](docs/adr/ADR-0004-render-seam.md)                  | Sim/render separation behind a `Renderer` interface                               |
+| [0005](docs/adr/ADR-0005-time-model.md)                   | Fixed-timestep accumulator + interpolated variable render                         |
+| [0006](docs/adr/ADR-0006-procedural-narrative.md)         | Event taxonomy, grammar-based chronicle, culturegen, Director                     |
+| [0007](docs/adr/ADR-0007-individual-is-the-only-agent.md) | The individual is the only agent; macro structures are derived                    |
+| [0008](docs/adr/ADR-0008-copyleft-license.md)             | License: AGPL-3.0-or-later                                                        |
+| [0009](docs/adr/ADR-0009-community-detection.md)          | Community detection: Leiden, Louvain fallback (Phase 2)                           |
+| [0010](docs/adr/ADR-0010-opinion-dynamics.md)             | Opinion dynamics: Deffuant–Weisbuch bounded confidence (Phase 3)                  |
+| [0011](docs/adr/ADR-0011-no-ui-framework.md)              | No UI framework in v1; plain TypeScript + DOM                                     |
+| [0012](docs/adr/ADR-0012-phase2-society.md)               | Phase 2 society: affinity substrate, in-house deterministic Leiden, derived clans |
 
 ## Language policy
 

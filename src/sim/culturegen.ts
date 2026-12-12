@@ -110,6 +110,29 @@ export function nameForContext(masterRng: Rng, phon: Phonology, contextSeed: str
   return generateName(phon, stream);
 }
 
+/**
+ * Generate a CLAN name from a phonology (Phase 2). A clan name is a single
+ * root word (slightly longer, coda-favouring, for a weightier sound than a
+ * personal name), rendered bare here; the Spanish honorific ("los …", "clan …")
+ * is applied in the strings module (i18n boundary, ADR-0006). Deterministic:
+ * callers fork a stream labelled by the clan's stable identity so a clan keeps
+ * its name across recomputations (ADR-0007 identity continuity).
+ */
+export function generateClanName(phon: Phonology, rng: Rng): string {
+  const syllables = 2 + rng.nextInt(0, 2); // 2-3 syllables, a solid root
+  let name = '';
+  for (let s = 0; s < syllables; s++) {
+    name += rng.pick(phon.onsets);
+    name += rng.pick(phon.nuclei);
+    // Clans favour a hard coda for a more monumental sound.
+    if (s === syllables - 1 || rng.nextFloat() < phon.codaChance + 0.2) {
+      name += rng.pick(phon.codas);
+    }
+  }
+  name = name.replace(/(.)\1{2,}/g, '$1$1');
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
 /** Deterministically sample `count` distinct items from a pool (no repeats). */
 function sample<T>(rng: Rng, pool: readonly T[], count: number): T[] {
   const copy = pool.slice();

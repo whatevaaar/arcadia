@@ -25,6 +25,8 @@ import { years } from '../narrative/morphology.js';
 /** Callbacks the drawer invokes. */
 export interface BiographyCallbacks {
   onClose(): void;
+  /** Open the saga for the being's clan (Phase 2); clanId >= 0. */
+  onOpenClan(clanId: number): void;
 }
 
 export class BiographyDrawer implements Disposable {
@@ -75,6 +77,25 @@ export class BiographyDrawer implements Disposable {
       `${bio.mature ? UI_STRINGS.bioMature : UI_STRINGS.bioYoung}`;
     this.root.appendChild(summary);
 
+    // Clan line (Phase 2): the being's derived clan, clickable -> clan saga.
+    const clanLine = document.createElement('div');
+    clanLine.className = 'arcadia-bio-clan';
+    const clanLabel = document.createElement('span');
+    clanLabel.className = 'arcadia-label';
+    clanLabel.textContent = `${UI_STRINGS.bioClan}: `;
+    clanLine.appendChild(clanLabel);
+    const clanValue = document.createElement('span');
+    if (bio.clanId >= 0 && bio.clanName !== '') {
+      clanValue.className = 'arcadia-bio-clan-name arcadia-clickable';
+      clanValue.textContent = bio.clanName;
+      clanValue.addEventListener('click', () => this.callbacks.onOpenClan(bio.clanId));
+    } else {
+      clanValue.className = 'arcadia-muted';
+      clanValue.textContent = UI_STRINGS.bioNoClan;
+    }
+    clanLine.appendChild(clanValue);
+    this.root.appendChild(clanLine);
+
     // Vital stats: action, health, salience, offspring.
     const stats = document.createElement('div');
     stats.className = 'arcadia-bio-stats';
@@ -111,6 +132,25 @@ export class BiographyDrawer implements Disposable {
     lineage.textContent =
       bio.parentNames.length > 0 ? bio.parentNames.join(' · ') : UI_STRINGS.bioFounder;
     this.root.appendChild(lineage);
+
+    // Social ties (Phase 2): the being's strongest affinities, clanmates marked.
+    this.root.appendChild(this.sectionTitle(UI_STRINGS.bioTies));
+    const ties = document.createElement('div');
+    ties.className = 'arcadia-bio-ties';
+    if (bio.ties.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'arcadia-muted';
+      empty.textContent = UI_STRINGS.bioNoTies;
+      ties.appendChild(empty);
+    } else {
+      for (const t of bio.ties) {
+        const row = document.createElement('div');
+        row.className = t.sameClan ? 'arcadia-bio-tie arcadia-bio-tie-clan' : 'arcadia-bio-tie';
+        row.textContent = t.name;
+        ties.appendChild(row);
+      }
+    }
+    this.root.appendChild(ties);
 
     // Deeds (notable events), newest-first, rendered to Spanish.
     this.root.appendChild(this.sectionTitle(UI_STRINGS.bioDeeds));

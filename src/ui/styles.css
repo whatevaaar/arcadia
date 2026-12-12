@@ -130,6 +130,11 @@ body {
   text-decoration: underline;
 }
 
+.arcadia-clans {
+  font-variant-numeric: tabular-nums;
+  color: #8affc8;
+}
+
 .arcadia-drama {
   font-variant-numeric: tabular-nums;
   color: #ff9f6b;
@@ -322,4 +327,124 @@ body {
 .arcadia-muted {
   color: var(--muted);
   font-style: italic;
+}
+
+/* --- Biography: clan + ties (Phase 2) -------------------------------------- */
+
+.arcadia-bio-clan {
+  margin-top: 6px;
+  font-size: 12.5px;
+}
+
+.arcadia-bio-clan-name {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.arcadia-bio-ties {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.arcadia-bio-tie {
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--muted);
+}
+
+.arcadia-bio-tie-clan {
+  border-color: #8affc8;
+  color: #8affc8;
+}
+
+/* --- Clan saga drawer (Phase 2) -------------------------------------------- */
+
+.arcadia-saga {
+  position: absolute;
+  left: 0;
+  top: 44px;
+  bottom: 0;
+  width: 340px;
+  max-width: 44vw;
+  z-index: 10;
+  overflow-y: auto;
+  padding: 12px 14px;
+  background: color-mix(in srgb, var(--panel) 96%, transparent);
+  border-right: 1px solid var(--border);
+  backdrop-filter: blur(6px);
+}
+
+.arcadia-saga-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.arcadia-saga-name {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.arcadia-saga-close {
+  font-size: 11px;
+  padding: 2px 8px;
+}
+
+.arcadia-saga-summary {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.arcadia-saga-spark {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 32px;
+  padding: 2px 0;
+}
+
+.arcadia-saga-spark-bar {
+  flex: 1;
+  min-width: 2px;
+  border-radius: 1px 1px 0 0;
+  opacity: 0.85;
+}
+
+.arcadia-saga-notables {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+}
+
+.arcadia-saga-notable {
+  color: var(--fg);
+  padding-left: 4px;
+  border-left: 2px solid transparent;
+}
+
+.arcadia-saga-notable:hover {
+  border-left-color: var(--accent);
+}
+
+.arcadia-saga-rivalries {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+}
+
+.arcadia-saga-rivalry {
+  color: var(--fg);
+  padding-left: 4px;
+  border-left: 2px solid transparent;
+}
+
+.arcadia-saga-rivalry:hover {
+  border-left-color: #ff9f6b;
 }
