@@ -276,6 +276,44 @@ export interface WorldConfig {
   readonly droughtRegenFactor: number;
   readonly abundanceRegenFactor: number;
 
+  // --- Geography & territory (Slice 2a, ADR-0017) -----------------------------
+  /** Terrain grid cell size (world units). The sim reads land/water passability
+   * from a seed-derived terrain map at this resolution; also the renderer's. */
+  readonly terrainCellSize: number;
+  /** Home leash: base pull strength toward a being's home anchor (blend weight
+   * scale). Scaled per-being by temperament (belonging up, curiosity/ambition
+   * down). A hogareño gets a tight leash; a wanderer roams far. */
+  readonly homeLeashBase: number;
+  /** Distance (world units) beyond home at which the leash begins to pull. Inside
+   * this radius a being roams freely; past it the pull grows (clamped). */
+  readonly homeLeashRadius: number;
+  /** How much the belonging need strengthens the leash (hogareño term). */
+  readonly homeLeashBelongingWeight: number;
+  /** How much curiosity+ambition loosen the leash (wanderer term). */
+  readonly homeLeashWanderWeight: number;
+  /** Max neighbours (within the crowding radius) a local patch supports before
+   * crowding stress kicks in — a soft local carrying capacity. */
+  readonly crowdingComfort: number;
+  /** Radius (world units) over which local being density is measured for crowding. */
+  readonly crowdingRadius: number;
+  /** Extra per-tick food depletion of nearby nodes per over-comfort neighbour
+   * (crowds strain their surroundings → scarcity → migration pressure). */
+  readonly crowdingDepletion: number;
+  /** Max per-tick safety-need penalty from being over-packed (pushes migration). */
+  readonly crowdingSafetyPenalty: number;
+  /** Neighbour over-count above which a crowded being re-anchors its home outward
+   * (migrates): it adopts a new home on reachable land away from the crush. */
+  readonly crowdingMigrateThreshold: number;
+  /** Safety-need penalty per tick while standing inside a RIVAL realm/clan's
+   * territory (territorial avoidance) — beings shun enemy ground. */
+  readonly territorialSafetyPenalty: number;
+  /** Aggression+loyalty sum above which a being IGNORES territorial avoidance
+   * (the bold/zealous cross borders); also always crossed during active war. */
+  readonly territorialBraveThreshold: number;
+  /** Blend weight of the water-avoidance steering added to a being's heading when
+   * it is near a shoreline (routes it around water deterministically). */
+  readonly waterAvoidStrength: number;
+
   // --- Bounded memory ----------------------------------------------------------
   /** Max notable events retained per being (ring buffer). */
   readonly memoryCapacity: number;
@@ -456,7 +494,11 @@ export const DEFAULT_WORLD_CONFIG: WorldConfig = {
   warFeudWeight: 0.85,
   // A higher gain + lower thresholds so neighbouring realms with any of the three
   // pressures reliably climb to open war within a couple of minutes (then resolve).
-  warTensionGain: 0.7,
+  // Slice 2a (ADR-0017) nudged this 0.7 → 0.85: territorial avoidance keeps rival
+  // beings apart, so border feud/scarcity accrues a touch slower; the extra tension
+  // gain keeps wars escalating to open war across seeds (incl. civ-emerge) without
+  // lowering the war threshold or destabilising homeostasis.
+  warTensionGain: 0.85,
   warTensionRetain: 0.92,
   borderTensionThreshold: 0.5,
   raidThreshold: 1.1,
@@ -486,6 +528,36 @@ export const DEFAULT_WORLD_CONFIG: WorldConfig = {
   pressureDurationTicks: 1500,
   droughtRegenFactor: 0.35,
   abundanceRegenFactor: 2.2,
+
+  // --- Geography & territory (Slice 2a, ADR-0017) -----------------------------
+  // Terrain is now a sim-read source of truth: a seed-derived land/water map at
+  // this cell size. Beings never step into water (movement routes around it). A
+  // home leash keeps hogareños near their birthplace while curious/ambitious
+  // beings roam. Crowding strains local resources and pushes migration. Rival
+  // territory penalises safety so borders become legible. These knobs were tuned
+  // headless so the dynamics are visible WITHOUT collapsing homeostasis: water
+  // occupancy stays 0, homebodies keep a tighter radius than wanderers, dense
+  // cities shed migrants, and cross-territory presence stays rare.
+  terrainCellSize: 40,
+  // Leash: gentle by default (beings are free to forage/mate/socialize across the
+  // land); it only bites past the leash radius and is strongly temperament-gated.
+  homeLeashBase: 0.5,
+  homeLeashRadius: 160,
+  homeLeashBelongingWeight: 0.8,
+  homeLeashWanderWeight: 0.9,
+  // Crowding: comfort ~ a dozen neighbours within the radius; past that, nearby
+  // food depletes faster and safety erodes, so a packed city strains its land and
+  // sheds migrants. Kept mild so cities still form and persist (not self-erasing).
+  crowdingComfort: 12,
+  crowdingRadius: 60,
+  crowdingDepletion: 0.06,
+  crowdingSafetyPenalty: 0.01,
+  crowdingMigrateThreshold: 10,
+  // Territorial avoidance: standing in a rival's ground erodes safety, so beings
+  // shun it — except the bold (aggression+loyalty high) or during active war.
+  territorialSafetyPenalty: 0.02,
+  territorialBraveThreshold: 1.25,
+  waterAvoidStrength: 0.85,
 
   memoryCapacity: 8,
 };

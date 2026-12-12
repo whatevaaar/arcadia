@@ -52,7 +52,11 @@ export const NEEDS: ComponentSchema = {
 /**
  * Per-being life state: age and lifespan (in ticks), health [0,1], the current
  * action id (for render/debug + chronicle), a heading (radians) for smooth
- * wander, a reproduction cooldown timer, and the culture id.
+ * wander, a reproduction cooldown timer, the culture id, and the being's HOME
+ * anchor (homeX/homeY) — its birthplace (Slice 2a, ADR-0017). The home anchor is
+ * a leash point: a utility term pulls a being toward it, scaled by temperament
+ * (high belonging + low curiosity → hogareño; high curiosity/ambition → roamer).
+ * It is updated when a being settles into a new clan territory far from home.
  */
 export const LIFE: ComponentSchema = {
   name: 'life',
@@ -65,6 +69,8 @@ export const LIFE: ComponentSchema = {
     { name: 'reproCooldown', type: 'f64' },
     { name: 'culture', type: 'u32' },
     { name: 'sex', type: 'u32' },
+    { name: 'homeX', type: 'f64' },
+    { name: 'homeY', type: 'f64' },
   ],
 };
 

@@ -93,24 +93,25 @@ See the ADRs for the full rationale. Load-bearing invariants:
 
 ### Index of ADRs
 
-| ADR                                                           | Decision                                                                                                                                                  |
-| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [0001](docs/adr/ADR-0001-stack.md)                            | Stack: Vite + TypeScript (strict), Canvas 2D, Vitest, no backend                                                                                          |
-| [0002](docs/adr/ADR-0002-determinism-and-seed.md)             | Determinism: injected SFC32 PRNG + lint-enforced ban on ambient randomness/time                                                                           |
-| [0003](docs/adr/ADR-0003-ecs-architecture.md)                 | Custom data-oriented (SoA) ECS core                                                                                                                       |
-| [0004](docs/adr/ADR-0004-render-seam.md)                      | Sim/render separation behind a `Renderer` interface                                                                                                       |
-| [0005](docs/adr/ADR-0005-time-model.md)                       | Fixed-timestep accumulator + interpolated variable render                                                                                                 |
-| [0006](docs/adr/ADR-0006-procedural-narrative.md)             | Event taxonomy, grammar-based chronicle, culturegen, Director                                                                                             |
-| [0007](docs/adr/ADR-0007-individual-is-the-only-agent.md)     | The individual is the only agent; macro structures are derived                                                                                            |
-| [0008](docs/adr/ADR-0008-copyleft-license.md)                 | License: AGPL-3.0-or-later                                                                                                                                |
-| [0009](docs/adr/ADR-0009-community-detection.md)              | Community detection: Leiden, Louvain fallback (Phase 2)                                                                                                   |
-| [0010](docs/adr/ADR-0010-opinion-dynamics.md)                 | Opinion dynamics: Deffuant–Weisbuch bounded confidence (Phase 3)                                                                                          |
-| [0011](docs/adr/ADR-0011-no-ui-framework.md)                  | No UI framework in v1; plain TypeScript + DOM                                                                                                             |
-| [0012](docs/adr/ADR-0012-phase2-society.md)                   | Phase 2 society: affinity substrate, in-house deterministic Leiden, derived clans                                                                         |
-| [0013](docs/adr/ADR-0013-phase3-beliefs.md)                   | Phase 3 beliefs: belief vectors, Deffuant–Weisbuch, ideologies as density clusters                                                                        |
-| [0014](docs/adr/ADR-0014-phase4-civilization-and-conflict.md) | Phase 4 civilization & conflict: polities, cities, war triggers+weights, full Director                                                                    |
-| [0015](docs/adr/ADR-0015-visual-refinement-cozy-pixel.md)     | Visual round: cozy-pixel renderer + view switcher, cosmetic deterministic terrain, chronicle follow modes                                                 |
-| [0016](docs/adr/ADR-0016-tanda1-legibility.md)                | Legibility round: camera zoom/pan/LOD + minimap/search, live ficha panel, event-glyph/archetype/clash, legend/tooltips, relationship lines, pressure tint |
+| ADR                                                                     | Decision                                                                                                                                                       |
+| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [0001](docs/adr/ADR-0001-stack.md)                                      | Stack: Vite + TypeScript (strict), Canvas 2D, Vitest, no backend                                                                                               |
+| [0002](docs/adr/ADR-0002-determinism-and-seed.md)                       | Determinism: injected SFC32 PRNG + lint-enforced ban on ambient randomness/time                                                                                |
+| [0003](docs/adr/ADR-0003-ecs-architecture.md)                           | Custom data-oriented (SoA) ECS core                                                                                                                            |
+| [0004](docs/adr/ADR-0004-render-seam.md)                                | Sim/render separation behind a `Renderer` interface                                                                                                            |
+| [0005](docs/adr/ADR-0005-time-model.md)                                 | Fixed-timestep accumulator + interpolated variable render                                                                                                      |
+| [0006](docs/adr/ADR-0006-procedural-narrative.md)                       | Event taxonomy, grammar-based chronicle, culturegen, Director                                                                                                  |
+| [0007](docs/adr/ADR-0007-individual-is-the-only-agent.md)               | The individual is the only agent; macro structures are derived                                                                                                 |
+| [0008](docs/adr/ADR-0008-copyleft-license.md)                           | License: AGPL-3.0-or-later                                                                                                                                     |
+| [0009](docs/adr/ADR-0009-community-detection.md)                        | Community detection: Leiden, Louvain fallback (Phase 2)                                                                                                        |
+| [0010](docs/adr/ADR-0010-opinion-dynamics.md)                           | Opinion dynamics: Deffuant–Weisbuch bounded confidence (Phase 3)                                                                                               |
+| [0011](docs/adr/ADR-0011-no-ui-framework.md)                            | No UI framework in v1; plain TypeScript + DOM                                                                                                                  |
+| [0012](docs/adr/ADR-0012-phase2-society.md)                             | Phase 2 society: affinity substrate, in-house deterministic Leiden, derived clans                                                                              |
+| [0013](docs/adr/ADR-0013-phase3-beliefs.md)                             | Phase 3 beliefs: belief vectors, Deffuant–Weisbuch, ideologies as density clusters                                                                             |
+| [0014](docs/adr/ADR-0014-phase4-civilization-and-conflict.md)           | Phase 4 civilization & conflict: polities, cities, war triggers+weights, full Director                                                                         |
+| [0015](docs/adr/ADR-0015-visual-refinement-cozy-pixel.md)               | Visual round: cozy-pixel renderer + view switcher, cosmetic deterministic terrain, chronicle follow modes                                                      |
+| [0016](docs/adr/ADR-0016-tanda1-legibility.md)                          | Legibility round: camera zoom/pan/LOD + minimap/search, live ficha panel, event-glyph/archetype/clash, legend/tooltips, relationship lines, pressure tint      |
+| [0017](docs/adr/ADR-0017-meaningful-terrain-and-geographic-behavior.md) | Slice 2a: meaningful terrain (sim-read passability, single source of truth), impassable water + routing, home leash, crowding→migration, territorial avoidance |
 
 ## Language policy
 

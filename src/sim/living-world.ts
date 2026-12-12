@@ -26,6 +26,7 @@ import { BELIEF_AXES } from './beliefs-axes.js';
 import type { BeliefAxis } from './beliefs-axes.js';
 import { POSITION, VELOCITY, GENES, NEEDS, LIFE, BELIEF, RESOURCE, VISUAL } from './components.js';
 import { SpatialHash } from './spatial-hash.js';
+import { buildTerrain, TerrainField } from './terrain.js';
 import { EventLog, EventKind } from './events.js';
 import type { EventPayload } from './events.js';
 import {
@@ -178,6 +179,14 @@ export class LivingWorld implements SimLifecycle {
    * is NOT folded into the world hash and never read by any sim system. */
   private readonly seed: string;
   private readonly grid: SpatialHash;
+  /** The deterministic, seed-derived terrain the SIM reads (Slice 2a, ADR-0017):
+   * land/water passability + reachable-landmass habitability. Water is impassable;
+   * beings route around it. The renderer reads the same terrain (one source of
+   * truth). It is a pure function of the seed, so it need not be hashed — but the
+   * behaviour that reads it changes hashed state (the expected baseline move). */
+  private readonly terrain: TerrainField;
+  /** Scratch for the per-being water-avoidance steering sample (no per-call alloc). */
+  private readonly avoidScratch = { ax: 0, ay: 0 };
   private readonly events: EventLog;
   private readonly phonologies: Phonology[] = [];
 
@@ -251,6 +260,11 @@ export class LivingWorld implements SimLifecycle {
     this.masterRng = Rng.fromSeed(seed);
     this.world = new World(config.maxBeings + config.resourceNodes + 8);
     this.grid = new SpatialHash(config.worldWidth, config.worldHeight, config.cellSize);
+    // Terrain (Slice 2a, ADR-0017): built once from the seed; the sim reads it for
+    // passability/habitability. Same seed → same map (not hashed by construction).
+    this.terrain = new TerrainField(
+      buildTerrain(seed, config.worldWidth, config.worldHeight, config.terrainCellSize),
+    );
     this.events = new EventLog(300);
     this.affinity = new AffinityGraph(config.maxTiesPerBeing);
     this.clans = new ClanRegistry(
@@ -333,8 +347,11 @@ export class LivingWorld implements SimLifecycle {
       this.world.addComponent(e, 'position');
       this.world.addComponent(e, 'resource');
       this.world.addComponent(e, 'visual');
-      this.world.set(e, 'position', 'x', rng.nextRange(0, this.config.worldWidth));
-      this.world.set(e, 'position', 'y', rng.nextRange(0, this.config.worldHeight));
+      // Place food on reachable land (ADR-0017 liveness): a node in water (or on an
+      // isolated islet) would be unreachable, risking starvation by geometry.
+      const spot = this.landSpot(rng);
+      this.world.set(e, 'position', 'x', spot.x);
+      this.world.set(e, 'position', 'y', spot.y);
       const max = this.config.resourceMax * rng.nextRange(0.7, 1);
       this.world.set(e, 'resource', 'max', max);
       this.world.set(e, 'resource', 'food', max * rng.nextRange(0.4, 1));
@@ -350,9 +367,11 @@ export class LivingWorld implements SimLifecycle {
       const genes: Record<GeneKey, number> = {} as Record<GeneKey, number>;
       for (const g of GENE_KEYS) genes[g] = rng.nextFloat();
       const cultureId = rng.nextInt(0, CULTURE_COUNT);
+      // Found beings on reachable land (ADR-0017): nobody starts stranded in water.
+      const spot = this.landSpot(rng);
       this.spawnBeing(
-        rng.nextRange(0, this.config.worldWidth),
-        rng.nextRange(0, this.config.worldHeight),
+        spot.x,
+        spot.y,
         genes,
         cultureId,
         [],
@@ -361,6 +380,15 @@ export class LivingWorld implements SimLifecycle {
         rng.nextRange(0, this.config.maturityAge * 1.5),
       );
     }
+  }
+
+  /** A uniformly-sampled world point snapped to the nearest reachable (habitable)
+   * land cell. Deterministic (uses the passed seeded RNG). Guarantees spawns +
+   * resources sit on the single connected landmass, never in water (ADR-0017). */
+  private landSpot(rng: Rng): { x: number; y: number } {
+    const x = rng.nextRange(0, this.config.worldWidth);
+    const y = rng.nextRange(0, this.config.worldHeight);
+    return this.terrain.nearestHabitable(x, y);
   }
 
   /** Create one being with the given genes/lineage. Returns its entity.
@@ -406,6 +434,11 @@ export class LivingWorld implements SimLifecycle {
     this.world.set(e, 'life', 'reproCooldown', 0);
     this.world.set(e, 'life', 'culture', cultureId);
     this.world.set(e, 'life', 'sex', rng.nextInt(0, 2));
+    // Home anchor (Slice 2a, ADR-0017): a being's birthplace is its leash point.
+    // A homebody (high belonging + low curiosity) stays near it; a curious/
+    // ambitious being roams far. May later re-anchor if it migrates from a crush.
+    this.world.set(e, 'life', 'homeX', x);
+    this.world.set(e, 'life', 'homeY', y);
 
     // Belief (Phase 3, ADR-0013): a child starts near the mean of its parents'
     // beliefs with modest seeded drift (a soft learned prior, not a gene); a
@@ -478,6 +511,11 @@ export class LivingWorld implements SimLifecycle {
     this.systemAgency(this.masterRng.fork(`agency@${tick}`), dt);
     this.systemMovement(dt);
     this.systemNeeds(dt);
+    // Crowding stress + territorial safety penalty + migration (Slice 2a). Local
+    // density strains nearby food and erodes safety; a being in a persistent crush
+    // re-anchors its home outward (it migrates). Runs after needs/movement so it
+    // reads settled positions, before eat so the depletion bites this tick.
+    this.systemCrowdingAndTerritory(this.masterRng.fork(`crowding@${tick}`));
     this.systemEat(dt);
     this.systemReproduce(this.masterRng.fork(`reproduce@${tick}`), dt);
     this.systemAgingAndDeath(dt);
@@ -595,6 +633,8 @@ export class LivingWorld implements SimLifecycle {
     const age = this.world.column('life', 'age') as Float64Array;
     const cooldown = this.world.column('life', 'reproCooldown') as Float64Array;
     const sex = this.world.column('life', 'sex') as Uint32Array;
+    const homeX = this.world.column('life', 'homeX') as Float64Array;
+    const homeY = this.world.column('life', 'homeY') as Float64Array;
     const resFood = this.world.column('resource', 'food') as Float64Array;
 
     const R = this.config.perceptionRadius;
@@ -742,6 +782,21 @@ export class LivingWorld implements SimLifecycle {
               }
             }
           }
+          // Home leash (Slice 2a, ADR-0017): pull the being toward its BIRTHPLACE
+          // anchor when it has strayed past its (temperament-scaled) leash radius.
+          // A hogareño (high belonging + low curiosity/ambition) is held tight; a
+          // curious/ambitious wanderer barely feels it and roams far. Individual
+          // reads its own genes/needs (ADR-0007) — no parallel system.
+          targetHeading = this.applyHomeLeash(
+            i,
+            x,
+            y,
+            targetHeading,
+            homeX[i] as number,
+            homeY[i] as number,
+            genes,
+            needs,
+          );
           break;
         case 'eat':
         case 'rest':
@@ -749,15 +804,155 @@ export class LivingWorld implements SimLifecycle {
           // Stationary actions: keep heading, movement system will slow them.
           break;
       }
+      // Territorial avoidance (Slice 2a, ADR-0017): a being standing in a RIVAL
+      // clan's territory is steered OUT — directly away from the nearest rival
+      // centroid (and toward its own home) — UNLESS it is bold (aggression +
+      // loyalty high) or its realm is at war (those cross borders for raids).
+      // Applies to moving actions only (not eat/rest/reproduce).
+      if (chosen.kind !== 'eat' && chosen.kind !== 'rest' && chosen.kind !== 'reproduce') {
+        const rivalCentroid = this.nearestRivalCentroid(i, x, y, myClan, genes);
+        if (rivalCentroid !== null) {
+          // Steer away from the rival's heart, then bias toward home — a strong,
+          // legible push off enemy ground.
+          const awayFromRival = angleTo(rivalCentroid.x, rivalCentroid.y, x, y);
+          const towardHome = angleTo(x, y, homeX[i] as number, homeY[i] as number);
+          targetHeading = blendAngle(targetHeading, awayFromRival, 0.7);
+          targetHeading = blendAngle(targetHeading, towardHome, 0.3);
+        }
+      }
       heading[i] = normalizeAngle(targetHeading);
     });
+  }
+
+  /**
+   * Blend a pull toward the home anchor into a wander heading, scaled by the
+   * being's temperament (Slice 2a, ADR-0017). The leash only engages past a
+   * temperament-widened radius; its strength rises with how far the being has
+   * strayed (clamped). Returns the (possibly) adjusted heading. Deterministic.
+   */
+  private applyHomeLeash(
+    _slot: number,
+    x: number,
+    y: number,
+    heading: number,
+    hx: number,
+    hy: number,
+    genes: GeneVector,
+    needs: NeedVector,
+  ): number {
+    const c = this.config;
+    // Temperament factor in [0,2]: GENES set the baseline (a homebody has low
+    // curiosity+ambition → high temperament → tight leash; a wanderer has high
+    // curiosity+ambition → low temperament → roams), and the belonging NEED
+    // modulates it (feeling unanchored tightens the leash a little). The genetic
+    // term dominates so the homebody/wanderer split is stable, not transient.
+    const wanderGene = clamp01((genes.curiosity + genes.ambition) * 0.5); // [0,1]
+    const geneTemperament = (1 - wanderGene) * 2; // homebody→2, wanderer→0
+    const temperament = clamp(
+      geneTemperament * (0.6 + 0.4 * c.homeLeashWanderWeight) +
+        needs.belonging * c.homeLeashBelongingWeight,
+      0,
+      2,
+    );
+    if (temperament <= 0.05) return heading;
+    const dx = hx - x;
+    const dy = hy - y;
+    const dist = sqrt(dx * dx + dy * dy);
+    // A homebody's effective leash radius shrinks toward ~half; a wanderer's
+    // widens toward ~double, so their realised roaming radii separate clearly.
+    const radius = c.homeLeashRadius * (1.75 - 0.75 * temperament);
+    const beyond = dist - radius;
+    if (beyond <= 0) return heading;
+    const strength = c.homeLeashBase * temperament;
+    const pull = clamp01((beyond / (c.homeLeashRadius * 1.2)) * strength);
+    const homeHeading = angleTo(x, y, hx, hy);
+    return blendAngle(heading, homeHeading, pull);
+  }
+
+  /**
+   * Whether a being stands inside a RIVAL clan's territory (Slice 2a, ADR-0017):
+   * a clan ≠ its own, within whose radius the being sits, with live rivalry to
+   * the being's clan. Bold beings (aggression+loyalty above the brave threshold)
+   * and beings whose realm is at active war IGNORE the border (they may cross for
+   * raids). Pure read of derived clan/war state (ADR-0007).
+   */
+  private inRivalTerritory(
+    slot: number,
+    x: number,
+    y: number,
+    myClan: number,
+    genes: GeneVector,
+  ): boolean {
+    return this.nearestRivalCentroid(slot, x, y, myClan, genes) !== null;
+  }
+
+  /**
+   * The centroid of the nearest RIVAL clan whose territory the point is DEEP in
+   * (Slice 2a, ADR-0017), or null if the being is on neutral/friendly ground or
+   * is exempt (bold or at war). To keep borders legible despite overlapping
+   * territory blobs, "deep in rival ground" is a Voronoi-style test: the rival's
+   * centroid must be within the rival's radius AND meaningfully CLOSER than the
+   * being's own clan centroid (it has crossed past the border toward the enemy
+   * heart). "Rival" = a clan ≠ its own with live rivalry; an unaffiliated being
+   * treats any clan heartland as foreign. Nearest by distance. Pure read (ADR-0007).
+   */
+  private nearestRivalCentroid(
+    slot: number,
+    x: number,
+    y: number,
+    myClan: number,
+    genes: GeneVector,
+  ): { x: number; y: number } | null {
+    // The bold cross borders; so does anyone in an active war.
+    if (genes.aggression + genes.loyalty >= this.config.territorialBraveThreshold) return null;
+    if (this.warTouchingBeing(slot) >= 0) return null;
+    // Distance to the being's own clan heartland (Infinity if unaffiliated → any
+    // rival heartland counts as foreign ground).
+    let ownD2 = Infinity;
+    if (myClan >= 0) {
+      const own = this.clans.clanById(myClan);
+      if (own !== undefined) {
+        const ox = own.centroidX - x;
+        const oy = own.centroidY - y;
+        ownD2 = ox * ox + oy * oy;
+      }
+    }
+    let best: { x: number; y: number } | null = null;
+    let bestD2 = Infinity;
+    for (const clan of this.clans.all) {
+      if (clan.id === myClan) continue;
+      const dx = clan.centroidX - x;
+      const dy = clan.centroidY - y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 > clan.radius * clan.radius) continue;
+      // Must be CLOSER to this rival's heart than to my own (past the border).
+      if (d2 >= ownD2) continue;
+      const foreign = myClan < 0 || this.clans.rivalryBetween(myClan, clan.id) > 0;
+      if (foreign && d2 < bestD2) {
+        bestD2 = d2;
+        best = { x: clan.centroidX, y: clan.centroidY };
+      }
+    }
+    return best;
   }
 
   private wanderHeading(current: number, rng: Rng): number {
     return current + rng.nextRange(-this.config.wanderJitter, this.config.wanderJitter);
   }
 
-  /** Integrate movement from heading/action, reflect off world bounds. */
+  /**
+   * Integrate movement from heading/action, reflect off world bounds, and ROUTE
+   * AROUND WATER (Slice 2a, ADR-0017). Water is impassable: a being never ends a
+   * tick on a water cell. The routing is a cheap, deterministic, bounded local
+   * steering — no per-being A* — that holds hundreds of beings at 60fps:
+   *   1. If the straight step lands on land, take it.
+   *   2. Otherwise fold in the terrain AVOIDANCE VECTOR (points away from nearby
+   *      water, toward open land) and retry the step along the blended heading.
+   *   3. If that is still water, try sliding along each axis (wall-slide). If even
+   *      that fails, stay put and snap the heading to the avoidance direction so
+   *      next tick the being walks AWAY from the shore — a deterministic anti-stuck
+   *      / anti-oscillation guard (it never jitters back into the water).
+   */
   private systemMovement(dt: number): void {
     const px = this.world.column('position', 'x') as Float64Array;
     const py = this.world.column('position', 'y') as Float64Array;
@@ -768,6 +963,8 @@ export class LivingWorld implements SimLifecycle {
     const W = this.config.worldWidth;
     const H = this.config.worldHeight;
     const speed = this.config.moveSpeed;
+    const terrain = this.terrain;
+    const avoid = this.avoidScratch;
 
     this.world.query(BEING_COMPONENTS, (e) => {
       const i = e.index;
@@ -777,28 +974,76 @@ export class LivingWorld implements SimLifecycle {
         kind === 'eat' || kind === 'rest' || kind === 'reproduce' || kind === 'socialize'
           ? speed * 0.1
           : speed;
-      const h = heading[i] as number;
+      const ox = px[i] as number;
+      const oy = py[i] as number;
+      let h = heading[i] as number;
+
+      // Shoreline steering: if there is water in the being's cell neighbourhood,
+      // bend the heading toward open land BEFORE stepping, so it hugs the coast
+      // rather than marching into the sea (deterministic terrain-gradient blend).
+      terrain.avoidanceVector(ox, oy, avoid);
+      if (avoid.ax !== 0 || avoid.ay !== 0) {
+        const avoidHeading = atan2Approx(avoid.ay, avoid.ax);
+        h = blendAngle(h, avoidHeading, this.config.waterAvoidStrength);
+      }
+
       vx[i] = cos(h) * sp;
       vy[i] = sin(h) * sp;
 
-      let x = (px[i] as number) + (vx[i] as number) * dt;
-      let y = (py[i] as number) + (vy[i] as number) * dt;
+      let x = ox + (vx[i] as number) * dt;
+      let y = oy + (vy[i] as number) * dt;
+
+      // Reflect off world bounds first (mirrors the previous behaviour).
       if (x < 0) {
         x = -x;
-        heading[i] = normalizeAngle(Math.PI - h);
+        h = normalizeAngle(Math.PI - h);
       } else if (x > W) {
         x = 2 * W - x;
-        heading[i] = normalizeAngle(Math.PI - h);
+        h = normalizeAngle(Math.PI - h);
       }
       if (y < 0) {
         y = -y;
-        heading[i] = normalizeAngle(-h);
+        h = normalizeAngle(-h);
       } else if (y > H) {
         y = 2 * H - y;
-        heading[i] = normalizeAngle(-h);
+        h = normalizeAngle(-h);
       }
-      px[i] = clamp(x, 0, W);
-      py[i] = clamp(y, 0, H);
+      x = clamp(x, 0, W);
+      y = clamp(y, 0, H);
+
+      // Passability: never end on water. Try the blended step, then wall-slides,
+      // then stay put and steer toward land (anti-stuck).
+      if (terrain.isLand(x, y)) {
+        px[i] = x;
+        py[i] = y;
+        heading[i] = normalizeAngle(h);
+        return;
+      }
+      // Try sliding along X only, then Y only (follow the shoreline).
+      const slideX = clamp(ox + (vx[i] as number) * dt, 0, W);
+      const slideY = clamp(oy + (vy[i] as number) * dt, 0, H);
+      if (terrain.isLand(slideX, oy)) {
+        px[i] = slideX;
+        py[i] = oy;
+        heading[i] = normalizeAngle(h);
+        return;
+      }
+      if (terrain.isLand(ox, slideY)) {
+        px[i] = ox;
+        py[i] = slideY;
+        heading[i] = normalizeAngle(h);
+        return;
+      }
+      // Blocked: stay on land and point away from the water for next tick. If the
+      // avoidance vector is zero (shouldn't happen on a shore) just reverse.
+      terrain.avoidanceVector(ox, oy, avoid);
+      if (avoid.ax !== 0 || avoid.ay !== 0) {
+        heading[i] = atan2Approx(avoid.ay, avoid.ax);
+      } else {
+        heading[i] = normalizeAngle(h + Math.PI);
+      }
+      // Position unchanged (ox,oy is land by invariant: beings only ever stand on
+      // land, so staying put is always safe).
     });
   }
 
@@ -875,6 +1120,108 @@ export class LivingWorld implements SimLifecycle {
       // Visual radius scales gently with age/status (size = age/status).
       const lifeFrac = clamp01(now / c.baseLifespan);
       radius[i] = 2.4 + lifeFrac * 2.2 + (needsCols.status[i] as number) * 1.6;
+    });
+  }
+
+  /**
+   * Crowding stress + territorial safety penalty + migration (Slice 2a, ADR-0017).
+   * A local carrying-capacity effect: where beings pile up (dense cities), the
+   * crowd strains its surroundings and erodes personal safety, which pushes some
+   * beings to migrate outward — cities get a COST, not only benefits.
+   *   - Local density (over the crowding radius, via the spatial hash, bounded) is
+   *     compared to a comfort cap. Over-comfort beings:
+   *       * deplete nearby food nodes EXTRA (the crowd eats the land faster), and
+   *       * take a safety-need penalty (overpacked ground feels unsafe).
+   *   - A being over the migrate threshold RE-ANCHORS its home to a less crowded
+   *     spot on reachable land (deterministic: it steps its home away from the
+   *     local centroid of the crush), so the home leash then draws it out — a
+   *     legible outward migration from a strained city.
+   * Also folds in the TERRITORIAL safety penalty for beings in rival ground.
+   * Deterministic: ascending-slot iteration + a seeded per-being migrate roll.
+   */
+  private systemCrowdingAndTerritory(rng: Rng): void {
+    const px = this.world.column('position', 'x') as Float64Array;
+    const py = this.world.column('position', 'y') as Float64Array;
+    const homeX = this.world.column('life', 'homeX') as Float64Array;
+    const homeY = this.world.column('life', 'homeY') as Float64Array;
+    const safety = this.world.column('needs', 'safety') as Float64Array;
+    const resFood = this.world.column('resource', 'food') as Float64Array;
+    const c = this.config;
+    const CR = c.crowdingRadius;
+
+    this.world.query(BEING_COMPONENTS, (e) => {
+      const i = e.index;
+      const x = px[i] as number;
+      const y = py[i] as number;
+
+      // Local being density + local crowd centroid (for the migration direction).
+      let neighbours = 0;
+      let sumX = 0;
+      let sumY = 0;
+      this.grid.queryCircle(x, y, CR, (slot) => {
+        if (slot === i || this.records[slot] === undefined) return;
+        const dx = (px[slot] as number) - x;
+        const dy = (py[slot] as number) - y;
+        if (dx * dx + dy * dy > CR * CR) return;
+        neighbours++;
+        sumX += px[slot] as number;
+        sumY += py[slot] as number;
+      });
+
+      const over = neighbours - c.crowdingComfort;
+      if (over > 0) {
+        // 1. Strain nearby food: extra depletion scales with the overcrowding.
+        const extra = c.crowdingDepletion * over;
+        this.grid.queryCircle(x, y, CR, (slot) => {
+          if (this.records[slot] !== undefined) return; // beings skipped
+          const f = resFood[slot] as number;
+          if (f <= 0) return;
+          const dx = (px[slot] as number) - x;
+          const dy = (py[slot] as number) - y;
+          if (dx * dx + dy * dy > CR * CR) return;
+          resFood[slot] = clamp(f - extra, 0, f);
+        });
+        // 2. Overpacked ground feels unsafe (safety need rises = less safe).
+        const penalty = clamp(c.crowdingSafetyPenalty * over, 0, c.crowdingSafetyPenalty * 6);
+        safety[i] = clamp01((safety[i] as number) + penalty);
+        // 3. Migration: a being past the threshold re-anchors its home AWAY from
+        // the local crush (toward open, reachable land), then the home leash draws
+        // it out over the following ticks. A seeded roll makes it a trickle, not a
+        // stampede (determinism preserved).
+        if (over >= c.crowdingMigrateThreshold && neighbours > 0 && rng.nextFloat() < 0.05) {
+          const cxLocal = sumX / neighbours;
+          const cyLocal = sumY / neighbours;
+          // Direction away from the crowd centroid (fall back to current home dir).
+          let awayX = x - cxLocal;
+          let awayY = y - cyLocal;
+          const mag = sqrt(awayX * awayX + awayY * awayY);
+          if (mag < 1e-3) {
+            awayX = (homeX[i] as number) - x;
+            awayY = (homeY[i] as number) - y;
+          }
+          const m2 = sqrt(awayX * awayX + awayY * awayY);
+          const step = c.homeLeashRadius * 1.5;
+          const nx = m2 > 1e-3 ? x + (awayX / m2) * step : x;
+          const ny = m2 > 1e-3 ? y + (awayY / m2) * step : y;
+          const spot = this.terrain.nearestHabitable(
+            clamp(nx, 0, c.worldWidth),
+            clamp(ny, 0, c.worldHeight),
+          );
+          homeX[i] = spot.x;
+          homeY[i] = spot.y;
+          // No per-being event is emitted here: the outward drift shifts clan
+          // centroids, which organically fires the existing clan-scoped
+          // ClanMigration event (society.ts) — the correct narrative grain.
+        }
+      }
+
+      // Territorial safety penalty (Slice 2a): standing in rival ground erodes
+      // safety too, so the border reads as unwelcoming even before a fight.
+      const myClan = this.clans.clanIdOf(i);
+      const genes = this.readGenes(i);
+      if (this.inRivalTerritory(i, x, y, myClan, genes)) {
+        safety[i] = clamp01((safety[i] as number) + c.territorialSafetyPenalty);
+      }
     });
   }
 
@@ -1000,8 +1347,15 @@ export class LivingWorld implements SimLifecycle {
       }
       // Child inherits a parent's culture (the first parent's).
       const childCulture = culture[i] as number;
-      const childX = clamp((x + (px[partner] as number)) * 0.5, 0, c.worldWidth);
-      const childY = clamp((y + (py[partner] as number)) * 0.5, 0, c.worldHeight);
+      let childX = clamp((x + (px[partner] as number)) * 0.5, 0, c.worldWidth);
+      let childY = clamp((y + (py[partner] as number)) * 0.5, 0, c.worldHeight);
+      // Keep the newborn on reachable land (ADR-0017): the parents' midpoint could
+      // fall across a thin channel; snap it to the nearest habitable cell.
+      if (!this.terrain.isHabitable(childX, childY)) {
+        const spot = this.terrain.nearestHabitable(childX, childY);
+        childX = spot.x;
+        childY = spot.y;
+      }
 
       // Soft belief prior: the mean of the parents' belief vectors (beliefs are
       // learned/transmitted, not genes — this is only a starting point, ADR-0013).
@@ -2392,6 +2746,35 @@ export class LivingWorld implements SimLifecycle {
     return this.world.tick;
   }
 
+  /** The sim's terrain (Slice 2a, ADR-0017): land/water + habitability queries.
+   * Read-only access for the renderer-parity + acceptance tests (water occupancy,
+   * reachability). Pure reads; never mutated. */
+  get terrainField(): TerrainField {
+    return this.terrain;
+  }
+
+  /** Whether a being slot currently stands on water (for the acceptance test that
+   * asserts NO being ever occupies water). Dead/non-being slots return false. */
+  isBeingOnWater(slot: number): boolean {
+    if (!this.world.isSlotAlive(slot) || this.records[slot] === undefined) return false;
+    const px = this.world.column('position', 'x') as Float64Array;
+    const py = this.world.column('position', 'y') as Float64Array;
+    return this.terrain.isWater(px[slot] as number, py[slot] as number);
+  }
+
+  /** A being's current distance from its home anchor (Slice 2a). Used by the
+   * homebody-vs-wanderer roaming-radius acceptance test. -1 for non-beings. */
+  homeDistanceOf(slot: number): number {
+    if (!this.world.isSlotAlive(slot) || this.records[slot] === undefined) return -1;
+    const px = this.world.column('position', 'x') as Float64Array;
+    const py = this.world.column('position', 'y') as Float64Array;
+    const hx = this.world.getFast('life', 'homeX', slot);
+    const hy = this.world.getFast('life', 'homeY', slot);
+    const dx = (px[slot] as number) - hx;
+    const dy = (py[slot] as number) - hy;
+    return sqrt(dx * dx + dy * dy);
+  }
+
   /** The number of live beings (entities with a being record). */
   countBeings(): number {
     let n = 0;
@@ -2868,6 +3251,50 @@ export class LivingWorld implements SimLifecycle {
   /** The clan a being belongs to, or -1. Lets the UI open a saga from a being. */
   clanIdOfBeing(slot: number): number {
     return this.clans.clanIdOf(slot);
+  }
+
+  /** The live rivalry score between two clans (0 if none). For the territorial-
+   * avoidance acceptance test (how rarely rival-clan beings sit on enemy ground). */
+  rivalryBetweenClans(a: number, b: number): number {
+    return this.clans.rivalryBetween(a, b);
+  }
+
+  /** Whether a being is currently standing DEEP in a RIVAL clan's territory
+   * (Slice 2a) — the same Voronoi-style test the avoidance mechanic uses (past the
+   * border, closer to the rival heart than to its own). A pure read of derived
+   * clan state, used by the acceptance test to measure cross-territory rarity.
+   * `ignoreExemptions=true` measures geography alone (counts even bold/at-war
+   * beings) so the test can compare the full population. */
+  isBeingInRivalTerritory(slot: number, ignoreExemptions = false): boolean {
+    if (!this.world.isSlotAlive(slot) || this.records[slot] === undefined) return false;
+    const myClan = this.clans.clanIdOf(slot);
+    const px = this.world.column('position', 'x') as Float64Array;
+    const py = this.world.column('position', 'y') as Float64Array;
+    const x = px[slot] as number;
+    const y = py[slot] as number;
+    if (ignoreExemptions) {
+      // Geometry-only: closer to a rival heartland than to own, inside its radius.
+      let ownD2 = Infinity;
+      if (myClan >= 0) {
+        const own = this.clans.clanById(myClan);
+        if (own !== undefined) {
+          const ox = own.centroidX - x;
+          const oy = own.centroidY - y;
+          ownD2 = ox * ox + oy * oy;
+        }
+      }
+      for (const clan of this.clans.all) {
+        if (clan.id === myClan) continue;
+        const dx = clan.centroidX - x;
+        const dy = clan.centroidY - y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > clan.radius * clan.radius || d2 >= ownD2) continue;
+        if (myClan < 0 || this.clans.rivalryBetween(myClan, clan.id) > 0) return true;
+      }
+      return false;
+    }
+    const genes = this.readGenes(slot);
+    return this.nearestRivalCentroid(slot, x, y, myClan, genes) !== null;
   }
 
   /** The clan whose territory contains a world-space point, or -1 (for picking a

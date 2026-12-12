@@ -95,6 +95,18 @@ confirm feel, since no real browser runs in this environment.
 
 ### 4. Cosmetic, deterministic terrain — explicitly NON-gameplay in v1
 
+> **AMENDED by ADR-0017 (Slice 2a, 2026-12-12): terrain is no longer cosmetic.**
+> The "terrain is cosmetic / NON-gameplay / never read by the sim / deferred to v2"
+> decision below was **superseded**. Terrain is now a deterministic, **sim-readable
+> single source of truth** (`src/sim/terrain.ts`): a pure function of the seed
+> producing biome **and passability** (land/water) + a reachable-landmass mask. The
+> simulation reads it (water is impassable; beings route around it; spawns/resources
+> sit on reachable land) and `src/world-cosmetic/terrain.ts` now **re-exports** the
+> sim module, so the renderer reads the _same_ map (one source of truth). Terrain
+> stays unhashed (pure function of the seed), but the behaviour that reads it changes
+> hashed state — an intended baseline move. The historical v1 text is kept below for
+> context; see **ADR-0017** for the current decision.
+
 Terrain lives **outside the sim** in `src/world-cosmetic/` (terrain.ts +
 palette.ts), so it is **not** under the determinism lint path and is **never**
 read by any sim system nor folded into the hashed state.
