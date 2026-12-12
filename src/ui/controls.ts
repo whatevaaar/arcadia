@@ -12,7 +12,7 @@
 import type { Disposable } from '../engine/lifecycle.js';
 import { SPEED_STEPS } from '../engine/time.js';
 import type { SpeedStep } from '../engine/time.js';
-import { UI_STRINGS, formatSpeed } from './strings.js';
+import { UI_STRINGS, formatSpeed, formatPercent } from './strings.js';
 
 /** Callbacks the controls invoke in response to observer actions. */
 export interface ControlCallbacks {
@@ -30,6 +30,8 @@ export interface ControlState {
   readonly population: number;
   readonly paused: boolean;
   readonly speed: SpeedStep;
+  /** The Director's drama score in [0,1] (ADR-0006 readout). */
+  readonly drama: number;
 }
 
 function button(label: string, className: string): HTMLButtonElement {
@@ -45,6 +47,7 @@ export class Controls implements Disposable {
   private readonly seedValue: HTMLSpanElement;
   private readonly tickValue: HTMLSpanElement;
   private readonly popValue: HTMLSpanElement;
+  private readonly dramaValue: HTMLSpanElement;
   private readonly pauseButton: HTMLButtonElement;
   private readonly speedButtons: Map<SpeedStep, HTMLButtonElement> = new Map();
   private readonly copyButton: HTMLButtonElement;
@@ -88,6 +91,7 @@ export class Controls implements Disposable {
     this.seedValue = this.appendReadout(`${UI_STRINGS.seedLabel}:`, 'arcadia-seed');
     this.tickValue = this.appendReadout(`${UI_STRINGS.tickLabel}:`, 'arcadia-tick');
     this.popValue = this.appendReadout(`${UI_STRINGS.populationLabel}:`, 'arcadia-pop');
+    this.dramaValue = this.appendReadout(`${UI_STRINGS.dramaLabel}:`, 'arcadia-drama');
 
     this.copyButton = button(UI_STRINGS.copyWorld, 'arcadia-btn');
     this.copyButton.addEventListener('click', () => callbacks.onCopyWorld());
@@ -123,6 +127,7 @@ export class Controls implements Disposable {
     this.seedValue.textContent = state.seed;
     this.tickValue.textContent = String(state.tick);
     this.popValue.textContent = String(state.population);
+    this.dramaValue.textContent = formatPercent(state.drama);
     this.pauseButton.textContent = state.paused ? UI_STRINGS.resume : UI_STRINGS.pause;
     for (const [step, b] of this.speedButtons) {
       b.classList.toggle('arcadia-active', step === state.speed && !state.paused);

@@ -1,15 +1,15 @@
-// Arcadia — Phase-0 smoke-world component schemas (data-oriented, ADR-0003).
-// Copyright (C) 2026 whatevaaar
-// This program is free software: you can redistribute it and/or modify it under
-// the terms of the GNU Affero General Public License as published by the Free
-// Software Foundation, either version 3 of the License, or (at your option) any
-// later version. See the LICENSE file and ADR-0008.
+// Arcadia — Phase 1 ("Vida") component schemas (data-oriented SoA, ADR-0003).
+// Copyright (C) 2026 whatevaaar — AGPL-3.0-or-later (see LICENSE, ADR-0008).
 //
-// These are placeholder components just large enough to prove the loop + ECS +
-// renderer + determinism pipeline end-to-end. Real "being" components arrive in
-// Phase 1.
+// Beings and resource nodes are both ECS entities distinguished by their
+// components. All hot numeric state lives in typed-array columns so full-
+// population scans (needs, utility-AI, aging) and the world hash stay cheap and
+// deterministic (ADR-0002/0003). Variable-length per-being data (name, memory,
+// lineage) is kept in side tables keyed by entity slot in world.ts, not here,
+// because the ECS columns are purely numeric.
 
 import type { ComponentSchema } from '../engine/ecs.js';
+import { GENE_KEYS, NEED_KEYS } from './genes.js';
 
 /** World-space position (hot numeric data -> Float64Array columns). */
 export const POSITION: ComponentSchema = {
@@ -29,11 +29,66 @@ export const VELOCITY: ComponentSchema = {
   ],
 };
 
-/** Minimal visual attributes for the renderer projection. */
+/**
+ * The gene vector, one f64 field per gene in GENE_KEYS order. Genes are
+ * heritable and constant for a being's life (set at birth from parents +
+ * seeded mutation).
+ */
+export const GENES: ComponentSchema = {
+  name: 'genes',
+  fields: GENE_KEYS.map((name) => ({ name, type: 'f64' as const })),
+};
+
+/**
+ * The need/drive vector, one f64 field per need in NEED_KEYS order. Needs rise
+ * and fall each tick and drive the utility-AI action selection.
+ */
+export const NEEDS: ComponentSchema = {
+  name: 'needs',
+  fields: NEED_KEYS.map((name) => ({ name, type: 'f64' as const })),
+};
+
+/**
+ * Per-being life state: age and lifespan (in ticks), health [0,1], the current
+ * action id (for render/debug + chronicle), a heading (radians) for smooth
+ * wander, a reproduction cooldown timer, and the culture id.
+ */
+export const LIFE: ComponentSchema = {
+  name: 'life',
+  fields: [
+    { name: 'age', type: 'f64' },
+    { name: 'lifespan', type: 'f64' },
+    { name: 'health', type: 'f64' },
+    { name: 'action', type: 'u32' },
+    { name: 'heading', type: 'f64' },
+    { name: 'reproCooldown', type: 'f64' },
+    { name: 'culture', type: 'u32' },
+    { name: 'sex', type: 'u32' },
+  ],
+};
+
+/**
+ * A food resource node: current stored food and its maximum (so nodes of
+ * different richness are possible). Resources deplete when eaten and regrow
+ * logistically toward their max each tick.
+ */
+export const RESOURCE: ComponentSchema = {
+  name: 'resource',
+  fields: [
+    { name: 'food', type: 'f64' },
+    { name: 'max', type: 'f64' },
+  ],
+};
+
+/**
+ * Minimal visual attributes for the renderer projection. `kind` distinguishes a
+ * being (0) from a resource node (1) so the read-model can tag drawables.
+ */
 export const VISUAL: ComponentSchema = {
   name: 'visual',
   fields: [
     { name: 'radius', type: 'f64' },
     { name: 'hue', type: 'f64' },
+    { name: 'kind', type: 'u32' },
   ],
 };

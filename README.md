@@ -16,10 +16,30 @@ that happens to narrate: most of the effort lives in the **Director** and the **
 
 ## Status
 
-**Phase 0 ("Cimientos") implemented.** The deterministic engine foundations run end-to-end: a
-seeded PRNG, a minimal data-oriented ECS, a fixed-timestep loop (30 Hz) decoupled from an
-interpolated Canvas 2D renderer, URL seed round-tripping, and observer controls, driving a tiny
-placeholder "smoke world". Implementation continues phase by phase per the plan.
+**Phase 1 ("Vida") implemented.** The world is now alive and observable. On the deterministic
+Phase-0 foundations (seeded PRNG, data-oriented ECS, 30 Hz fixed-timestep loop, interpolated
+Canvas 2D renderer, URL seeds, observer controls) runs a living world of named beings:
+
+- **Beings** with heritable **genes** (aggression, curiosity, piety, sociability, ambition,
+  loyalty), dynamic **needs** (hunger, rest, safety, reproduction, belonging, status), age,
+  lifespan, health, a bounded memory of personal events, and a procedurally-generated name.
+- A **2D world** of regenerating food resource nodes with a carrying capacity, so the
+  population finds a homeostasis instead of going extinct or exploding. Perception uses a
+  **spatial hash** (no O(n²) scans).
+- **Utility-AI** action selection (forage, eat, rest, flee, seek mate, reproduce, socialize,
+  wander) with a deterministic tie-break; **reproduction** inherits averaged parental genes
+  plus seeded Gaussian mutation and records lineage.
+- A procedural **Spanish chronicle**: a typed event taxonomy (birth, death, coming-of-age,
+  pairing, reproduction) rendered to evocative, varied Spanish by an in-house Tracery-like
+  grammar, shown in a live scrolling feed. Click an event to focus its subject.
+- **Click any being → biography drawer**: name, culture, age, lineage, genes, needs, and
+  notable deeds, in Spanish.
+- A minimal deterministic **Director** that highlights the most narratively salient being, and
+  a measurable **drama metric** (a pure function of world state) shown in the top bar.
+
+Open the dev build and watch: beings spread out, forage, pair up, raise children, grow old,
+and die, while the chronicle narrates it — all reproducible from the seed. Implementation
+continues phase by phase (clans next) per the plan.
 
 - Architecture decisions: [`docs/adr/`](docs/adr/)
 - Milestone plan (Phases 0–4): [`PLAN.md`](PLAN.md)

@@ -9,13 +9,22 @@
 // re-inits from a new seed. The orchestrator keeps the previous and current
 // read-model snapshots so the renderer can interpolate (ADR-0005). The app layer
 // may use the real clock / DOM; the sim it drives remains pure and deterministic.
+//
+// Phase 1: the default scene is the LivingWorld. The app also drives the live
+// chronicle feed (rendering sim events to Spanish via the chronicler) and the
+// click-to-biography drawer, and surfaces the Director's drama readout.
 
-import { SmokeWorld } from '../sim/smoke-world.js';
+import { LivingWorld } from '../sim/living-world.js';
 import { Canvas2DRenderer } from '../render/canvas2d-renderer.js';
 import type { Renderer, Camera, Viewport } from '../render/renderer.js';
 import type { WorldReadModel } from '../render/read-model.js';
 import { Controls } from '../ui/controls.js';
-import { FIXED_DT } from '../engine/time.js';
+import { ChroniclePanel } from '../ui/chronicle-panel.js';
+import type { ChronicleLine } from '../ui/chronicle-panel.js';
+import { BiographyDrawer } from '../ui/biography-drawer.js';
+import { renderEvent, isDramatic } from '../narrative/chronicler.js';
+import type { ChronicleOptions } from '../narrative/chronicler.js';
+import { FIXED_DT, SIM_HZ } from '../engine/time.js';
 import type { SpeedStep } from '../engine/time.js';
 import { Loop } from './loop.js';
 import {
@@ -36,20 +45,30 @@ const EMPTY_MODEL: WorldReadModel = {
   worldWidth: 0,
   worldHeight: 0,
   entities: [],
+  population: 0,
+  drama: 0,
+  focusSlot: -1,
 };
+
+/** Presentation scaling: how many ticks map to one displayed "año". The sim runs
+ * at 30 Hz; we show ages in in-world years where ~1 year is a readable span. */
+const TICKS_PER_YEAR = SIM_HZ * 12; // 12 real seconds of sim per displayed year
 
 export class App {
   private readonly container: HTMLElement;
   private readonly bootstrap: Bootstrap;
 
-  private sim: SmokeWorld;
+  private sim: LivingWorld;
   private renderer: Renderer;
   private controls: Controls;
+  private chronicle: ChroniclePanel;
+  private biography: BiographyDrawer;
   private loop: Loop;
 
   private seed: string;
   private speed: SpeedStep = 1;
   private selectedEntityId: number | null = null;
+  private chronicleOpts: ChronicleOptions;
 
   private prevModel: WorldReadModel = EMPTY_MODEL;
   private currentModel: WorldReadModel = EMPTY_MODEL;
@@ -62,8 +81,9 @@ export class App {
     this.bootstrap = bootstrap;
 
     this.seed = this.resolveInitialSeed();
+    this.chronicleOpts = { ticksPerYear: TICKS_PER_YEAR, worldSalt: this.seed };
 
-    this.sim = new SmokeWorld(this.seed);
+    this.sim = new LivingWorld(this.seed);
     this.renderer = new Canvas2DRenderer();
     this.renderer.init(container, this.viewport());
 
@@ -78,10 +98,21 @@ export class App {
       onCopyWorld: () => void this.copyWorld(),
     });
 
+    this.chronicle = new ChroniclePanel(container, {
+      onFocusSubject: (slot) => this.focusOn(slot),
+    });
+
+    this.biography = new BiographyDrawer(
+      container,
+      { onClose: () => this.closeBiography() },
+      this.chronicleOpts,
+      TICKS_PER_YEAR,
+    );
+
     this.loop = new Loop({
       tick: () => this.tick(),
       render: (alpha) => this.render(alpha),
-      afterFrame: () => this.refreshControls(),
+      afterFrame: () => this.afterFrame(),
     });
 
     this.onCanvasClick = (ev: MouseEvent): void => this.handleClick(ev);
@@ -102,8 +133,6 @@ export class App {
     const fromUrl = parseSeedFromSearch(window.location.search);
     if (fromUrl !== null) return fromUrl;
     const seed = generateSeedFromEntropy(this.bootstrap.entropy);
-    // Reflect the generated seed in the URL without reloading (so a refresh
-    // keeps THIS world, and the address bar is always shareable).
     this.writeSeedToUrl(seed);
     return seed;
   }
@@ -116,8 +145,6 @@ export class App {
 
   /** Tear down and re-init from a freshly generated seed (ADR-0004). */
   private newWorld(): void {
-    // Derive a new seed by advancing the entropy with the current tick/time so
-    // consecutive "new world" clicks differ. Still app-layer, not sim/engine.
     const freshEntropy = this.bootstrap.entropy + this.currentModel.tick + performance.now();
     const seed = generateSeedFromEntropy(freshEntropy);
     this.loadSeed(seed);
@@ -126,11 +153,14 @@ export class App {
   private loadSeed(seed: string): void {
     this.sim.dispose();
     this.seed = seed;
+    this.chronicleOpts = { ticksPerYear: TICKS_PER_YEAR, worldSalt: seed };
     this.writeSeedToUrl(seed);
-    this.sim = new SmokeWorld(seed);
+    this.sim = new LivingWorld(seed);
     this.currentModel = this.sim.projectReadModel();
     this.prevModel = this.currentModel;
     this.selectedEntityId = null;
+    this.chronicle.clear();
+    this.biography.hide();
     this.refreshControls();
   }
 
@@ -139,8 +169,7 @@ export class App {
     try {
       await navigator.clipboard.writeText(url);
     } catch {
-      // Clipboard may be unavailable (permissions/insecure context); the seed is
-      // still visible in the address bar, so this is a non-fatal convenience.
+      // Clipboard may be unavailable; the seed is still in the address bar.
     }
     this.controls.flashCopied();
   }
@@ -157,13 +186,47 @@ export class App {
     this.renderer.drawWorld(this.prevModel, this.currentModel, this.camera(), alpha);
   }
 
+  private afterFrame(): void {
+    this.pumpChronicle();
+    this.refreshBiography();
+    this.refreshControls();
+  }
+
+  /** Render any new events to Spanish and append them to the live feed. */
+  private pumpChronicle(): void {
+    const events = this.sim.eventLog.recent();
+    const lines: ChronicleLine[] = [];
+    for (const e of events) {
+      lines.push({
+        id: e.id,
+        text: renderEvent(e, this.chronicleOpts),
+        subject: e.subjects.length > 0 ? (e.subjects[e.subjects.length - 1] as number) : -1,
+        dramatic: isDramatic(e.kind),
+      });
+    }
+    this.chronicle.append(lines);
+  }
+
+  /** Keep the open biography drawer in sync with the living being. */
+  private refreshBiography(): void {
+    if (this.selectedEntityId === null) return;
+    const bio = this.sim.biographyOf(this.selectedEntityId);
+    if (bio === null) {
+      // The being died; close the drawer.
+      this.closeBiography();
+      return;
+    }
+    this.biography.show(bio);
+  }
+
   private refreshControls(): void {
     this.controls.update({
       seed: this.seed,
       tick: this.currentModel.tick,
-      population: this.currentModel.entities.length,
+      population: this.currentModel.population,
       paused: this.loop.isPaused(),
       speed: this.speed,
+      drama: this.currentModel.drama,
     });
   }
 
@@ -181,6 +244,20 @@ export class App {
     this.refreshControls();
   }
 
+  // --- Selection / biography -------------------------------------------------
+
+  private focusOn(slot: number): void {
+    const bio = this.sim.biographyOf(slot);
+    if (bio === null) return;
+    this.selectedEntityId = slot;
+    this.biography.show(bio);
+  }
+
+  private closeBiography(): void {
+    this.selectedEntityId = null;
+    this.biography.hide();
+  }
+
   // --- Camera / viewport / picking ------------------------------------------
 
   private viewport(): Viewport {
@@ -196,7 +273,7 @@ export class App {
     const vp = this.viewport();
     const w = this.currentModel.worldWidth || 1;
     const h = this.currentModel.worldHeight || 1;
-    const zoom = Math.min(vp.width / w, vp.height / h) * 0.9;
+    const zoom = Math.min(vp.width / w, vp.height / h) * 0.92;
     return { centerX: w / 2, centerY: h / 2, zoom };
   }
 
@@ -205,9 +282,17 @@ export class App {
   }
 
   private handleClick(ev: MouseEvent): void {
-    // Ignore clicks that originated on the top bar (buttons/links).
     const target = ev.target as HTMLElement | null;
-    if (target !== null && target.closest('.arcadia-topbar') !== null) return;
+    // Ignore clicks on the top bar / chronicle / biography chrome.
+    if (target !== null) {
+      if (
+        target.closest('.arcadia-topbar') !== null ||
+        target.closest('.arcadia-chronicle') !== null ||
+        target.closest('.arcadia-bio') !== null
+      ) {
+        return;
+      }
+    }
 
     const rect = this.container.getBoundingClientRect();
     const result = this.renderer.pick(
@@ -216,10 +301,14 @@ export class App {
       this.currentModel,
       this.camera(),
     );
-    this.selectedEntityId = result === null ? null : result.entityId;
+    if (result === null) {
+      this.closeBiography();
+    } else {
+      this.focusOn(result.entityId);
+    }
   }
 
-  /** The currently selected entity id (for future biography panel, Phase 1). */
+  /** The currently selected entity id (for tests / debugging). */
   get selected(): number | null {
     return this.selectedEntityId;
   }
@@ -229,6 +318,8 @@ export class App {
     window.removeEventListener('resize', this.onResize);
     this.container.removeEventListener('click', this.onCanvasClick);
     this.controls.dispose();
+    this.chronicle.dispose();
+    this.biography.dispose();
     this.renderer.dispose();
     this.sim.dispose();
   }

@@ -9,6 +9,12 @@
 // reads this projection. This keeps coupling one-directional (sim -> render)
 // and the contract explicit, enabling a future Web Worker boundary.
 
+/** What a drawable represents, so the renderer can style it. */
+export const enum DrawKind {
+  Being = 0,
+  Resource = 1,
+}
+
 /** A single drawable entity, projected to just its visual fields. */
 export interface RenderEntity {
   /** The stable entity slot index (used as the pick id). */
@@ -18,8 +24,14 @@ export interface RenderEntity {
   readonly y: number;
   /** Visual radius in world units. */
   readonly radius: number;
-  /** Hue in [0, 360) — in later phases this encodes clan identity. */
+  /** Hue in [0, 360) — encodes culture in Phase 1 (clan identity in Phase 2). */
   readonly hue: number;
+  /** Being or resource node. */
+  readonly kind: DrawKind;
+  /** For beings: health in [0,1] drives brightness. For resources: fill level. */
+  readonly vitality: number;
+  /** Whether the Director is currently highlighting this entity. */
+  readonly highlighted: boolean;
 }
 
 /**
@@ -35,4 +47,10 @@ export interface WorldReadModel {
   readonly worldHeight: number;
   /** Drawable entities, in a stable order matching the previous snapshot. */
   readonly entities: readonly RenderEntity[];
+  /** Live being population (for the top bar). */
+  readonly population: number;
+  /** The Director's drama score in [0,1] (debug readout, ADR-0006). */
+  readonly drama: number;
+  /** The slot the Director is highlighting, or -1. */
+  readonly focusSlot: number;
 }

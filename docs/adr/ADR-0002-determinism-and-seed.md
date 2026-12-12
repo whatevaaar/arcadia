@@ -139,3 +139,22 @@ with `--max-warnings 0`, so a violation fails the build.
   explicitly requires a lint rule that fails the build.
 - **Global singleton RNG.** Rejected: hidden global state breaks sub-stream isolation and
   makes tests and Web Worker migration harder; injection is mandated instead.
+
+## Phase 1 implementation note — `simMath` and `nextGaussian` (2026-12-11)
+
+The `simMath.*` helpers this ADR named as the sanctioned replacement for engine-variant
+transcendentals are now concretely implemented in `src/engine/sim-math.ts`: deterministic
+`sqrt`, `ln`, `exp`, `pow`, `pow2i`, `sin`, `cos`, plus small utilities (`clamp`, `clamp01`,
+`lerp`, `smoothstep`). They use only IEEE-754-stable basic operations (`+ - * /`,
+comparisons) and bit-level `Float64`/`Uint32` reinterpretation — no `Math.sin/log/exp/pow`
+in any state-affecting path. They are modest-precision approximations (pinned to `Math.*`
+within a tolerance by `tests/sim-math.test.ts`), which is sufficient because the sim only
+needs them to be **deterministic and identical across engines**, not correctly-rounded.
+
+The `Rng.nextGaussian()` method deferred in Phase 0 is now implemented via Box–Muller built
+on `simMath.ln`/`sqrt`/`sin`/`cos` (not `Math.*`), so mutation noise at birth is seeded and
+bit-stable. This realizes — and does not change — the decisions in this ADR; it is recorded
+here for traceability. (The utility-AI steering also needs an `atan2`; a deterministic
+polynomial approximation lives locally in the sim rather than as a general `simMath.atan2`
+helper, since it is the only consumer; it can be promoted to `simMath` if a second consumer
+appears.)

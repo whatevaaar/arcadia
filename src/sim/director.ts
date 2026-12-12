@@ -1,0 +1,148 @@
+// Arcadia — the minimal, deterministic Director + the drama metric (ADR-0006).
+// Copyright (C) 2026 whatevaaar — AGPL-3.0-or-later (see LICENSE, ADR-0008).
+//
+// The Director is a transversal, DETERMINISTIC controller: a pure function of
+// world state (+ seeded RNG for tie-breaks only). In Phase 1 it does two things
+// the owner asked for explicitly:
+//
+//   1. Salience: score each being's "narrative interestingness" and pick the
+//      single most interesting one to HIGHLIGHT (camera hint + chronicle
+//      emphasis). This is presentation only — it never mutates sim state.
+//   2. Drama metric: a measurable "narrative potential / drama" score that is a
+//      PURE FUNCTION of world state, exposed as a debug readout so later-phase
+//      tuning is empirical, not by vibes.
+//
+// Both run on a sub-cadence (ADR-0005): the Director recomputes every K ticks on
+// a fixed phase, so the schedule is a pure function of the tick index.
+
+/**
+ * The per-being inputs the Director scores. These are cheap projections the
+ * living world fills in once per cadence; the Director does not reach into ECS
+ * columns itself, keeping it a pure scoring function (testable in isolation).
+ */
+export interface BeingSalienceInput {
+  readonly slot: number;
+  /** Age in ticks. */
+  readonly age: number;
+  readonly lifespan: number;
+  readonly health: number;
+  /** Current status need (a proxy for social prominence). */
+  readonly status: number;
+  /** Reproduction drive (romance potential). */
+  readonly reproduction: number;
+  /** Number of living children (a dynasty signal). */
+  readonly offspring: number;
+  /** Gene extremity: how far the most extreme gene is from 0.5 (0..0.5). */
+  readonly geneExtremity: number;
+  /** Count of notable memories (eventful lives are more interesting). */
+  readonly memoryCount: number;
+}
+
+/** A snapshot of world-level signals used by the drama metric. */
+export interface WorldDramaInput {
+  readonly population: number;
+  readonly carryingCapacity: number;
+  /** Births in the recent window. */
+  readonly recentBirths: number;
+  /** Deaths in the recent window. */
+  readonly recentDeaths: number;
+  /** The best (max) per-being salience this cadence. */
+  readonly peakSalience: number;
+  /** Mean health across the population (0..1). */
+  readonly meanHealth: number;
+}
+
+/** The Director's current focus + readouts (presentation only). */
+export interface DirectorState {
+  /** The slot of the highlighted being, or -1 if none. */
+  readonly focusSlot: number;
+  /** The salience of the focused being. */
+  readonly focusSalience: number;
+  /** The world-level drama score in [0,1] (the owner-requested metric). */
+  readonly drama: number;
+}
+
+/**
+ * Score one being's salience (narrative interestingness). A weighted sum of
+ * legible features; all weights are explicit so this is empirically tunable.
+ * Higher = more interesting to foreground. Deterministic (pure arithmetic).
+ */
+export function salienceOf(b: BeingSalienceInput): number {
+  const lifeFraction = b.lifespan > 0 ? b.age / b.lifespan : 1;
+  // The very old (near death) and the elder-with-a-dynasty read as poignant.
+  const twilight = lifeFraction > 0.85 ? (lifeFraction - 0.85) / 0.15 : 0;
+  // Frailty: low health is dramatic (a struggle for survival).
+  const frailty = 1 - b.health;
+  // Romance: high reproduction drive + health.
+  const romance = b.reproduction * b.health;
+  // Prominence: status + a dynasty of offspring.
+  const prominence = 0.6 * b.status + 0.4 * clamp01(b.offspring / 5);
+  // Oddity: gene extremity (a zealot, a firebrand) stands out.
+  const oddity = b.geneExtremity * 2; // in [0,1]
+  // An eventful life (memories) is inherently more narratable.
+  const eventful = clamp01(b.memoryCount / 6);
+
+  return (
+    1.4 * twilight +
+    1.1 * frailty +
+    1.0 * romance +
+    1.2 * prominence +
+    0.9 * oddity +
+    0.8 * eventful
+  );
+}
+
+/**
+ * The drama metric: a pure function of world state in [0,1]. It rewards worlds
+ * where something is HAPPENING and at stake, and is low for a flat, sleepy
+ * world. This is the owner's explicit "narrative potential" readout; later
+ * phases can tune its weights against observed sessions.
+ *
+ * Components (each normalised to ~[0,1] then weighted):
+ *   - churn: how much birth/death turnover is happening (life at stake).
+ *   - tension: population pressure against carrying capacity (scarcity looming).
+ *   - peril: how low mean health is (collective struggle).
+ *   - spotlight: the peak individual salience (a compelling protagonist exists).
+ *   - fragility: being far from a comfortable mid-population (near-extinction or
+ *     overcrowding both raise stakes).
+ */
+export function computeDrama(w: WorldDramaInput): number {
+  const churn = clamp01((w.recentBirths + w.recentDeaths) / 12);
+  const load = w.carryingCapacity > 0 ? w.population / w.carryingCapacity : 0;
+  const tension = clamp01(load); // nearing capacity raises the stakes
+  const peril = clamp01(1 - w.meanHealth);
+  const spotlight = clamp01(w.peakSalience / 5);
+  // Fragility peaks when the population is very low (near extinction) OR very
+  // high (overcrowded); comfortable mid-range is least fragile.
+  const fragility = clamp01(Math.abs(load - 0.6) / 0.6);
+
+  const raw = 0.26 * churn + 0.2 * tension + 0.18 * peril + 0.22 * spotlight + 0.14 * fragility;
+  return clamp01(raw);
+}
+
+/**
+ * Run one Director pass: find the most salient being and compute the drama
+ * score. Pure over its inputs; the tiny RNG is only for deterministic tie-breaks
+ * between equally-salient beings. Returns the new focus/readout state.
+ */
+export function directorStep(
+  beings: readonly BeingSalienceInput[],
+  world: WorldDramaInput,
+  tieJitterOf: (slot: number) => number,
+): DirectorState {
+  let focusSlot = -1;
+  let focusSalience = -1;
+  for (const b of beings) {
+    const s = salienceOf(b) + tieJitterOf(b.slot);
+    if (s > focusSalience) {
+      focusSalience = s;
+      focusSlot = b.slot;
+    }
+  }
+  const drama = computeDrama(world);
+  return { focusSlot, focusSalience: Math.max(0, focusSalience), drama };
+}
+
+function clamp01(x: number): number {
+  return x < 0 ? 0 : x > 1 ? 1 : x;
+}

@@ -1,0 +1,190 @@
+// Arcadia — the click-to-biography drawer (plain TS + DOM, ADR-0011).
+// Copyright (C) 2026 whatevaaar — AGPL-3.0-or-later (see LICENSE, ADR-0008).
+//
+// Clicking a being opens this drawer with its Spanish biography: name, age,
+// lineage, genes, current needs, and notable deeds/memory (brief §UI). It reads
+// a BeingBiography projection and renders event deeds via the chronicler. All
+// Spanish comes from the strings/narrative modules (i18n boundary, ADR-0006).
+
+import type { Disposable } from '../engine/lifecycle.js';
+import type { BeingBiography } from '../sim/biography.js';
+import { GENE_KEYS, NEED_KEYS } from '../sim/genes.js';
+import type { ActionKind } from '../sim/utility-ai.js';
+import { renderEvent, isDramatic } from '../narrative/chronicler.js';
+import type { ChronicleOptions } from '../narrative/chronicler.js';
+import {
+  UI_STRINGS,
+  GENE_LABELS,
+  NEED_LABELS,
+  ACTION_LABELS,
+  cultureLabel,
+  formatPercent,
+} from './strings.js';
+import { years } from '../narrative/morphology.js';
+
+/** Callbacks the drawer invokes. */
+export interface BiographyCallbacks {
+  onClose(): void;
+}
+
+export class BiographyDrawer implements Disposable {
+  private readonly root: HTMLDivElement;
+  private readonly callbacks: BiographyCallbacks;
+  private readonly chronicleOpts: ChronicleOptions;
+  /** Ticks that map to one displayed "año" (presentation scaling). */
+  private readonly ticksPerYear: number;
+
+  constructor(
+    container: HTMLElement,
+    callbacks: BiographyCallbacks,
+    chronicleOpts: ChronicleOptions,
+    ticksPerYear: number,
+  ) {
+    this.callbacks = callbacks;
+    this.chronicleOpts = chronicleOpts;
+    this.ticksPerYear = ticksPerYear;
+    this.root = document.createElement('div');
+    this.root.className = 'arcadia-bio arcadia-hidden';
+    container.appendChild(this.root);
+  }
+
+  /** Show the biography for a being (replacing any current content). */
+  show(bio: BeingBiography): void {
+    this.root.replaceChildren();
+
+    const header = document.createElement('div');
+    header.className = 'arcadia-bio-header';
+    const name = document.createElement('span');
+    name.className = 'arcadia-bio-name';
+    name.textContent = bio.name;
+    header.appendChild(name);
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'arcadia-btn arcadia-bio-close';
+    close.textContent = UI_STRINGS.bioClose;
+    close.addEventListener('click', () => this.callbacks.onClose());
+    header.appendChild(close);
+    this.root.appendChild(header);
+
+    // Summary line: culture, age, maturity.
+    const summary = document.createElement('div');
+    summary.className = 'arcadia-bio-summary';
+    const ageYears = Math.max(0, Math.floor(bio.age / this.ticksPerYear));
+    summary.textContent =
+      `${cultureLabel(bio.cultureId)} · ${UI_STRINGS.bioAge}: ${years(ageYears)} · ` +
+      `${bio.mature ? UI_STRINGS.bioMature : UI_STRINGS.bioYoung}`;
+    this.root.appendChild(summary);
+
+    // Vital stats: action, health, salience, offspring.
+    const stats = document.createElement('div');
+    stats.className = 'arcadia-bio-stats';
+    stats.appendChild(
+      this.stat(UI_STRINGS.bioAction, ACTION_LABELS[bio.action as ActionKind] ?? bio.action),
+    );
+    stats.appendChild(this.stat(UI_STRINGS.bioHealth, formatPercent(bio.health)));
+    stats.appendChild(this.stat(UI_STRINGS.bioOffspring, String(bio.offspringCount)));
+    stats.appendChild(this.stat(UI_STRINGS.bioSalience, formatPercent(clamp01(bio.salience / 5))));
+    this.root.appendChild(stats);
+
+    // Genes.
+    this.root.appendChild(this.sectionTitle(UI_STRINGS.bioGenes));
+    const genes = document.createElement('div');
+    genes.className = 'arcadia-bio-bars';
+    for (const g of GENE_KEYS) {
+      genes.appendChild(this.bar(GENE_LABELS[g], bio.genes[g]));
+    }
+    this.root.appendChild(genes);
+
+    // Needs.
+    this.root.appendChild(this.sectionTitle(UI_STRINGS.bioNeeds));
+    const needs = document.createElement('div');
+    needs.className = 'arcadia-bio-bars';
+    for (const nd of NEED_KEYS) {
+      needs.appendChild(this.bar(NEED_LABELS[nd], bio.needs[nd]));
+    }
+    this.root.appendChild(needs);
+
+    // Lineage.
+    this.root.appendChild(this.sectionTitle(UI_STRINGS.bioLineage));
+    const lineage = document.createElement('div');
+    lineage.className = 'arcadia-bio-lineage';
+    lineage.textContent =
+      bio.parentNames.length > 0 ? bio.parentNames.join(' · ') : UI_STRINGS.bioFounder;
+    this.root.appendChild(lineage);
+
+    // Deeds (notable events), newest-first, rendered to Spanish.
+    this.root.appendChild(this.sectionTitle(UI_STRINGS.bioDeeds));
+    const deeds = document.createElement('div');
+    deeds.className = 'arcadia-bio-deeds';
+    if (bio.deeds.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'arcadia-bio-deed arcadia-muted';
+      empty.textContent = UI_STRINGS.bioNoDeeds;
+      deeds.appendChild(empty);
+    } else {
+      for (const event of bio.deeds) {
+        const line = document.createElement('div');
+        line.className = isDramatic(event.kind)
+          ? 'arcadia-bio-deed arcadia-chronicle-dramatic'
+          : 'arcadia-bio-deed';
+        line.textContent = renderEvent(event, this.chronicleOpts);
+        deeds.appendChild(line);
+      }
+    }
+    this.root.appendChild(deeds);
+
+    this.root.classList.remove('arcadia-hidden');
+  }
+
+  hide(): void {
+    this.root.classList.add('arcadia-hidden');
+  }
+
+  private sectionTitle(text: string): HTMLDivElement {
+    const el = document.createElement('div');
+    el.className = 'arcadia-bio-section';
+    el.textContent = text;
+    return el;
+  }
+
+  private stat(label: string, value: string): HTMLDivElement {
+    const wrap = document.createElement('div');
+    wrap.className = 'arcadia-bio-stat';
+    const l = document.createElement('span');
+    l.className = 'arcadia-label';
+    l.textContent = label;
+    const v = document.createElement('span');
+    v.className = 'arcadia-bio-stat-value';
+    v.textContent = value;
+    wrap.appendChild(l);
+    wrap.appendChild(v);
+    return wrap;
+  }
+
+  private bar(label: string, value: number): HTMLDivElement {
+    const wrap = document.createElement('div');
+    wrap.className = 'arcadia-bio-bar';
+    const l = document.createElement('span');
+    l.className = 'arcadia-bio-bar-label';
+    l.textContent = label;
+    const track = document.createElement('span');
+    track.className = 'arcadia-bio-bar-track';
+    const fill = document.createElement('span');
+    fill.className = 'arcadia-bio-bar-fill';
+    fill.style.width = `${Math.round(clamp01(value) * 100)}%`;
+    track.appendChild(fill);
+    wrap.appendChild(l);
+    wrap.appendChild(track);
+    return wrap;
+  }
+
+  dispose(): void {
+    if (this.root.parentElement !== null) {
+      this.root.parentElement.removeChild(this.root);
+    }
+  }
+}
+
+function clamp01(x: number): number {
+  return x < 0 ? 0 : x > 1 ? 1 : x;
+}

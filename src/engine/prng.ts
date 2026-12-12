@@ -9,6 +9,8 @@
 // explicitly-seeded generator. It uses only bit-exact integer operations
 // (Math.imul, >>> 0) so results are identical across JS engines.
 
+import { ln, sqrt, sin, cos, TWO_PI } from './sim-math.js';
+
 /** Number of warm-up outputs discarded after seeding, to diffuse the state. */
 const WARMUP_ROUNDS = 15;
 
@@ -126,11 +128,32 @@ export class Rng {
     return items;
   }
 
-  // NOTE: `nextGaussian()` is part of the eventual PRNG API surface in ADR-0002,
-  // but a correct implementation needs a logarithm, which is an engine-variant
-  // transcendental banned from src/engine/** by the determinism lint rule
-  // (ADR-0002). It is deliberately deferred to Phase 1, where it will be built
-  // on a deterministic `simMath.log` helper. Phase 0 does not need it.
+  /**
+   * A standard-normal (mean 0, variance 1) sample via the Box–Muller transform.
+   * Box–Muller needs a logarithm and a cosine, both engine-variant
+   * transcendentals banned by ADR-0002 — so it is built on the deterministic
+   * `simMath` helpers (ln/sqrt/cos) instead of `Math.*`, keeping it bit-stable
+   * across engines. One of the two Box–Muller outputs is cached and returned on
+   * the next call, so two normals cost one pair of uniforms.
+   */
+  nextGaussian(): number {
+    if (this.spareGaussian !== null) {
+      const spare = this.spareGaussian;
+      this.spareGaussian = null;
+      return spare;
+    }
+    // Draw u1 in (0,1] so ln(u1) is finite; u2 in [0,1).
+    let u1 = this.nextFloat();
+    if (u1 <= 0) u1 = Number.MIN_VALUE;
+    const u2 = this.nextFloat();
+    const radius = sqrt(-2 * ln(u1));
+    const angle = TWO_PI * u2;
+    this.spareGaussian = radius * sin(angle);
+    return radius * cos(angle);
+  }
+
+  /** The cached second Box–Muller output, or null if none is pending. */
+  private spareGaussian: number | null = null;
 
   /**
    * Derive an independent, reproducible child stream labeled `label`. The child

@@ -1,0 +1,955 @@
+// Arcadia — the Phase 1 ("Vida") living world: the default scene.
+// Copyright (C) 2026 whatevaaar — AGPL-3.0-or-later (see LICENSE, ADR-0008).
+//
+// Beings are born, forage, eat, rest, flee, seek mates, reproduce (with
+// inheritance + seeded mutation), age, and die — all deterministic from the seed
+// (ADR-0002). The individual is the only agent (ADR-0007). Heavy perception is
+// bounded by a spatial hash (ADR-0003 performance budget), and the Director runs
+// on a sub-cadence (ADR-0005). This module is pure data + deterministic systems:
+// no DOM, no wall clock. It owns an ECS World, the master RNG, the event log,
+// side tables for variable-length per-being data (name/lineage/memory), and
+// projects both the render read-model and per-being biographies.
+
+import { World } from '../engine/ecs.js';
+import type { Entity } from '../engine/ecs.js';
+import { Rng } from '../engine/prng.js';
+import { Hasher } from '../engine/hash.js';
+import { clamp, clamp01, cos, sin, sqrt, TWO_PI } from '../engine/sim-math.js';
+import type { SimLifecycle } from '../engine/lifecycle.js';
+import type { WorldReadModel, RenderEntity } from '../render/read-model.js';
+import { DrawKind } from '../render/read-model.js';
+import { DEFAULT_WORLD_CONFIG } from './config.js';
+import type { WorldConfig } from './config.js';
+import { GENE_KEYS, NEED_KEYS } from './genes.js';
+import type { GeneKey, GeneVector, NeedKey, NeedVector } from './genes.js';
+import { POSITION, VELOCITY, GENES, NEEDS, LIFE, RESOURCE, VISUAL } from './components.js';
+import { SpatialHash } from './spatial-hash.js';
+import { EventLog, EventKind } from './events.js';
+import { makePhonology, generateName } from './culturegen.js';
+import type { Phonology } from './culturegen.js';
+import { selectAction, actionId, actionOf } from './utility-ai.js';
+import type { PerceptionContext } from './utility-ai.js';
+import { directorStep, salienceOf } from './director.js';
+import type { BeingSalienceInput, DirectorState } from './director.js';
+import type { BeingBiography } from './biography.js';
+
+const BEING_COMPONENTS = ['position', 'velocity', 'genes', 'needs', 'life', 'visual'];
+
+/** Per-being side data that is not a numeric ECS column (kept per slot). */
+interface BeingRecord {
+  name: string;
+  /** Parent slots at birth (may be dead later; names captured for lineage). */
+  parentNames: string[];
+  /** Living children count (maintained on birth/death). */
+  offspring: number;
+  /** The being's culture phonology (shared by reference per culture). */
+  cultureId: number;
+  /** Director salience from the last cadence (for biography + render). */
+  salience: number;
+}
+
+/** The number of distinct cultures seeded into a world. */
+const CULTURE_COUNT = 3;
+
+export class LivingWorld implements SimLifecycle {
+  private readonly world: World;
+  private readonly masterRng: Rng;
+  private readonly config: WorldConfig;
+  private readonly grid: SpatialHash;
+  private readonly events: EventLog;
+  private readonly phonologies: Phonology[] = [];
+
+  /** Side table keyed by entity slot; undefined for non-being slots. */
+  private readonly records: (BeingRecord | undefined)[] = [];
+
+  private director: DirectorState = { focusSlot: -1, focusSalience: 0, drama: 0 };
+
+  /** Rolling windows for the drama metric (births/deaths in recent ticks). */
+  private recentBirths = 0;
+  private recentDeaths = 0;
+
+  constructor(seed: string, config: WorldConfig = DEFAULT_WORLD_CONFIG) {
+    this.config = config;
+    this.masterRng = Rng.fromSeed(seed);
+    this.world = new World(config.maxBeings + config.resourceNodes + 8);
+    this.grid = new SpatialHash(config.worldWidth, config.worldHeight, config.cellSize);
+    this.events = new EventLog(300);
+
+    this.world.registerComponent(POSITION);
+    this.world.registerComponent(VELOCITY);
+    this.world.registerComponent(GENES);
+    this.world.registerComponent(NEEDS);
+    this.world.registerComponent(LIFE);
+    this.world.registerComponent(RESOURCE);
+    this.world.registerComponent(VISUAL);
+
+    for (let c = 0; c < CULTURE_COUNT; c++) {
+      this.phonologies.push(makePhonology(this.masterRng, c));
+    }
+
+    this.spawnResources();
+    this.spawnInitialPopulation();
+  }
+
+  // --- Spawning --------------------------------------------------------------
+
+  private spawnResources(): void {
+    const rng = this.masterRng.fork('resources:spawn');
+    for (let n = 0; n < this.config.resourceNodes; n++) {
+      const e = this.world.createEntity();
+      this.world.addComponent(e, 'position');
+      this.world.addComponent(e, 'resource');
+      this.world.addComponent(e, 'visual');
+      this.world.set(e, 'position', 'x', rng.nextRange(0, this.config.worldWidth));
+      this.world.set(e, 'position', 'y', rng.nextRange(0, this.config.worldHeight));
+      const max = this.config.resourceMax * rng.nextRange(0.7, 1);
+      this.world.set(e, 'resource', 'max', max);
+      this.world.set(e, 'resource', 'food', max * rng.nextRange(0.4, 1));
+      this.world.set(e, 'visual', 'radius', 6);
+      this.world.set(e, 'visual', 'hue', 130); // green-ish for food
+      this.world.set(e, 'visual', 'kind', DrawKind.Resource);
+    }
+  }
+
+  private spawnInitialPopulation(): void {
+    const rng = this.masterRng.fork('beings:spawn');
+    for (let n = 0; n < this.config.initialPopulation; n++) {
+      const genes: Record<GeneKey, number> = {} as Record<GeneKey, number>;
+      for (const g of GENE_KEYS) genes[g] = rng.nextFloat();
+      const cultureId = rng.nextInt(0, CULTURE_COUNT);
+      this.spawnBeing(
+        rng.nextRange(0, this.config.worldWidth),
+        rng.nextRange(0, this.config.worldHeight),
+        genes,
+        cultureId,
+        [],
+        rng,
+        // Founders start partway through life so the first generation is mixed.
+        rng.nextRange(0, this.config.maturityAge * 1.5),
+      );
+    }
+  }
+
+  /** Create one being with the given genes/lineage. Returns its entity. */
+  private spawnBeing(
+    x: number,
+    y: number,
+    genes: Record<GeneKey, number>,
+    cultureId: number,
+    parentNames: string[],
+    rng: Rng,
+    initialAge: number,
+  ): Entity | null {
+    if (this.countBeings() >= this.config.maxBeings) return null;
+    let e: Entity;
+    try {
+      e = this.world.createEntity();
+    } catch {
+      return null; // world full; skip birth
+    }
+    for (const c of BEING_COMPONENTS) this.world.addComponent(e, c);
+
+    this.world.set(e, 'position', 'x', x);
+    this.world.set(e, 'position', 'y', y);
+    this.world.set(e, 'velocity', 'vx', 0);
+    this.world.set(e, 'velocity', 'vy', 0);
+    for (const g of GENE_KEYS) this.world.set(e, 'genes', g, clamp01(genes[g]));
+    // Needs start low-to-moderate.
+    for (const nd of NEED_KEYS) this.world.set(e, 'needs', nd, rng.nextRange(0.05, 0.3));
+
+    // Lifespan is gene-influenced: loyalty/piety lengthen, aggression shortens.
+    const geneShift =
+      (genes.loyalty + genes.piety - genes.aggression) * this.config.lifespanGeneSpread;
+    const lifespan = this.config.baseLifespan * (1 + geneShift) * rng.nextRange(0.85, 1.15);
+    this.world.set(e, 'life', 'age', initialAge);
+    this.world.set(e, 'life', 'lifespan', Math.max(this.config.maturityAge * 2, lifespan));
+    this.world.set(e, 'life', 'health', 1);
+    this.world.set(e, 'life', 'action', actionId('wander'));
+    this.world.set(e, 'life', 'heading', rng.nextRange(0, TWO_PI));
+    this.world.set(e, 'life', 'reproCooldown', 0);
+    this.world.set(e, 'life', 'culture', cultureId);
+    this.world.set(e, 'life', 'sex', rng.nextInt(0, 2));
+
+    // Size scales with age/status; hue encodes culture.
+    this.world.set(e, 'visual', 'radius', 3);
+    this.world.set(e, 'visual', 'hue', this.cultureHue(cultureId));
+    this.world.set(e, 'visual', 'kind', DrawKind.Being);
+
+    const name = generateName(
+      this.phonologies[cultureId] as Phonology,
+      this.masterRng.fork(`name:${e.index}@${this.world.tick}:${rng.nextUint32()}`),
+    );
+    this.records[e.index] = {
+      name,
+      parentNames,
+      offspring: 0,
+      cultureId,
+      salience: 0,
+    };
+    return e;
+  }
+
+  private cultureHue(cultureId: number): number {
+    // Three distinguishable terrarium hues: teal, amber, violet.
+    const hues = [190, 40, 280];
+    return hues[cultureId % hues.length] as number;
+  }
+
+  // --- The tick: ordered deterministic systems (ADR-0003/0005) ---------------
+
+  update(dt: number): void {
+    const tick = this.world.tick;
+    // Decay the recent-window counters slowly so the drama metric reflects a
+    // trailing window rather than a single tick.
+    if (tick % 30 === 0) {
+      this.recentBirths = Math.max(0, this.recentBirths - 1);
+      this.recentDeaths = Math.max(0, this.recentDeaths - 1);
+    }
+
+    this.rebuildGrid();
+
+    // Each system forks its own RNG stream from the master by (name, tick) so
+    // adding/reordering systems does not perturb unrelated streams (ADR-0002).
+    this.systemResources(dt);
+    this.systemAgency(this.masterRng.fork(`agency@${tick}`), dt);
+    this.systemMovement(dt);
+    this.systemNeeds(dt);
+    this.systemEat(dt);
+    this.systemReproduce(this.masterRng.fork(`reproduce@${tick}`), dt);
+    this.systemAgingAndDeath(dt);
+
+    // Director on a sub-cadence (fixed phase 0).
+    if (tick % this.config.directorCadence === 0) {
+      this.runDirector();
+    }
+
+    this.world.bumpTick();
+  }
+
+  /** Rebuild the spatial hash from current being + resource positions. */
+  private rebuildGrid(): void {
+    this.grid.clear();
+    const px = this.world.column('position', 'x') as Float64Array;
+    const py = this.world.column('position', 'y') as Float64Array;
+    this.world.query(['position', 'visual'], (e) => {
+      this.grid.insert(e.index, px[e.index] as number, py[e.index] as number);
+    });
+  }
+
+  // --- Systems ---------------------------------------------------------------
+
+  /** Resource regrowth: logistic toward each node's max (per-tick rates). */
+  private systemResources(_dt: number): void {
+    const food = this.world.column('resource', 'food') as Float64Array;
+    const max = this.world.column('resource', 'max') as Float64Array;
+    const regen = this.config.resourceRegen;
+    this.world.query(['resource'], (e) => {
+      const i = e.index;
+      const f = food[i] as number;
+      const m = max[i] as number;
+      if (f < m) {
+        // Logistic-ish: faster when partly full, eases near the cap.
+        const grow = regen * (0.3 + (f / m) * (1 - f / m) * 4);
+        food[i] = clamp(f + grow, 0, m);
+      }
+    });
+  }
+
+  /** Perception + utility-AI: choose an action and set a movement intent. */
+  private systemAgency(rng: Rng, _dt: number): void {
+    const px = this.world.column('position', 'x') as Float64Array;
+    const py = this.world.column('position', 'y') as Float64Array;
+    const action = this.world.column('life', 'action') as Uint32Array;
+    const heading = this.world.column('life', 'heading') as Float64Array;
+    const health = this.world.column('life', 'health') as Float64Array;
+    const age = this.world.column('life', 'age') as Float64Array;
+    const cooldown = this.world.column('life', 'reproCooldown') as Float64Array;
+    const sex = this.world.column('life', 'sex') as Uint32Array;
+    const resFood = this.world.column('resource', 'food') as Float64Array;
+
+    const R = this.config.perceptionRadius;
+
+    this.world.query(BEING_COMPONENTS, (e) => {
+      const i = e.index;
+      const x = px[i] as number;
+      const y = py[i] as number;
+
+      // --- Perceive local surroundings via the spatial hash (bounded). ---
+      let nearestFoodDist = Infinity;
+      let nearestFoodX = 0;
+      let nearestFoodY = 0;
+      let nearestMateDist = Infinity;
+      let nearestMateX = 0;
+      let nearestMateY = 0;
+      let neighborCount = 0;
+      let threatAccum = 0;
+      const mySex = sex[i] as number;
+      const mature = (age[i] as number) >= this.config.maturityAge;
+
+      this.grid.queryCircle(x, y, R, (slot) => {
+        if (slot === i) return;
+        const dx = (px[slot] as number) - x;
+        const dy = (py[slot] as number) - y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > R * R) return;
+        const d = sqrt(d2);
+        const rec = this.records[slot];
+        if (rec !== undefined) {
+          // It's a being.
+          neighborCount++;
+          // Threat: only markedly aggressive neighbors that are CLOSE contribute,
+          // and only their aggression above a baseline. This keeps a crowded but
+          // peaceful pradera from reading as a constant panic (flee is for real
+          // danger, not mere proximity).
+          const aggr = this.world.getFast('genes', 'aggression', slot);
+          if (aggr > 0.7 && d < R * 0.4) {
+            threatAccum += (aggr - 0.7) * (1 - d / (R * 0.4));
+          }
+          // Mate candidacy: mature, opposite sex, within range.
+          const otherMature = (age[slot] as number) >= this.config.maturityAge;
+          const otherSex = sex[slot] as number;
+          if (otherMature && otherSex !== mySex && d < nearestMateDist) {
+            nearestMateDist = d;
+            nearestMateX = px[slot] as number;
+            nearestMateY = py[slot] as number;
+          }
+        } else {
+          // It's a resource node (if it has food).
+          if ((resFood[slot] as number) > 1 && d < nearestFoodDist) {
+            nearestFoodDist = d;
+            nearestFoodX = px[slot] as number;
+            nearestFoodY = py[slot] as number;
+          }
+        }
+      });
+
+      const threat = clamp01(threatAccum);
+      const foodAdjacent = nearestFoodDist <= this.config.eatRadius;
+      const mateAdjacent = nearestMateDist <= this.config.eatRadius * 1.5;
+      const onCooldown = (cooldown[i] as number) > 0;
+
+      const needs = this.readNeeds(i);
+      const genes = this.readGenes(i);
+
+      const ctx: PerceptionContext = {
+        needs,
+        genes,
+        health: health[i] as number,
+        age: age[i] as number,
+        mature,
+        nearestFoodDist,
+        foodAdjacent,
+        neighborCount,
+        nearestMateDist,
+        mateAdjacent,
+        onReproCooldown: onCooldown,
+        threat,
+        perceptionRadius: R,
+      };
+
+      // Deterministic per-being tie jitter from a stable per-slot value.
+      const tieJitter = ((i * 2654435761) >>> 0) / 4294967296;
+      const chosen = selectAction(ctx, tieJitter);
+      action[i] = actionId(chosen.kind);
+
+      // Translate the action into a heading intent (movement system integrates).
+      let targetHeading = heading[i] as number;
+      switch (chosen.kind) {
+        case 'forage':
+          if (isFinite(nearestFoodDist)) {
+            targetHeading = angleTo(x, y, nearestFoodX, nearestFoodY);
+          } else {
+            targetHeading = this.wanderHeading(heading[i] as number, rng);
+          }
+          break;
+        case 'seekMate':
+          if (isFinite(nearestMateDist)) {
+            targetHeading = angleTo(x, y, nearestMateX, nearestMateY);
+          }
+          break;
+        case 'flee':
+          // Flee away from the aggregate threat (approximate: away from nearest
+          // mate-or-neighbor direction is noisy, so just reverse + jitter).
+          targetHeading = (heading[i] as number) + Math.PI + rng.nextRange(-0.5, 0.5);
+          break;
+        case 'wander':
+        case 'socialize':
+          targetHeading = this.wanderHeading(heading[i] as number, rng);
+          break;
+        case 'eat':
+        case 'rest':
+        case 'reproduce':
+          // Stationary actions: keep heading, movement system will slow them.
+          break;
+      }
+      heading[i] = normalizeAngle(targetHeading);
+    });
+  }
+
+  private wanderHeading(current: number, rng: Rng): number {
+    return current + rng.nextRange(-this.config.wanderJitter, this.config.wanderJitter);
+  }
+
+  /** Integrate movement from heading/action, reflect off world bounds. */
+  private systemMovement(dt: number): void {
+    const px = this.world.column('position', 'x') as Float64Array;
+    const py = this.world.column('position', 'y') as Float64Array;
+    const vx = this.world.column('velocity', 'vx') as Float64Array;
+    const vy = this.world.column('velocity', 'vy') as Float64Array;
+    const heading = this.world.column('life', 'heading') as Float64Array;
+    const action = this.world.column('life', 'action') as Uint32Array;
+    const W = this.config.worldWidth;
+    const H = this.config.worldHeight;
+    const speed = this.config.moveSpeed;
+
+    this.world.query(BEING_COMPONENTS, (e) => {
+      const i = e.index;
+      const kind = actionOf(action[i] as number);
+      // Stationary actions move little; active ones move at full speed.
+      const sp =
+        kind === 'eat' || kind === 'rest' || kind === 'reproduce' || kind === 'socialize'
+          ? speed * 0.1
+          : speed;
+      const h = heading[i] as number;
+      vx[i] = cos(h) * sp;
+      vy[i] = sin(h) * sp;
+
+      let x = (px[i] as number) + (vx[i] as number) * dt;
+      let y = (py[i] as number) + (vy[i] as number) * dt;
+      if (x < 0) {
+        x = -x;
+        heading[i] = normalizeAngle(Math.PI - h);
+      } else if (x > W) {
+        x = 2 * W - x;
+        heading[i] = normalizeAngle(Math.PI - h);
+      }
+      if (y < 0) {
+        y = -y;
+        heading[i] = normalizeAngle(-h);
+      } else if (y > H) {
+        y = 2 * H - y;
+        heading[i] = normalizeAngle(-h);
+      }
+      px[i] = clamp(x, 0, W);
+      py[i] = clamp(y, 0, H);
+    });
+  }
+
+  /** Need dynamics over time + the coming-of-age milestone (per-tick rates). */
+  private systemNeeds(_dt: number): void {
+    const needsCols = this.needColumns();
+    const action = this.world.column('life', 'action') as Uint32Array;
+    const health = this.world.column('life', 'health') as Float64Array;
+    const age = this.world.column('life', 'age') as Float64Array;
+    const cooldown = this.world.column('life', 'reproCooldown') as Float64Array;
+    const radius = this.world.column('visual', 'radius') as Float64Array;
+    const c = this.config;
+
+    this.world.query(BEING_COMPONENTS, (e) => {
+      const i = e.index;
+      const kind = actionOf(action[i] as number);
+
+      // Hunger always rises; rest rises unless resting; reproduction rises when
+      // mature; belonging rises when isolated.
+      needsCols.hunger[i] = clamp01((needsCols.hunger[i] as number) + c.hungerRate);
+
+      if (kind === 'rest') {
+        needsCols.rest[i] = clamp01((needsCols.rest[i] as number) - c.restRecovery);
+      } else {
+        needsCols.rest[i] = clamp01((needsCols.rest[i] as number) + c.restRate);
+      }
+
+      const mature = (age[i] as number) >= c.maturityAge;
+      if (mature) {
+        needsCols.reproduction[i] = clamp01(
+          (needsCols.reproduction[i] as number) + c.reproductionRate,
+        );
+      }
+
+      // Belonging / status drift based on socializing.
+      if (kind === 'socialize') {
+        needsCols.belonging[i] = clamp01((needsCols.belonging[i] as number) - 0.01);
+        needsCols.status[i] = clamp01((needsCols.status[i] as number) + 0.004);
+      } else {
+        needsCols.belonging[i] = clamp01((needsCols.belonging[i] as number) + c.belongingRate);
+        needsCols.status[i] = clamp01((needsCols.status[i] as number) - 0.0005);
+      }
+
+      // Safety recovers slowly when not fleeing.
+      if (kind === 'flee') {
+        needsCols.safety[i] = clamp01((needsCols.safety[i] as number) + 0.02);
+      } else {
+        needsCols.safety[i] = clamp01((needsCols.safety[i] as number) - 0.004);
+      }
+
+      // Health: starvation damage at max hunger; recovery when fed and rested.
+      const hunger = needsCols.hunger[i] as number;
+      if (hunger >= 0.98) {
+        health[i] = clamp01((health[i] as number) - c.starvationDamage);
+      } else if (hunger < 0.5 && (needsCols.rest[i] as number) < 0.6) {
+        health[i] = clamp01((health[i] as number) + c.healthRecovery);
+      }
+
+      // Reproduction cooldown ticks down.
+      if ((cooldown[i] as number) > 0) cooldown[i] = (cooldown[i] as number) - 1;
+
+      // Age advances; coming-of-age event fires exactly once at maturity.
+      const before = age[i] as number;
+      const now = before + 1;
+      age[i] = now;
+      if (before < c.maturityAge && now >= c.maturityAge) {
+        const rec = this.records[i];
+        this.events.emit(EventKind.ComingOfAge, this.world.tick, [i], {
+          name: rec?.name ?? '',
+          age: now,
+        });
+      }
+
+      // Visual radius scales gently with age/status (size = age/status).
+      const lifeFrac = clamp01(now / c.baseLifespan);
+      radius[i] = 2.4 + lifeFrac * 2.2 + (needsCols.status[i] as number) * 1.6;
+    });
+  }
+
+  /** Eating: beings performing 'eat' consume food from an adjacent node. */
+  private systemEat(_dt: number): void {
+    const px = this.world.column('position', 'x') as Float64Array;
+    const py = this.world.column('position', 'y') as Float64Array;
+    const action = this.world.column('life', 'action') as Uint32Array;
+    const hunger = this.world.column('needs', 'hunger') as Float64Array;
+    const resFood = this.world.column('resource', 'food') as Float64Array;
+    const c = this.config;
+
+    this.world.query(BEING_COMPONENTS, (e) => {
+      const i = e.index;
+      if (actionOf(action[i] as number) !== 'eat') return;
+      const x = px[i] as number;
+      const y = py[i] as number;
+      // Find the nearest node with food within eat radius.
+      let bestSlot = -1;
+      let bestD2 = c.eatRadius * c.eatRadius;
+      this.grid.queryCircle(x, y, c.eatRadius, (slot) => {
+        if (this.records[slot] !== undefined) return; // skip beings
+        if ((resFood[slot] as number) <= 0.5) return;
+        const dx = (px[slot] as number) - x;
+        const dy = (py[slot] as number) - y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 <= bestD2) {
+          bestD2 = d2;
+          bestSlot = slot;
+        }
+      });
+      if (bestSlot < 0) return;
+      const available = resFood[bestSlot] as number;
+      const eaten = Math.min(c.eatRate, available);
+      resFood[bestSlot] = available - eaten;
+      hunger[i] = clamp01((hunger[i] as number) - eaten * c.satietyPerFood);
+    });
+  }
+
+  /** Reproduction: paired mature beings create a child with inherited genes. */
+  private systemReproduce(rng: Rng, _dt: number): void {
+    const px = this.world.column('position', 'x') as Float64Array;
+    const py = this.world.column('position', 'y') as Float64Array;
+    const action = this.world.column('life', 'action') as Uint32Array;
+    const age = this.world.column('life', 'age') as Float64Array;
+    const health = this.world.column('life', 'health') as Float64Array;
+    const cooldown = this.world.column('life', 'reproCooldown') as Float64Array;
+    const sex = this.world.column('life', 'sex') as Uint32Array;
+    const culture = this.world.column('life', 'culture') as Uint32Array;
+    const hunger = this.world.column('needs', 'hunger') as Float64Array;
+    const reproNeed = this.world.column('needs', 'reproduction') as Float64Array;
+    const c = this.config;
+
+    // Collect candidates first (deterministic ascending order) to pair stably.
+    const candidates: number[] = [];
+    this.world.query(BEING_COMPONENTS, (e) => {
+      const i = e.index;
+      if (actionOf(action[i] as number) !== 'reproduce') return;
+      if ((cooldown[i] as number) > 0) return;
+      if ((health[i] as number) < c.reproductionMinHealth) return;
+      if ((age[i] as number) < c.maturityAge) return;
+      candidates.push(i);
+    });
+
+    const paired = new Set<number>();
+    const population = this.countBeings();
+    // Carrying-capacity throttle: success probability falls as we approach it.
+    const load = population / c.carryingCapacity;
+    const successChance = clamp01(1.1 - load); // ~1 when empty, ~0 near capacity
+
+    for (const i of candidates) {
+      if (paired.has(i)) continue;
+      const x = px[i] as number;
+      const y = py[i] as number;
+      // Find a nearby available partner (opposite sex, also reproducing, off CD).
+      let partner = -1;
+      let bestD2 = c.eatRadius * 1.5 * (c.eatRadius * 1.5);
+      this.grid.queryCircle(x, y, c.eatRadius * 1.5, (slot) => {
+        if (slot === i || paired.has(slot)) return;
+        if (this.records[slot] === undefined) return;
+        if (actionOf(action[slot] as number) !== 'reproduce') return;
+        if ((cooldown[slot] as number) > 0) return;
+        if ((sex[slot] as number) === (sex[i] as number)) return;
+        if ((age[slot] as number) < c.maturityAge) return;
+        const dx = (px[slot] as number) - x;
+        const dy = (py[slot] as number) - y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 <= bestD2) {
+          bestD2 = d2;
+          partner = slot;
+        }
+      });
+      if (partner < 0) continue;
+
+      paired.add(i);
+      paired.add(partner);
+
+      // Emit a pairing event (the moment two beings pair up).
+      const recA = this.records[i];
+      const recB = this.records[partner];
+      this.events.emit(EventKind.Pairing, this.world.tick, [i, partner], {
+        name: recA?.name ?? '',
+        otherName: recB?.name ?? '',
+      });
+
+      // Carrying-capacity gated success.
+      if (rng.nextFloat() > successChance) {
+        // Pairing happened but no child this time; still costs the drive.
+        reproNeed[i] = clamp01((reproNeed[i] as number) - 0.4);
+        reproNeed[partner] = clamp01((reproNeed[partner] as number) - 0.4);
+        cooldown[i] = c.reproductionCooldown * 0.5;
+        cooldown[partner] = c.reproductionCooldown * 0.5;
+        continue;
+      }
+
+      // Inherit genes: per-gene average of parents + seeded Gaussian mutation.
+      const childGenes: Record<GeneKey, number> = {} as Record<GeneKey, number>;
+      for (const g of GENE_KEYS) {
+        const avg =
+          0.5 * (this.world.getFast('genes', g, i) + this.world.getFast('genes', g, partner));
+        const mutated = avg + rng.nextGaussian() * c.mutationSigma;
+        childGenes[g] = clamp01(mutated);
+      }
+      // Child inherits a parent's culture (the first parent's).
+      const childCulture = culture[i] as number;
+      const childX = clamp((x + (px[partner] as number)) * 0.5, 0, c.worldWidth);
+      const childY = clamp((y + (py[partner] as number)) * 0.5, 0, c.worldHeight);
+
+      const child = this.spawnBeing(
+        childX,
+        childY,
+        childGenes,
+        childCulture,
+        [recA?.name ?? '', recB?.name ?? ''],
+        rng,
+        0,
+      );
+      if (child === null) {
+        // World/capacity full: pairing still consumed drive.
+        reproNeed[i] = clamp01((reproNeed[i] as number) - 0.4);
+        reproNeed[partner] = clamp01((reproNeed[partner] as number) - 0.4);
+        continue;
+      }
+
+      if (recA !== undefined) recA.offspring++;
+      if (recB !== undefined) recB.offspring++;
+
+      // Costs: reset drive, hunger spike, cooldown.
+      reproNeed[i] = 0;
+      reproNeed[partner] = 0;
+      hunger[i] = clamp01((hunger[i] as number) + c.reproductionHungerCost);
+      hunger[partner] = clamp01((hunger[partner] as number) + c.reproductionHungerCost);
+      cooldown[i] = c.reproductionCooldown;
+      cooldown[partner] = c.reproductionCooldown;
+
+      this.recentBirths++;
+      const childRec = this.records[child.index];
+      this.events.emit(EventKind.Reproduction, this.world.tick, [i, partner, child.index], {
+        name: recA?.name ?? '',
+        otherName: recB?.name ?? '',
+        childName: childRec?.name ?? '',
+      });
+      this.events.emit(EventKind.Birth, this.world.tick, [child.index], {
+        name: childRec?.name ?? '',
+      });
+    }
+  }
+
+  /** Aging + death from old age or starvation (health reaching zero). */
+  private systemAgingAndDeath(_dt: number): void {
+    const age = this.world.column('life', 'age') as Float64Array;
+    const lifespan = this.world.column('life', 'lifespan') as Float64Array;
+    const health = this.world.column('life', 'health') as Float64Array;
+
+    const toKill: { slot: number; starved: boolean; age: number }[] = [];
+    this.world.query(BEING_COMPONENTS, (e) => {
+      const i = e.index;
+      const starved = (health[i] as number) <= 0;
+      const old = (age[i] as number) >= (lifespan[i] as number);
+      if (starved || old) {
+        toKill.push({ slot: i, starved, age: age[i] as number });
+      }
+    });
+
+    for (const { slot, starved, age: deathAge } of toKill) {
+      const rec = this.records[slot];
+      this.events.emit(
+        starved ? EventKind.DeathStarvation : EventKind.DeathAge,
+        this.world.tick,
+        [slot],
+        { name: rec?.name ?? '', age: Math.floor(deathAge) },
+      );
+      this.recentDeaths++;
+      // Decrementing parents' living-offspring counts is skipped: parent refs
+      // are by name for lineage, and offspring count is a soft dynasty signal.
+      this.records[slot] = undefined;
+      this.world.destroySlot(slot);
+    }
+  }
+
+  // --- Director --------------------------------------------------------------
+
+  private runDirector(): void {
+    const age = this.world.column('life', 'age') as Float64Array;
+    const lifespan = this.world.column('life', 'lifespan') as Float64Array;
+    const health = this.world.column('life', 'health') as Float64Array;
+    const status = this.world.column('needs', 'status') as Float64Array;
+    const reproNeed = this.world.column('needs', 'reproduction') as Float64Array;
+
+    const inputs: BeingSalienceInput[] = [];
+    let healthSum = 0;
+    let count = 0;
+    this.world.query(BEING_COMPONENTS, (e) => {
+      const i = e.index;
+      const rec = this.records[i];
+      if (rec === undefined) return;
+      let extremity = 0;
+      for (const g of GENE_KEYS) {
+        const dev = Math.abs(this.world.getFast('genes', g, i) - 0.5);
+        if (dev > extremity) extremity = dev;
+      }
+      const memCount = this.events.forEntity(i, 8).length;
+      inputs.push({
+        slot: i,
+        age: age[i] as number,
+        lifespan: lifespan[i] as number,
+        health: health[i] as number,
+        status: status[i] as number,
+        reproduction: reproNeed[i] as number,
+        offspring: rec.offspring,
+        geneExtremity: extremity,
+        memoryCount: memCount,
+      });
+      healthSum += health[i] as number;
+      count++;
+    });
+
+    const meanHealth = count > 0 ? healthSum / count : 1;
+    const population = count;
+
+    this.director = directorStep(
+      inputs,
+      {
+        population,
+        carryingCapacity: this.config.carryingCapacity,
+        recentBirths: this.recentBirths,
+        recentDeaths: this.recentDeaths,
+        peakSalience: 0, // filled below from the chosen focus
+        meanHealth,
+      },
+      (slot) => (((slot * 2246822519) >>> 0) / 4294967296) * 0.001,
+    );
+
+    // Record each being's salience for biography/render, and compute peak.
+    let peak = 0;
+    for (const input of inputs) {
+      const s = salienceOf(input);
+      const rec = this.records[input.slot];
+      if (rec !== undefined) rec.salience = s;
+      if (s > peak) peak = s;
+    }
+    // Recompute drama now that we know the real peak salience.
+    const drama = directorStep(
+      [],
+      {
+        population,
+        carryingCapacity: this.config.carryingCapacity,
+        recentBirths: this.recentBirths,
+        recentDeaths: this.recentDeaths,
+        peakSalience: peak,
+        meanHealth,
+      },
+      () => 0,
+    ).drama;
+    this.director = { ...this.director, drama };
+  }
+
+  // --- Projections -----------------------------------------------------------
+
+  get tick(): number {
+    return this.world.tick;
+  }
+
+  /** The number of live beings (entities with a being record). */
+  countBeings(): number {
+    let n = 0;
+    this.world.query(BEING_COMPONENTS, () => {
+      n++;
+    });
+    return n;
+  }
+
+  /** The current drama score (ADR-0006 readout). */
+  get drama(): number {
+    return this.director.drama;
+  }
+
+  /** The event log (read-only access for the chronicle). */
+  get eventLog(): EventLog {
+    return this.events;
+  }
+
+  /** A stable digest of world state + event stream at the current tick. */
+  hash(): string {
+    const hasher = new Hasher();
+    this.world.hashInto(hasher);
+    hasher.writeUint32(this.events.count >>> 0);
+    hasher.writeUint32(this.events.digest >>> 0);
+    return hasher.digestHex();
+  }
+
+  projectReadModel(): WorldReadModel {
+    const px = this.world.column('position', 'x') as Float64Array;
+    const py = this.world.column('position', 'y') as Float64Array;
+    const radius = this.world.column('visual', 'radius') as Float64Array;
+    const hue = this.world.column('visual', 'hue') as Float64Array;
+    const vkind = this.world.column('visual', 'kind') as Uint32Array;
+    const health = this.world.column('life', 'health') as Float64Array;
+    const resFood = this.world.column('resource', 'food') as Float64Array;
+    const resMax = this.world.column('resource', 'max') as Float64Array;
+
+    const entities: RenderEntity[] = [];
+    this.world.query(['position', 'visual'], (e) => {
+      const i = e.index;
+      const kind = vkind[i] as number as DrawKind;
+      const isBeing = kind === DrawKind.Being;
+      const vitality = isBeing
+        ? clamp01(health[i] as number)
+        : clamp01((resFood[i] as number) / Math.max(1, resMax[i] as number));
+      entities.push({
+        id: i,
+        x: px[i] as number,
+        y: py[i] as number,
+        radius: radius[i] as number,
+        hue: hue[i] as number,
+        kind,
+        vitality,
+        highlighted: i === this.director.focusSlot,
+      });
+    });
+
+    return {
+      tick: this.world.tick,
+      worldWidth: this.config.worldWidth,
+      worldHeight: this.config.worldHeight,
+      entities,
+      population: this.countBeings(),
+      drama: this.director.drama,
+      focusSlot: this.director.focusSlot,
+    };
+  }
+
+  /** Build a biography for a given entity slot, or null if it is not a being. */
+  biographyOf(slot: number): BeingBiography | null {
+    const rec = this.records[slot];
+    if (rec === undefined) return null;
+    const alive = this.world.isSlotAlive(slot);
+    if (!alive) return null;
+    const action = actionOf(this.world.getFast('life', 'action', slot));
+    const genes: Record<GeneKey, number> = {} as Record<GeneKey, number>;
+    for (const g of GENE_KEYS) genes[g] = this.world.getFast('genes', g, slot);
+    const needs: Record<NeedKey, number> = {} as Record<NeedKey, number>;
+    for (const nd of NEED_KEYS) needs[nd] = this.world.getFast('needs', nd, slot);
+    const age = this.world.getFast('life', 'age', slot);
+    return {
+      slot,
+      name: rec.name,
+      cultureId: rec.cultureId,
+      sex: this.world.getFast('life', 'sex', slot),
+      age,
+      lifespan: this.world.getFast('life', 'lifespan', slot),
+      health: this.world.getFast('life', 'health', slot),
+      mature: age >= this.config.maturityAge,
+      alive,
+      action,
+      genes,
+      needs,
+      parentNames: rec.parentNames,
+      offspringCount: rec.offspring,
+      deeds: this.events.forEntity(slot, 12),
+      salience: rec.salience,
+    };
+  }
+
+  dispose(): void {
+    this.records.length = 0;
+  }
+
+  // --- Small helpers ---------------------------------------------------------
+
+  private readGenes(slot: number): GeneVector {
+    const out: Record<GeneKey, number> = {} as Record<GeneKey, number>;
+    for (const g of GENE_KEYS) out[g] = this.world.getFast('genes', g, slot);
+    return out;
+  }
+
+  private readNeeds(slot: number): NeedVector {
+    const out: Record<NeedKey, number> = {} as Record<NeedKey, number>;
+    for (const nd of NEED_KEYS) out[nd] = this.world.getFast('needs', nd, slot);
+    return out;
+  }
+
+  private needColumns(): Record<NeedKey, Float64Array> {
+    const out: Record<NeedKey, Float64Array> = {} as Record<NeedKey, Float64Array>;
+    for (const nd of NEED_KEYS) out[nd] = this.world.column('needs', nd) as Float64Array;
+    return out;
+  }
+}
+
+// --- Free functions ----------------------------------------------------------
+
+/** The angle (radians) from (x0,y0) toward (x1,y1), using simMath. */
+function angleTo(x0: number, y0: number, x1: number, y1: number): number {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  // atan2 is an engine-variant transcendental; approximate deterministically.
+  return atan2Approx(dy, dx);
+}
+
+/**
+ * A deterministic atan2 approximation (polynomial), bit-stable across engines.
+ * Accuracy ~0.01 rad is ample for steering. Based on the standard rational
+ * approximation of atan on [-1,1] with octant folding.
+ */
+function atan2Approx(y: number, x: number): number {
+  if (x === 0 && y === 0) return 0;
+  const ax = x < 0 ? -x : x;
+  const ay = y < 0 ? -y : y;
+  const a = Math.min(ax, ay) / Math.max(ax, ay);
+  const s = a * a;
+  // Polynomial approximation of atan(a) for a in [0,1].
+  let r = ((-0.0464964749 * s + 0.15931422) * s - 0.327622764) * s * a + a;
+  if (ay > ax) r = 1.5707963267948966 - r;
+  if (x < 0) r = 3.141592653589793 - r;
+  if (y < 0) r = -r;
+  return r;
+}
+
+/** Normalise an angle to [-PI, PI). */
+function normalizeAngle(a: number): number {
+  let r = a;
+  while (r >= Math.PI) r -= TWO_PI;
+  while (r < -Math.PI) r += TWO_PI;
+  return r;
+}

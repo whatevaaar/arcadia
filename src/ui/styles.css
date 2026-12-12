@@ -129,3 +129,197 @@ body {
   color: var(--accent);
   text-decoration: underline;
 }
+
+.arcadia-drama {
+  font-variant-numeric: tabular-nums;
+  color: #ff9f6b;
+}
+
+/* --- Chronicle feed panel -------------------------------------------------- */
+
+.arcadia-chronicle {
+  position: absolute;
+  right: 0;
+  top: 44px;
+  bottom: 0;
+  width: 340px;
+  max-width: 42vw;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
+  border-left: 1px solid var(--border);
+  backdrop-filter: blur(4px);
+}
+
+.arcadia-chronicle-header {
+  padding: 8px 12px;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.arcadia-chronicle-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.arcadia-chronicle-line {
+  color: var(--fg);
+  opacity: 0.92;
+  border-left: 2px solid transparent;
+  padding-left: 8px;
+}
+
+.arcadia-chronicle-dramatic {
+  color: #ffd9a0;
+  border-left-color: #ff9f6b;
+}
+
+.arcadia-clickable {
+  cursor: pointer;
+}
+
+.arcadia-clickable:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+/* --- Biography drawer ------------------------------------------------------ */
+
+.arcadia-bio {
+  position: absolute;
+  left: 0;
+  top: 44px;
+  bottom: 0;
+  width: 320px;
+  max-width: 42vw;
+  z-index: 9;
+  overflow-y: auto;
+  padding: 12px 14px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  border-right: 1px solid var(--border);
+  backdrop-filter: blur(6px);
+}
+
+.arcadia-hidden {
+  display: none;
+}
+
+.arcadia-bio-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.arcadia-bio-name {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.arcadia-bio-close {
+  font-size: 11px;
+  padding: 2px 8px;
+}
+
+.arcadia-bio-summary {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.arcadia-bio-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 10px;
+  margin: 10px 0;
+}
+
+.arcadia-bio-stat {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.arcadia-bio-stat-value {
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.arcadia-bio-section {
+  margin: 12px 0 6px;
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 3px;
+}
+
+.arcadia-bio-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.arcadia-bio-bar {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.arcadia-bio-bar-label {
+  color: var(--muted);
+}
+
+.arcadia-bio-bar-track {
+  position: relative;
+  height: 7px;
+  background: #0c1017;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.arcadia-bio-bar-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(90deg, var(--accent), #8affc8);
+}
+
+.arcadia-bio-lineage {
+  font-size: 12px;
+  color: var(--fg);
+}
+
+.arcadia-bio-deeds {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.arcadia-bio-deed {
+  color: var(--fg);
+  opacity: 0.92;
+}
+
+.arcadia-muted {
+  color: var(--muted);
+  font-style: italic;
+}

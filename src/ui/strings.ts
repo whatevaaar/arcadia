@@ -6,7 +6,12 @@
 // later version. See the LICENSE file and ADR-0008.
 //
 // ALL user-facing text lives here (Spanish). Code, identifiers and comments stay
-// English; this is the single i18n boundary. No Spanish literals elsewhere.
+// English; this is the single i18n boundary. No Spanish literals elsewhere
+// (except the narrative grammar in src/narrative/**, the other half of the same
+// i18n boundary — ADR-0006).
+
+import type { GeneKey, NeedKey } from '../sim/genes.js';
+import type { ActionKind } from '../sim/utility-ai.js';
 
 export const UI_STRINGS = {
   appTitle: 'Arcadia',
@@ -19,13 +24,80 @@ export const UI_STRINGS = {
   seedLabel: 'semilla',
   tickLabel: 'época',
   populationLabel: 'población',
+  dramaLabel: 'drama',
   stepOnce: 'avanzar un tick',
   sourceLink: 'código fuente',
   selectedEntity: 'ser seleccionado',
   none: 'ninguno',
+
+  // Chronicle panel.
+  chronicleTitle: 'crónica',
+
+  // Biography drawer.
+  bioClose: 'cerrar',
+  bioGenes: 'genes',
+  bioNeeds: 'necesidades',
+  bioLineage: 'linaje',
+  bioDeeds: 'hazañas',
+  bioAge: 'edad',
+  bioHealth: 'salud',
+  bioAction: 'ahora',
+  bioOffspring: 'descendencia',
+  bioCulture: 'cultura',
+  bioFounder: 'sin ascendencia conocida',
+  bioNoDeeds: 'aún sin hazañas que contar',
+  bioSalience: 'interés',
+  bioMature: 'adulta',
+  bioYoung: 'joven',
+  bioStatus: 'estado',
 } as const;
+
+/** Spanish labels for the heritable genes (display order matches GENE_KEYS). */
+export const GENE_LABELS: Readonly<Record<GeneKey, string>> = {
+  aggression: 'agresión',
+  curiosity: 'curiosidad',
+  piety: 'piedad',
+  sociability: 'sociabilidad',
+  ambition: 'ambición',
+  loyalty: 'lealtad',
+};
+
+/** Spanish labels for the needs/drives. */
+export const NEED_LABELS: Readonly<Record<NeedKey, string>> = {
+  hunger: 'hambre',
+  rest: 'descanso',
+  safety: 'seguridad',
+  reproduction: 'reproducción',
+  belonging: 'pertenencia',
+  status: 'estatus',
+};
+
+/** Spanish labels for the current action a being is performing. */
+export const ACTION_LABELS: Readonly<Record<ActionKind, string>> = {
+  wander: 'deambula',
+  forage: 'busca alimento',
+  eat: 'come',
+  rest: 'descansa',
+  flee: 'huye',
+  seekMate: 'busca pareja',
+  reproduce: 'se reproduce',
+  socialize: 'convive',
+};
+
+/** Spanish names for the three seeded cultures. */
+export const CULTURE_LABELS: readonly string[] = ['los Vael', 'los Orin', 'los Suth'];
+
+/** A culture label by id, with a fallback. */
+export function cultureLabel(id: number): string {
+  return CULTURE_LABELS[id] ?? `cultura ${id}`;
+}
 
 /** Format the speed multiplier as a user-facing label, e.g. "2×". */
 export function formatSpeed(multiplier: number): string {
   return `${multiplier}×`;
+}
+
+/** Format a [0,1] value as a percentage string, e.g. "72%". */
+export function formatPercent(value: number): string {
+  return `${Math.round(value * 100)}%`;
 }

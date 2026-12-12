@@ -12,6 +12,7 @@
 
 import type { Camera, PickResult, Renderer, Viewport } from './renderer.js';
 import type { RenderEntity, WorldReadModel } from './read-model.js';
+import { DrawKind } from './read-model.js';
 
 const BACKGROUND = '#0a0e14'; // "scientific terrarium": dark background.
 const GRID_COLOR = 'rgba(255, 255, 255, 0.04)';
@@ -71,8 +72,27 @@ export class Canvas2DRenderer implements Renderer {
 
     this.drawGrid(ctx, current, camera, originX, originY);
 
-    // Draw each current entity, interpolating from its previous position.
+    // Pass 1: resource nodes (drawn under beings). Squares, size/brightness by
+    // fill level, so a depleted node reads dim and a full node glows.
     for (const entity of current.entities) {
+      if (entity.kind !== DrawKind.Resource) continue;
+      const screenX = originX + entity.x * camera.zoom;
+      const screenY = originY + entity.y * camera.zoom;
+      const fill = 0.25 + entity.vitality * 0.75;
+      const size = Math.max(2, entity.radius * camera.zoom * (0.6 + entity.vitality * 0.8));
+      const light = 24 + entity.vitality * 34;
+      ctx.fillStyle = `hsl(${entity.hue.toFixed(1)}, 55%, ${light.toFixed(0)}%)`;
+      ctx.globalAlpha = fill;
+      ctx.fillRect(screenX - size / 2, screenY - size / 2, size, size);
+    }
+    ctx.globalAlpha = 1;
+
+    // Pass 2: beings. Circles, interpolated position, brightness by health, with
+    // a subtle "breathing" scale so they feel alive, and a ring for the Director
+    // highlight. The breathing is a phase of (tick + alpha) per entity id — no
+    // wall clock, so it stays within the render seam.
+    for (const entity of current.entities) {
+      if (entity.kind !== DrawKind.Being) continue;
       const before = findEntity(prev, entity.id);
       const x = before === undefined ? entity.x : lerp(before.x, entity.x, alpha);
       const y = before === undefined ? entity.y : lerp(before.y, entity.y, alpha);
@@ -80,12 +100,24 @@ export class Canvas2DRenderer implements Renderer {
 
       const screenX = originX + x * camera.zoom;
       const screenY = originY + y * camera.zoom;
-      const screenR = Math.max(1, r * camera.zoom);
+      // Breathing: tiny sinusoidal scale keyed to a per-entity phase.
+      const phase = (current.tick + alpha) * 0.12 + entity.id * 0.7;
+      const breathe = 1 + 0.08 * Math.sin(phase);
+      const screenR = Math.max(1.4, r * camera.zoom * breathe);
 
+      const light = 38 + entity.vitality * 34; // dimmer when unhealthy
       ctx.beginPath();
       ctx.arc(screenX, screenY, screenR, 0, Math.PI * 2);
-      ctx.fillStyle = `hsl(${entity.hue.toFixed(1)}, 70%, 60%)`;
+      ctx.fillStyle = `hsl(${entity.hue.toFixed(1)}, 72%, ${light.toFixed(0)}%)`;
       ctx.fill();
+
+      if (entity.highlighted) {
+        ctx.beginPath();
+        ctx.arc(screenX, screenY, screenR + 4, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(92, 200, 255, 0.9)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
     }
   }
 
@@ -125,9 +157,10 @@ export class Canvas2DRenderer implements Renderer {
 
     let best: { id: number; dist2: number } | null = null;
     for (const entity of current.entities) {
+      if (entity.kind !== DrawKind.Being) continue; // only beings are inspectable
       const ex = originX + entity.x * camera.zoom;
       const ey = originY + entity.y * camera.zoom;
-      const r = Math.max(4, entity.radius * camera.zoom);
+      const r = Math.max(6, entity.radius * camera.zoom);
       const dx = ex - screenX;
       const dy = ey - screenY;
       const dist2 = dx * dx + dy * dy;

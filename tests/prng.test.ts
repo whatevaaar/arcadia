@@ -107,4 +107,37 @@ describe('Rng (SFC32 + xmur3)', () => {
       expect([h1(), h1(), h1()]).toEqual([h2(), h2(), h2()]);
     });
   });
+
+  describe('nextGaussian (Box–Muller on simMath)', () => {
+    it('is deterministic: same seed yields the same normal sequence', () => {
+      const a = Rng.fromSeed('gauss');
+      const b = Rng.fromSeed('gauss');
+      const seqA = Array.from({ length: 16 }, () => a.nextGaussian());
+      const seqB = Array.from({ length: 16 }, () => b.nextGaussian());
+      expect(seqA).toEqual(seqB);
+    });
+
+    it('has approximately zero mean and unit variance over many samples', () => {
+      const rng = Rng.fromSeed('stats');
+      const N = 20000;
+      let sum = 0;
+      let sumSq = 0;
+      for (let i = 0; i < N; i++) {
+        const g = rng.nextGaussian();
+        sum += g;
+        sumSq += g * g;
+      }
+      const mean = sum / N;
+      const variance = sumSq / N - mean * mean;
+      expect(Math.abs(mean)).toBeLessThan(0.05);
+      expect(Math.abs(variance - 1)).toBeLessThan(0.1);
+    });
+
+    it('produces finite values (no log(0) blow-ups)', () => {
+      const rng = Rng.fromSeed('finite');
+      for (let i = 0; i < 5000; i++) {
+        expect(Number.isFinite(rng.nextGaussian())).toBe(true);
+      }
+    });
+  });
 });

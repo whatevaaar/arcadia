@@ -80,11 +80,22 @@ lifecycle contract, seed in URL, observer controls.
 
 ---
 
-## Phase 1 · Life
+## Phase 1 · Life — **IMPLEMENTED** ✅
 
 **Goal:** living beings with genes, needs, aging, health, memory, and generated names;
 a 2D world with regenerating resources and carrying capacity; utility-AI action selection;
 birth/death; click-to-biography; basic Spanish chronicle; the Director in minimal form.
+
+> **Status (2026-12-11):** all Phase-1 tasks (1.1–1.10) done; acceptance criteria met.
+> `npm run verify` green (format + lint incl. determinism rule + typecheck + 90 Vitest tests,
+> up from 35). The default scene is now `LivingWorld` (`src/sim/living-world.ts`); the
+> Phase-0 `SmokeWorld` is retained only for its loop/ECS/speed-invariance regression tests.
+> Key new modules: `src/engine/sim-math.ts` (deterministic transcendentals + `nextGaussian`),
+> `src/sim/{config,genes,components,spatial-hash,events,culturegen,utility-ai,director,
+> biography,living-world}.ts`, `src/narrative/{grammar,templates,morphology,chronicler}.ts`,
+> `src/ui/{chronicle-panel,biography-drawer}.ts`. ADR-0002 gained a Phase-1 note on `simMath`.
+> Tuned demo knobs (see `src/sim/config.ts`): 120 initial beings, 1200×800 world, 70 food
+> nodes, carrying capacity 320 — population oscillates ~230–320 over 24k ticks headless.
 
 ### Tasks
 1.1 **Being components** (ECS data): genes (aggression, curiosity, piety, sociability,

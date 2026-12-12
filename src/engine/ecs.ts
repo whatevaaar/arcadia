@@ -236,6 +236,48 @@ export class World {
     return column;
   }
 
+  /**
+   * Read a component field by raw slot index, skipping handle/generation checks.
+   * For hot sim loops that already hold a validated slot (ADR-0003 SoA path).
+   */
+  getFast(component: string, field: string, slot: number): number {
+    const column = this.store(component).columns.get(field);
+    if (column === undefined) throw new Error(`Unknown field ${component}.${field}`);
+    return column[slot] as number;
+  }
+
+  /** Write a component field by raw slot index (hot-path counterpart to set). */
+  setFast(component: string, field: string, slot: number, value: number): void {
+    const column = this.store(component).columns.get(field);
+    if (column === undefined) throw new Error(`Unknown field ${component}.${field}`);
+    column[slot] = value;
+  }
+
+  /** Whether a raw slot currently holds a live entity (no generation check). */
+  isSlotAlive(slot: number): boolean {
+    if (slot < 0 || slot >= this.capacity) return false;
+    return this.alive[slot] === 1;
+  }
+
+  /** Whether a raw slot has a component (by name), ignoring generation. */
+  slotHasComponent(slot: number, component: string): boolean {
+    if (!this.isSlotAlive(slot)) return false;
+    const store = this.store(component);
+    return ((this.signatures[slot] as number) & (1 << store.id)) !== 0;
+  }
+
+  /**
+   * Destroy an entity by raw slot (hot-path death). Bumps the generation so
+   * stale handles are detected and frees the slot for reuse (deterministic).
+   */
+  destroySlot(slot: number): void {
+    if (!this.isSlotAlive(slot)) return;
+    this.alive[slot] = 0;
+    this.signatures[slot] = 0;
+    this.generations[slot] = ((this.generations[slot] as number) + 1) >>> 0;
+    this.freeList.push(slot);
+  }
+
   // --- Queries ---------------------------------------------------------------
 
   /**
@@ -290,6 +332,16 @@ export class World {
     this.tickCount++;
   }
 
+  /**
+   * Advance the tick counter by one WITHOUT running the registered systems.
+   * Used by worlds that orchestrate their own ordered systems directly (the
+   * living world, which forks per-system streams itself) rather than through
+   * {@link step}. Sim time is still ticks, never wall-clock (ADR-0005).
+   */
+  bumpTick(): void {
+    this.tickCount++;
+  }
+
   // --- Hashing ---------------------------------------------------------------
 
   /**
@@ -300,6 +352,17 @@ export class World {
    */
   hash(): string {
     const hasher = new Hasher();
+    this.hashInto(hasher);
+    return hasher.digestHex();
+  }
+
+  /**
+   * Fold the canonical world state into an existing {@link Hasher} and return
+   * the intermediate 32-bit digest. Lets a composite world combine the ECS
+   * digest with other hashed state (e.g. an event-stream digest) in one chain
+   * without double-hashing (ADR-0002).
+   */
+  hashInto(hasher: Hasher): number {
     hasher.writeUint32(this.tickCount >>> 0);
     hasher.writeUint32(this.countLive() >>> 0);
 
@@ -325,7 +388,7 @@ export class World {
         }
       }
     }
-    return hasher.digestHex();
+    return hasher.digestUint32();
   }
 
   // --- Internals -------------------------------------------------------------

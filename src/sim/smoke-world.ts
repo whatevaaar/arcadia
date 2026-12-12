@@ -15,6 +15,7 @@ import type { Entity } from '../engine/ecs.js';
 import { Rng } from '../engine/prng.js';
 import type { SimLifecycle } from '../engine/lifecycle.js';
 import type { WorldReadModel, RenderEntity } from '../render/read-model.js';
+import { DrawKind } from '../render/read-model.js';
 import { POSITION, VELOCITY, VISUAL } from './components.js';
 
 /** Configuration for the smoke world (data-driven, ADR-0003). */
@@ -128,6 +129,7 @@ export class SmokeWorld implements SimLifecycle {
         spawnRng.nextRange(this.config.minRadius, this.config.maxRadius),
       );
       this.world.set(entity, 'visual', 'hue', spawnRng.nextRange(0, 360));
+      this.world.set(entity, 'visual', 'kind', DrawKind.Being);
 
       this.entities.push(entity);
     }
@@ -164,6 +166,9 @@ export class SmokeWorld implements SimLifecycle {
         y: py[i] as number,
         radius: radius[i] as number,
         hue: hue[i] as number,
+        kind: DrawKind.Being,
+        vitality: 1,
+        highlighted: false,
       });
     });
 
@@ -172,6 +177,9 @@ export class SmokeWorld implements SimLifecycle {
       worldWidth: this.config.worldWidth,
       worldHeight: this.config.worldHeight,
       entities,
+      population: entities.length,
+      drama: 0,
+      focusSlot: -1,
     };
   }
 
