@@ -23,9 +23,11 @@ render with interpolation; the speed control multiplies sim ticks per frame.**
 
 ### Fixed-timestep accumulator loop
 
-- Define a fixed simulation step `FIXED_DT` (e.g. a constant number of simulated
-  milliseconds per tick; exact value tuned in Phase 0, documented as a constant). The sim's
-  notion of time is **ticks**, not wall-clock.
+- Define a fixed simulation step `FIXED_DT`. **Resolved in Phase 0: the sim runs at 30 Hz, so
+  `FIXED_DT = 1 / 30 s` (≈ 33.333 ms per tick).** Render is interpolated to ~60fps on top of
+  the 30 Hz sim. This value is a committed constant (changing it changes all world hashes — a
+  world reset — so it is ADR-gated like the PRNG choice). The sim's notion of time is
+  **ticks**, not wall-clock.
 - Each animation frame:
   1. Read real elapsed time since last frame, clamped to a max (spiral-of-death guard).
   2. Add it to an **accumulator**.
@@ -33,8 +35,20 @@ render with interpolation; the speed control multiplies sim ticks per frame.**
      subtract `FIXED_DT`, and snapshot the previous state for interpolation.
   4. Compute `alpha = accumulator / FIXED_DT` and call the renderer with
      `(prevSnapshot, currentSnapshot, alpha)` to interpolate (ADR-0004).
-- The **real clock only** decides *how many* fixed ticks to run and the interpolation
+- The **real clock only** decides _how many_ fixed ticks to run and the interpolation
   `alpha`. It never enters sim state.
+
+### Deterministic sub-cadences for heavy systems
+
+- The light per-individual systems (needs, movement, utility-AI) run **every tick** at 30 Hz.
+  The **heavy social/narrative systems** of later phases — affinity-graph build + community
+  detection (clans, ADR-0009), belief/opinion dynamics (ADR-0010), Director recomputation
+  (ADR-0006) — do **not** run every tick. They run on deterministic **sub-cadences: once every
+  K ticks**, with a fixed phase, so the schedule is a pure function of the tick index and is
+  reproducible per seed. These macro structures change slowly relative to the 30 Hz sim, so
+  throttled recomputation is both correct narratively and essential for the performance budget
+  (ADR-0007). A sub-cadence boundary is just "tick index mod K == phase"; it never reads the
+  real clock.
 
 ### Speed control = ticks per frame multiplier
 
@@ -83,7 +97,10 @@ render with interpolation; the speed control multiplies sim ticks per frame.**
 **Neutral**
 
 - `FIXED_DT` is a constant that, if changed, changes all world hashes (effectively a world
-  reset) — so it is ADR-gated like the PRNG choice.
+  reset) — so it is ADR-gated like the PRNG choice. **Phase-0 committed value: `1/30 s`
+  (30 Hz sim), render interpolated to ~60fps.**
+- Sub-cadence periods `K` for heavy systems are deterministic configuration; changing a `K`
+  changes world hashes and is re-baselined deliberately like any determinism-affecting constant.
 
 ## Alternatives considered
 
@@ -93,6 +110,6 @@ render with interpolation; the speed control multiplies sim ticks per frame.**
   rate differs from the display rate. Rejected for the 60fps smoothness goal.
 - **Speed control by changing `FIXED_DT`.** Would change the sim trajectory per speed setting
   (different step size → different results), breaking "same seed, same world across speeds."
-  Rejected; speed must only change *how many identical ticks* run, never the step size.
+  Rejected; speed must only change _how many identical ticks_ run, never the step size.
 - **Decoupled real-time multithreaded sim now.** Premature; the loop is designed to allow a
   Worker later, but v1 runs on the main thread (ADR-0003/0004) for simplicity.

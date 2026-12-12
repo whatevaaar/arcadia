@@ -1,0 +1,11 @@
+dist/
+coverage/
+node_modules/
+.vite/
+LICENSE
+package-lock.json
+
+# Owner-authored authoritative documents: left exactly as committed, not
+# reformatted by Prettier (the brief and the milestone plan are source material).
+arcadia-prompt.md
+PLAN.md

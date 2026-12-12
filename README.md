@@ -16,12 +16,27 @@ that happens to narrate: most of the effort lives in the **Director** and the **
 
 ## Status
 
-Early design phase. The architecture is captured in the ADRs; implementation proceeds phase
-by phase per the plan. No application code yet.
+**Phase 0 ("Cimientos") implemented.** The deterministic engine foundations run end-to-end: a
+seeded PRNG, a minimal data-oriented ECS, a fixed-timestep loop (30 Hz) decoupled from an
+interpolated Canvas 2D renderer, URL seed round-tripping, and observer controls, driving a tiny
+placeholder "smoke world". Implementation continues phase by phase per the plan.
 
 - Architecture decisions: [`docs/adr/`](docs/adr/)
 - Milestone plan (Phases 0–4): [`PLAN.md`](PLAN.md)
-- Full project brief: [`arcadia/arcadia-prompt.md`](arcadia-prompt.md)
+- Full project brief: [`arcadia-prompt.md`](arcadia-prompt.md)
+
+### Run it
+
+```sh
+npm install      # install toolchain (Vite, TypeScript, ESLint, Prettier, Vitest)
+npm run dev      # start the dev server; open the printed localhost URL
+npm run verify   # format check + lint (incl. determinism rule) + typecheck + tests
+npm run test     # Vitest only
+npm run build    # typecheck + static production bundle
+```
+
+A world is identified by its seed in the URL (`?seed=`). Refresh for a new world; "copiar
+mundo" copies a shareable URL that reproduces the exact same world.
 
 ## Architecture at a glance
 
@@ -43,16 +58,19 @@ See the ADRs for the full rationale. Load-bearing invariants:
 
 ### Index of ADRs
 
-| ADR | Decision |
-| --- | --- |
-| [0001](docs/adr/ADR-0001-stack.md) | Stack: Vite + TypeScript (strict), Canvas 2D, Vitest, no backend |
-| [0002](docs/adr/ADR-0002-determinism-and-seed.md) | Determinism: injected SFC32 PRNG + lint-enforced ban on ambient randomness/time |
-| [0003](docs/adr/ADR-0003-ecs-architecture.md) | Custom data-oriented (SoA) ECS core |
-| [0004](docs/adr/ADR-0004-render-seam.md) | Sim/render separation behind a `Renderer` interface |
-| [0005](docs/adr/ADR-0005-time-model.md) | Fixed-timestep accumulator + interpolated variable render |
-| [0006](docs/adr/ADR-0006-procedural-narrative.md) | Event taxonomy, grammar-based chronicle, culturegen, Director |
-| [0007](docs/adr/ADR-0007-individual-is-the-only-agent.md) | The individual is the only agent; macro structures are derived |
-| [0008](docs/adr/ADR-0008-copyleft-license.md) | License: AGPL-3.0-or-later |
+| ADR                                                       | Decision                                                                        |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| [0001](docs/adr/ADR-0001-stack.md)                        | Stack: Vite + TypeScript (strict), Canvas 2D, Vitest, no backend                |
+| [0002](docs/adr/ADR-0002-determinism-and-seed.md)         | Determinism: injected SFC32 PRNG + lint-enforced ban on ambient randomness/time |
+| [0003](docs/adr/ADR-0003-ecs-architecture.md)             | Custom data-oriented (SoA) ECS core                                             |
+| [0004](docs/adr/ADR-0004-render-seam.md)                  | Sim/render separation behind a `Renderer` interface                             |
+| [0005](docs/adr/ADR-0005-time-model.md)                   | Fixed-timestep accumulator + interpolated variable render                       |
+| [0006](docs/adr/ADR-0006-procedural-narrative.md)         | Event taxonomy, grammar-based chronicle, culturegen, Director                   |
+| [0007](docs/adr/ADR-0007-individual-is-the-only-agent.md) | The individual is the only agent; macro structures are derived                  |
+| [0008](docs/adr/ADR-0008-copyleft-license.md)             | License: AGPL-3.0-or-later                                                      |
+| [0009](docs/adr/ADR-0009-community-detection.md)          | Community detection: Leiden, Louvain fallback (Phase 2)                         |
+| [0010](docs/adr/ADR-0010-opinion-dynamics.md)             | Opinion dynamics: Deffuant–Weisbuch bounded confidence (Phase 3)                |
+| [0011](docs/adr/ADR-0011-no-ui-framework.md)              | No UI framework in v1; plain TypeScript + DOM                                   |
 
 ## Language policy
 

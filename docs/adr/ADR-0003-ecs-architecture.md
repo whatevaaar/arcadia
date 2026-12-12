@@ -108,11 +108,11 @@ Implement a **custom, minimal, data-oriented ECS** with these properties:
 ## Alternatives considered
 
 - **Third-party ECS (bitecs, miniplex, becsy, etc.).**
-  - *bitecs*: very fast, SoA, deterministic-friendly — but it's an external dependency in the
+  - _bitecs_: very fast, SoA, deterministic-friendly — but it's an external dependency in the
     determinism-critical core (ADR-0001 dependency policy) and its internals would need
     auditing for our bit-exact guarantees. We keep the core in-house for v1; bitecs remains a
     credible future migration if perf demands it.
-  - *miniplex*: ergonomic, object-oriented (AoS), less suited to bulk numeric scans and
+  - _miniplex_: ergonomic, object-oriented (AoS), less suited to bulk numeric scans and
     typed-array hashing. Rejected for the hot path.
   - Rejected now; revisit via ADR only if the custom core becomes a bottleneck.
 - **Classic OOP class hierarchy (`class Human extends Being`).** Rejected outright: directly

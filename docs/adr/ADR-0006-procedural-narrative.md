@@ -17,7 +17,7 @@ Concretely the system must:
 - Emit a **taxonomy of events** (birth, death, milestone, clan formation, migration,
   conversion, schism, faith-founding, raid, war, fall, …).
 - Turn events into **evocative Spanish prose** via a **rich grammar** (template system with
-  variation, Tracery / *Dwarf Fortress legends* style) — not robotic strings.
+  variation, Tracery / _Dwarf Fortress legends_ style) — not robotic strings.
 - Present a **live 60fps feed** with dramatic events accentuated, click-to-focus-camera, and
   a browsable **"chronicles"** mode with pages per being (biography), clan (saga), ideology
   (dogmas/schisms), and nation.
@@ -67,7 +67,7 @@ stay English.
   codas), phonotactic rules, and name-shape templates. Deterministic generators produce names
   for **beings, places, gods, and ideologies** from a culture profile + seeded RNG.
 - Name generation is pure and seeded, so a being's name is reproducible from `(seed, cultureId,
-  lineage/context)`. Names are data attached to entities/structures, surfaced by the grammar.
+lineage/context)`. Names are data attached to entities/structures, surfaced by the grammar.
 
 ### 4. The Director — deterministic drama controller
 
@@ -77,18 +77,18 @@ seeded RNG**. Phased rollout:
 - **Phase 1 (minimal):** compute a **salience score** per being/thread and highlight the most
   interesting one (camera hint + chronicle emphasis).
 - **Phase 4 (full):** score the **dramatic potential** of threads using explicit heuristics:
-  - *Rising leader*, *forbidden love across enemy clans*, *heretic/prophet*, *last survivor*,
-    *war on the horizon*, *rise-and-fall* — each a weighted scoring rule over state features
+  - _Rising leader_, _forbidden love across enemy clans_, _heretic/prophet_, _last survivor_,
+    _war on the horizon_, _rise-and-fall_ — each a weighted scoring rule over state features
     (status trajectory, cross-clan affinity, belief extremity, population of a lineage, etc.).
   - Drives **camera focus** (which thread the observer is nudged toward) and **chronicle
     emphasis** (which events get expansive prose and feed prominence).
   - **Pacing:** advances through "boring" stretches faster and slows on drama by adjusting the
-    effective sim speed / tick budget *as a suggestion to the loop* — this is a presentation
+    effective sim speed / tick budget _as a suggestion to the loop_ — this is a presentation
     control and must not change the sim trajectory (it changes how fast we watch identical
-    ticks, consistent with ADR-0005), OR it injects pressure (below) which *is* part of state.
+    ticks, consistent with ADR-0005), OR it injects pressure (below) which _is_ part of state.
   - **Seeded environmental pressure injection:** when a stall is detected (low event salience
-    over a window), the Director may trigger **drought/abundance** events. These are *part of
-    the deterministic sim* (drawn from the seeded RNG and state), so they remain fully
+    over a window), the Director may trigger **drought/abundance** events. These are _part of
+    the deterministic sim_ (drawn from the seeded RNG and state), so they remain fully
     reproducible — they are a sanctioned, deterministic input, not an out-of-band hack.
 
 - **Director determinism contract:** all Director choices derive from `(state, forkedRNG)`.
@@ -141,4 +141,4 @@ violating determinism. We never fabricate events that didn't occur in the sim; w
   function of state + seeded RNG.
 - **Director as an independent agent that can override sim outcomes.** Rejected: conflicts
   with ADR-0007 (the individual is the only agent) and with "we never fabricate events."
-  The Director selects/foregrounds/paces and injects *seeded, in-sim* pressure only.
+  The Director selects/foregrounds/paces and injects _seeded, in-sim_ pressure only.

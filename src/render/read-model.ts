@@ -1,0 +1,38 @@
+// Arcadia — the read-only projection of sim state that the renderer consumes.
+// Copyright (C) 2026 whatevaaar
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU Affero General Public License as published by the Free
+// Software Foundation, either version 3 of the License, or (at your option) any
+// later version. See the LICENSE file and ADR-0008.
+//
+// ADR-0004: the renderer never reaches into ECS component columns directly; it
+// reads this projection. This keeps coupling one-directional (sim -> render)
+// and the contract explicit, enabling a future Web Worker boundary.
+
+/** A single drawable entity, projected to just its visual fields. */
+export interface RenderEntity {
+  /** The stable entity slot index (used as the pick id). */
+  readonly id: number;
+  /** World-space position. */
+  readonly x: number;
+  readonly y: number;
+  /** Visual radius in world units. */
+  readonly radius: number;
+  /** Hue in [0, 360) — in later phases this encodes clan identity. */
+  readonly hue: number;
+}
+
+/**
+ * A read-only snapshot of everything the renderer needs for one frame. The app
+ * keeps the previous and current snapshots so the renderer can interpolate
+ * between them with an alpha factor (ADR-0004/0005).
+ */
+export interface WorldReadModel {
+  /** The sim tick this snapshot was taken at. */
+  readonly tick: number;
+  /** World bounds (top-down terrarium). */
+  readonly worldWidth: number;
+  readonly worldHeight: number;
+  /** Drawable entities, in a stable order matching the previous snapshot. */
+  readonly entities: readonly RenderEntity[];
+}

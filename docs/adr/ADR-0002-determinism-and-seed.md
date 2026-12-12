@@ -26,6 +26,7 @@ edge cases) in any path that feeds the state hash, and prefer our own determinis
 approximations or table-driven functions where transcendental math is required.
 
 We also need:
+
 - A fast generator (called millions of times per second across hundreds of agents).
 - Easy, cheap **sub-stream derivation**: each agent/system should be able to get an
   independent, reproducible stream from the master seed without global-state coupling, so
@@ -36,7 +37,9 @@ We also need:
 
 ### 1. PRNG algorithm: SFC32, seeded via a string→state hash
 
-Use **SFC32** (Small Fast Counter, 32-bit) as the core generator. Rationale:
+**Confirmed in Phase 0: the PRNG is SFC32**, seeded via **xmur3** string hashing, exposing a
+`fork(label)` sub-stream API. This is the committed, implemented choice — not merely a
+candidate. Use **SFC32** (Small Fast Counter, 32-bit) as the core generator. Rationale:
 
 - Excellent statistical quality (passes PractRand to large byte counts), very fast, and
   implementable in a few integer ops using `Math.imul` and `>>> 0` — all of which are
@@ -50,6 +53,7 @@ is stringified first so the URL `?seed=` value (string) and any numeric seed map
 same path.
 
 The PRNG module exposes:
+
 - `nextUint32()`, `nextFloat()` (in `[0,1)`), `nextRange(min, max)`, `nextInt(minIncl, maxExcl)`,
   `pick(array)`, `shuffle(array)` (deterministic Fisher–Yates), `nextGaussian()` (deterministic
   Box–Muller or Ziggurat built on `nextFloat`), and `fork(label)` to derive a labeled child
@@ -91,6 +95,11 @@ with `--max-warnings 0`, so a violation fails the build.
   non-deterministic insertion, and never `Object` key order for numeric-like keys.
 - A `hashWorld(state): string` function produces a stable digest of the canonical sim state
   (and key metrics such as the population curve) for regression tests.
+- **Deterministic sub-cadences (see ADR-0005):** heavy social/narrative systems (community
+  detection, opinion dynamics, Director) run every K ticks on a fixed phase, i.e. the schedule
+  is a pure function of the tick index. Because the cadence is tick-driven (never clock-driven),
+  it preserves the "same seed → same hash at tick N" guarantee regardless of frame rate or
+  speed setting.
 
 ## Consequences
 

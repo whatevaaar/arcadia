@@ -19,7 +19,7 @@ modified version **over a network** be offered the corresponding source. For a p
 client-side app, the JavaScript is already delivered to the user's browser, so in practice the
 source-availability trigger is close to that of GPL. However:
 
-- The app *could* later gain server-side components (the architecture anticipates Web Workers
+- The app _could_ later gain server-side components (the architecture anticipates Web Workers
   now and conceivably a backend later); AGPL future-proofs the copyleft intent against a SaaS
   deployment.
 - AGPL is the strongest standard copyleft and matches the brief's explicit recommendation and

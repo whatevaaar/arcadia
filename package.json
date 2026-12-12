@@ -1,0 +1,40 @@
+{
+  "name": "arcadia",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Arcadia — a deterministic, browser-based procedural story generator (Phase 0 foundations).",
+  "license": "AGPL-3.0-or-later",
+  "author": "whatevaaar",
+  "type": "module",
+  "homepage": "https://github.com/whatevaaar/arcadia",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/whatevaaar/arcadia"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "@types/node": "^22.10.2",
+    "@typescript-eslint/eslint-plugin": "^8.18.1",
+    "@typescript-eslint/parser": "^8.18.1",
+    "eslint": "^9.17.0",
+    "globals": "^15.14.0",
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.18.1",
+    "vite": "^6.0.5",
+    "vitest": "^2.1.8"
+  }
+}

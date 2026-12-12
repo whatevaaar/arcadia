@@ -13,12 +13,13 @@ individuals** — never independent agents. This is what keeps micro and macro *
 coherent**: there is no way for a "nation object" to hold a belief or take an action that
 contradicts its members, because the nation has no independent state or will.
 
-The system still needs to *name*, *color*, *track*, and *narrate* these macro structures, and
+The system still needs to _name_, _color_, _track_, and _narrate_ these macro structures, and
 to make decisions that look collective (clan cooperation, nation going to war). The challenge
 is to express all of that **without** creating autonomous macro-agents, while keeping it
 deterministic (ADR-0002) and performant (recomputation can be O(n²) if naive).
 
 The downstream phases depend on this:
+
 - Phase 2: affinity graph → community detection → **clans** (derived).
 - Phase 3: beliefs as vectors spread by bounded-confidence dynamics → **ideologies/schisms**
   (derived from individuals' belief states).
@@ -38,7 +39,7 @@ The downstream phases depend on this:
 
 - **Clans** = output of community detection over the affinity graph (ADR to be referenced in
   Phase 2). A clan is an **id + membership set + aggregated attributes** (name, color,
-  territory, centroid, aggregate stance) computed from its members. It is a *view*, cached per
+  territory, centroid, aggregate stance) computed from its members. It is a _view_, cached per
   tick (or per N ticks) for performance, not an agent.
 - **Ideologies** = clusters in belief-vector space (bounded-confidence dynamics). An ideology
   is a derived label over individuals who share a belief region, with aggregate dogma =
@@ -60,7 +61,7 @@ The downstream phases depend on this:
 - Example: a "war" is an emergent pattern of many individuals' hostile actions toward members
   of an out-group, triggered by individual-level thresholds that read derived signals
   (resource scarcity in my territory, large ideological distance to the neighboring polity).
-  The chronicle (ADR-0006) *names* this pattern "war," but no war-agent exists.
+  The chronicle (ADR-0006) _names_ this pattern "war," but no war-agent exists.
 
 ### 4. Identity continuity of derived structures
 
@@ -86,7 +87,7 @@ The downstream phases depend on this:
 - Micro/macro coherence is **structural**: a clan can never believe or do something its
   members don't, because it has no independent state. This eliminates a whole class of
   "the nation decided X but its people want Y" bugs.
-- Emergence is genuine: clans/ideologies/nations *arise from* individual dynamics, which is
+- Emergence is genuine: clans/ideologies/nations _arise from_ individual dynamics, which is
   exactly the story-generation goal.
 - Clean fit with ECS (ADR-0003): individuals are entities; macro views are derived projections.
 
@@ -113,7 +114,7 @@ The downstream phases depend on this:
   incoherence (the headline problem this law prevents). Rejected.
 - **Hybrid: derived views that accumulate their own persistent mutable state over time.**
   Tempting for continuity, but it reintroduces independent macro state that can drift from
-  members. Rejected; continuity is handled by deterministic identity *matching* over views,
+  members. Rejected; continuity is handled by deterministic identity _matching_ over views,
   with persistent **narrative** records (chronicle) rather than persistent **agent** state.
 - **Recompute everything every tick with no throttling/caching.** Correct but wasteful;
   rejected on performance grounds in favor of throttled recomputation with stable ids.
