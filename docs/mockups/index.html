@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Arcadia · opciones visuales</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      body {
+        margin: 0;
+        background: #13131a;
+        color: #e8e4ef;
+        font-family: 'Segoe UI', system-ui, sans-serif;
+      }
+      header {
+        padding: 28px 32px 8px;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 22px;
+      }
+      header p {
+        margin: 0;
+        color: #a79fb8;
+        max-width: 820px;
+        line-height: 1.5;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(380px, 1fr));
+        gap: 22px;
+        padding: 22px 32px 48px;
+      }
+      figure {
+        margin: 0;
+        background: #1c1b24;
+        border: 1px solid #2c2a36;
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      figure img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      figcaption {
+        padding: 12px 16px;
+      }
+      figcaption b {
+        font-size: 15px;
+      }
+      figcaption span {
+        display: block;
+        color: #a79fb8;
+        font-size: 12.5px;
+        margin-top: 4px;
+        line-height: 1.45;
+      }
+      @media (max-width: 860px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Arcadia — cuatro direcciones visuales</h1>
+      <p>
+        La misma escena (río, bosque, dos clanes, recursos, un reino con capital y estandarte)
+        dibujada en cada estilo, para comparar. Son bocetos: comunican paleta, carisma del ente,
+        terreno, recursos y cómo se ven los reinos — no el render final. La vista "Datos" actual se
+        conserva como una lente extra en todos los casos.
+      </p>
+    </header>
+    <div class="grid">
+      <figure>
+        <img src="cozy-pixel.svg" alt="Cozy pixel" />
+        <figcaption>
+          <b>A · Cozy pixel (Plaything)</b
+          ><span
+            >Máximo carisma. Criaturitas con ojos, terreno pintado, sprites de recursos, capitales
+            de chozas que crecen, estandartes. Más trabajo de arte, el "aww" más fuerte.</span
+          >
+        </figcaption>
+      </figure>
+      <figure>
+        <img src="mapa-ilustrado.svg" alt="Mapa ilustrado" />
+        <figcaption>
+          <b>B · Mapa ilustrado</b
+          ><span
+            >Máxima legibilidad macro. Mundo como mapa de fantasía a tinta: biomas con costa, glifos
+            de bosque/monte, reinos con borde entintado y bandera, entes como fichas heráldicas.
+            Menos íntimo a nivel individuo.</span
+          >
+        </figcaption>
+      </figure>
+      <figure>
+        <img src="vector-suave.svg" alt="Vector suave" />
+        <figcaption>
+          <b>C · Vector suave</b
+          ><span
+            >Equilibrio y rendimiento. Biomas con gradientes, personajes redondos de un ojo (squash
+            &amp; stretch), halo=fe, recursos como íconos, territorio translúcido con escudo. Nítido
+            a cualquier zoom.</span
+          >
+        </figcaption>
+      </figure>
+      <figure>
+        <img src="bioluminiscente.svg" alt="Bioluminiscente" />
+        <figcaption>
+          <b>D · Bioluminiscente</b
+          ><span
+            >Misterio y mucha vida. Organismos que brillan con estelas, recursos que laten,
+            territorio como aurora del reino, fe como halo. Evoluciona el terrario oscuro actual.
+            Bellísimo; la lectura precisa cuesta más.</span
+          >
+        </figcaption>
+      </figure>
+    </div>
+  </body>
+</html>

@@ -16,11 +16,18 @@
 
 import { LivingWorld } from '../sim/living-world.js';
 import { Canvas2DRenderer } from '../render/canvas2d-renderer.js';
+import { CozyPixelRenderer } from '../render/cozy-pixel-renderer.js';
 import type { Renderer, Camera, Viewport, ColorMode } from '../render/renderer.js';
 import type { WorldReadModel } from '../render/read-model.js';
+import { DrawKind } from '../render/read-model.js';
+import type { RenderView } from './view.js';
+import { DEFAULT_VIEW } from './view.js';
 import { Controls } from '../ui/controls.js';
 import { ChroniclePanel } from '../ui/chronicle-panel.js';
 import type { ChronicleLine } from '../ui/chronicle-panel.js';
+import type { FollowMode, FollowSubject } from '../ui/follow.js';
+import { FOLLOW_ALL, filterEvents, resolveBloodline, cameraTargetSlot } from '../ui/follow.js';
+import type { SimEvent } from '../sim/events.js';
 import { BiographyDrawer } from '../ui/biography-drawer.js';
 import { ClanSagaDrawer } from '../ui/clan-saga-drawer.js';
 import { IdeologyDrawer } from '../ui/ideology-drawer.js';
@@ -50,6 +57,7 @@ const EMPTY_MODEL: WorldReadModel = {
   tick: 0,
   worldWidth: 0,
   worldHeight: 0,
+  terrainSeed: '',
   entities: [],
   clans: [],
   ideologies: [],
@@ -67,6 +75,8 @@ const EMPTY_MODEL: WorldReadModel = {
   featuredArcKey: 'calm',
   featuredArcSubject: '',
   featuredArcOther: '',
+  featuredArcScale: 'individual',
+  featuredArcSubjectId: -1,
   pacing: 1,
   pressure: 'none',
 };
@@ -104,6 +114,25 @@ export class App {
   private selectedSettlementId: number | null = null;
   /** How beings are tinted (clan/ideology/nation cycle). */
   private colorMode: ColorMode = 'clan';
+  /** The active primary view (Mundo cozy-pixel vs Datos analytical), ADR-0015. */
+  private view: RenderView = DEFAULT_VIEW;
+  /** The two renderer backends behind the ADR-0004 seam (kept so switching is
+   * instant and each preserves its own cache). Only the active one is attached. */
+  private readonly renderers: Record<RenderView, Renderer>;
+  /**
+   * The chronicle/camera follow subject (ADR-0015). When `manualFollow` is false
+   * the app auto-follows the Director's FEATURED ARC (the default); a manual
+   * click/mode pins a specific subject until "soltar" releases it.
+   */
+  private followSubject: FollowSubject = FOLLOW_ALL;
+  /** The user's chosen follow MODE preference (what the mode buttons show). */
+  private followModePref: FollowMode = 'all';
+  /** True once the user has manually pinned a subject (click or non-Todo mode). */
+  private manualFollow = false;
+  /** A smoothed camera for follow (so the view glides, not snaps). */
+  private camCenterX = 0;
+  private camCenterY = 0;
+  private camInit = false;
   private chronicleOpts: ChronicleOptions;
 
   private prevModel: WorldReadModel = EMPTY_MODEL;
@@ -120,7 +149,13 @@ export class App {
     this.chronicleOpts = { ticksPerYear: TICKS_PER_YEAR, worldSalt: this.seed };
 
     this.sim = new LivingWorld(this.seed);
-    this.renderer = new Canvas2DRenderer();
+    // Both renderers are constructed; the active one (Mundo by default) is
+    // attached. They sit behind the same ADR-0004 seam and read the same model.
+    this.renderers = {
+      mundo: new CozyPixelRenderer(),
+      datos: new Canvas2DRenderer(),
+    };
+    this.renderer = this.renderers[this.view];
     this.renderer.init(container, this.viewport());
 
     this.currentModel = this.sim.projectReadModel();
@@ -133,10 +168,13 @@ export class App {
       onStepOnce: () => this.loop.stepOnce(),
       onCopyWorld: () => void this.copyWorld(),
       onToggleColorMode: () => this.toggleColorMode(),
+      onSetView: (v) => this.setView(v),
+      onSetFollowMode: (m) => this.setFollowMode(m),
     });
 
     this.chronicle = new ChroniclePanel(container, {
-      onFocusSubject: (slot) => this.focusOn(slot),
+      onFocusSubject: (slot) => this.followBeing(slot),
+      onReleaseFollow: () => this.releaseFollow(),
     });
 
     this.biography = new BiographyDrawer(
@@ -155,7 +193,7 @@ export class App {
       container,
       {
         onClose: () => this.closeSaga(),
-        onFocusMember: (slot) => this.focusOn(slot),
+        onFocusMember: (slot) => this.followBeing(slot),
         onOpenClan: (clanId) => this.openClan(clanId),
         onOpenRealm: (polityId) => this.openNation(polityId),
       },
@@ -167,7 +205,7 @@ export class App {
       container,
       {
         onClose: () => this.closeIdeology(),
-        onFocusMember: (slot) => this.focusOn(slot),
+        onFocusMember: (slot) => this.followBeing(slot),
         onOpenIdeology: (ideologyId) => this.openIdeology(ideologyId),
         onOpenRealm: (polityId) => this.openNation(polityId),
       },
@@ -179,7 +217,7 @@ export class App {
       container,
       {
         onClose: () => this.closeNation(),
-        onFocusMember: (slot) => this.focusOn(slot),
+        onFocusMember: (slot) => this.followBeing(slot),
         onOpenClan: (clanId) => this.openClan(clanId),
         onOpenIdeology: (ideologyId) => this.openIdeology(ideologyId),
       },
@@ -255,6 +293,11 @@ export class App {
     this.selectedIdeologyId = null;
     this.selectedPolityId = null;
     this.selectedSettlementId = null;
+    // Reset follow + camera so the new world opens on the fit-whole-world view.
+    this.followSubject = FOLLOW_ALL;
+    this.followModePref = 'all';
+    this.manualFollow = false;
+    this.camInit = false;
     this.chronicle.clear();
     this.biography.hide();
     this.saga.hide();
@@ -284,10 +327,11 @@ export class App {
   }
 
   private render(alpha: number): void {
-    this.renderer.drawWorld(this.prevModel, this.currentModel, this.camera(), alpha);
+    this.renderer.drawWorld(this.prevModel, this.currentModel, this.updateCamera(), alpha);
   }
 
   private afterFrame(): void {
+    this.resolveFollowSubject();
     this.pumpChronicle();
     this.refreshBiography();
     this.refreshSaga();
@@ -298,19 +342,82 @@ export class App {
     this.refreshControls();
   }
 
-  /** Render any new events to Spanish and append them to the live feed. */
+  /**
+   * Decide the effective follow subject (ADR-0015). If the user has NOT manually
+   * pinned one, the DEFAULT is the Director's FEATURED ARC — the hottest
+   * storyline — so the camera/chronicle auto-follow the drama. A manual click or
+   * a non-Todo mode pins a specific subject until released.
+   */
+  private resolveFollowSubject(): void {
+    if (this.manualFollow) return;
+    const m = this.currentModel;
+    // Map the featured arc to a follow subject: realm/war scales → civilization;
+    // individual/clan/faith scales → the focused being (if any).
+    const scale = m.featuredArcScale;
+    if ((scale === 'nation' || scale === 'war') && m.featuredArcSubjectId >= 0) {
+      this.followSubject = { mode: 'civilization', id: m.featuredArcSubjectId };
+    } else if (m.focusSlot >= 0) {
+      this.followSubject = { mode: 'individual', id: m.focusSlot };
+    } else {
+      this.followSubject = FOLLOW_ALL;
+    }
+  }
+
+  /** Render events to Spanish and feed the chronicle (filtered by follow subject). */
   private pumpChronicle(): void {
     const events = this.sim.eventLog.recent();
-    const lines: ChronicleLine[] = [];
-    for (const e of events) {
-      lines.push({
-        id: e.id,
-        text: renderEvent(e, this.chronicleOpts),
-        subject: e.subjects.length > 0 ? (e.subjects[e.subjects.length - 1] as number) : -1,
-        dramatic: isDramatic(e.kind),
-      });
+    const subject = this.followSubject;
+    const toLine = (e: SimEvent): ChronicleLine => ({
+      id: e.id,
+      text: renderEvent(e, this.chronicleOpts),
+      subject: e.subjects.length > 0 ? (e.subjects[e.subjects.length - 1] as number) : -1,
+      dramatic: isDramatic(e.kind),
+    });
+
+    if (subject.mode === 'all') {
+      // Firehose: incremental append (cheap).
+      this.chronicle.setFollowing('');
+      this.chronicle.append(events.map(toLine));
+      return;
     }
-    this.chronicle.append(lines);
+
+    // Filtered follow view: compute the visible subset and rebuild.
+    const ctx = this.followContext(subject);
+    const visible = filterEvents(events, subject, ctx);
+    this.chronicle.setFollowing(this.followLabel(subject));
+    this.chronicle.rebuildFiltered(visible.map(toLine));
+  }
+
+  /** Build the per-subject filter context (bloodline set / realm scope). */
+  private followContext(subject: FollowSubject): {
+    bloodline?: ReadonlySet<number>;
+    realmClanIds?: ReadonlySet<number>;
+    realmSettlementIds?: ReadonlySet<number>;
+  } {
+    const events = this.sim.eventLog.recent();
+    if (subject.mode === 'bloodline') {
+      return { bloodline: resolveBloodline(events, subject.id) };
+    }
+    if (subject.mode === 'civilization') {
+      const scope = this.sim.realmScopeOf(subject.id);
+      return {
+        realmClanIds: new Set(scope.clanIds),
+        realmSettlementIds: new Set(scope.settlementIds),
+      };
+    }
+    return {};
+  }
+
+  /** A Spanish label for the followed subject, for the pinned header. */
+  private followLabel(subject: FollowSubject): string {
+    if (subject.mode === 'civilization') {
+      const page = this.sim.nationPageOf(subject.id);
+      return page !== null ? page.name : this.currentModel.featuredArcSubject;
+    }
+    // individual / bloodline → the being's name.
+    const bio = this.sim.biographyOf(subject.id);
+    if (bio !== null) return bio.name;
+    return this.currentModel.featuredArcSubject || '—';
   }
 
   /** Keep the open biography drawer in sync with the living being. */
@@ -341,6 +448,8 @@ export class App {
       colorMode: this.colorMode,
       headline: featuredArcHeadline(m.featuredArcKey, m.featuredArcSubject, m.featuredArcOther),
       pressure: m.pressure,
+      view: this.view,
+      followMode: this.followModePref,
     });
   }
 
@@ -348,7 +457,75 @@ export class App {
   private toggleColorMode(): void {
     this.colorMode =
       this.colorMode === 'clan' ? 'ideology' : this.colorMode === 'ideology' ? 'nation' : 'clan';
+    // Keep BOTH renderers' tint in sync so switching views is seamless.
+    for (const r of Object.values(this.renderers)) r.setColorMode(this.colorMode);
+    this.refreshControls();
+  }
+
+  // --- View switching (Mundo / Datos), ADR-0015 ------------------------------
+
+  /** Swap the primary renderer, re-attaching the newly active backend. */
+  private setView(view: RenderView): void {
+    if (view === this.view) return;
+    this.renderer.dispose();
+    this.view = view;
+    this.renderer = this.renderers[view];
     this.renderer.setColorMode(this.colorMode);
+    this.renderer.init(this.container, this.viewport());
+    // Draw one frame immediately so the switch is instant (even while paused).
+    this.renderer.drawWorld(this.prevModel, this.currentModel, this.camera(), 0);
+    this.refreshControls();
+  }
+
+  // --- Chronicle follow modes (ADR-0015) -------------------------------------
+
+  /** Set the follow MODE from the switcher. 'all' releases to auto-follow the
+   * Director's featured arc; the other modes need a subject, so until one is
+   * clicked they fall back to the featured arc too (manualFollow stays false). */
+  private setFollowMode(mode: FollowMode): void {
+    this.followModePref = mode;
+    if (mode === 'all') {
+      this.releaseFollow();
+      return;
+    }
+    // If a subject of a compatible kind is already selected, keep following it in
+    // the new mode; otherwise leave auto-follow on until the user clicks a target.
+    if (mode === 'civilization' && this.followSubject.mode === 'civilization') {
+      this.manualFollow = true;
+    } else if ((mode === 'individual' || mode === 'bloodline') && this.selectedEntityId !== null) {
+      this.followSubject = { mode, id: this.selectedEntityId };
+      this.manualFollow = true;
+    } else {
+      this.manualFollow = false;
+    }
+    this.refreshControls();
+  }
+
+  /** Follow a specific being (from a map/chronicle click). Honors the current
+   * mode preference: bloodline if chosen, else individual. */
+  private followBeing(slot: number): void {
+    this.focusOn(slot);
+    const mode: FollowMode = this.followModePref === 'bloodline' ? 'bloodline' : 'individual';
+    this.followSubject = { mode, id: slot };
+    this.followModePref = mode;
+    this.manualFollow = true;
+    this.refreshControls();
+  }
+
+  /** Follow a specific realm (from a map/realm click). */
+  private followRealm(polityId: number): void {
+    this.followSubject = { mode: 'civilization', id: polityId };
+    this.followModePref = 'civilization';
+    this.manualFollow = true;
+    this.refreshControls();
+  }
+
+  /** Release the manual follow → auto-follow the Director's featured arc again. */
+  private releaseFollow(): void {
+    this.manualFollow = false;
+    this.followModePref = 'all';
+    this.followSubject = FOLLOW_ALL;
+    this.chronicle.setFollowing('');
     this.refreshControls();
   }
 
@@ -488,13 +665,74 @@ export class App {
     };
   }
 
+  /** The camera computed for the current frame (cached so picking and rendering
+   * share one value and the glide advances exactly once per frame). */
+  private currentCamera: Camera = { centerX: 0, centerY: 0, zoom: 1 };
+
   private camera(): Camera {
-    // Fit the whole world in view, centered.
+    return this.currentCamera;
+  }
+
+  /** Advance the smoothed follow-camera one step and cache it for this frame. */
+  private updateCamera(): Camera {
     const vp = this.viewport();
     const w = this.currentModel.worldWidth || 1;
     const h = this.currentModel.worldHeight || 1;
-    const zoom = Math.min(vp.width / w, vp.height / h) * 0.92;
-    return { centerX: w / 2, centerY: h / 2, zoom };
+    const fitZoom = Math.min(vp.width / w, vp.height / h) * 0.92;
+
+    // Default: fit the whole world. When following a subject, glide toward it and
+    // zoom in so it reads (the owner's "camera follows" goal, ADR-0015).
+    let targetX = w / 2;
+    let targetY = h / 2;
+    let targetZoom = fitZoom;
+
+    const subject = this.followSubject;
+    const slot = cameraTargetSlot(subject);
+    if (slot >= 0) {
+      const e = this.beingPos(slot);
+      if (e !== null) {
+        targetX = e.x;
+        targetY = e.y;
+        targetZoom = Math.min(fitZoom * 3.2, 3.2);
+      }
+    } else if (subject.mode === 'civilization') {
+      const p = this.currentModel.polities.find((q) => q.id === subject.id);
+      if (p !== undefined && p.radius > 0) {
+        targetX = p.centroidX;
+        targetY = p.centroidY;
+        // Frame the realm with some margin.
+        targetZoom = Math.min(fitZoom * 2.4, Math.min(vp.width, vp.height) / (p.radius * 2.6));
+      }
+    }
+
+    if (!this.camInit) {
+      this.camCenterX = targetX;
+      this.camCenterY = targetY;
+      this.camZoom = targetZoom;
+      this.camInit = true;
+    } else {
+      // Exponential glide (render-only smoothing; never touches sim state).
+      const k = 0.12;
+      this.camCenterX += (targetX - this.camCenterX) * k;
+      this.camCenterY += (targetY - this.camCenterY) * k;
+      this.camZoom += (targetZoom - this.camZoom) * k;
+    }
+    this.currentCamera = {
+      centerX: this.camCenterX,
+      centerY: this.camCenterY,
+      zoom: this.camZoom,
+    };
+    return this.currentCamera;
+  }
+
+  private camZoom = 1;
+
+  /** The interpolated screen-agnostic world position of a being slot, or null. */
+  private beingPos(slot: number): { x: number; y: number } | null {
+    for (const e of this.currentModel.entities) {
+      if (e.id === slot && e.kind === DrawKind.Being) return { x: e.x, y: e.y };
+    }
+    return null;
   }
 
   private resize(): void {
@@ -525,7 +763,8 @@ export class App {
     const sy = ev.clientY - rect.top;
     const result = this.renderer.pick(sx, sy, this.currentModel, this.camera());
     if (result !== null) {
-      this.focusOn(result.entityId);
+      // Clicking a being opens its bio AND follows it (ADR-0015 follow modes).
+      this.followBeing(result.entityId);
       return;
     }
     // No being hit: resolve the world-space point and try macro structures in
@@ -540,11 +779,15 @@ export class App {
     const settlementId = this.sim.settlementAt(worldX, worldY);
     if (settlementId >= 0) {
       this.openSettlement(settlementId);
+      // Follow the realm the settlement sits in, if any.
+      const owner = this.sim.polityAt(worldX, worldY);
+      if (owner >= 0) this.followRealm(owner);
       return;
     }
     const polityId = this.sim.polityAt(worldX, worldY);
     if (polityId >= 0) {
       this.openNation(polityId);
+      this.followRealm(polityId);
       return;
     }
     const clanId = this.sim.clanAt(worldX, worldY);
@@ -552,11 +795,13 @@ export class App {
       this.openClan(clanId);
       return;
     }
+    // Empty space: close inspectors and release the manual follow (back to auto).
     this.closeBiography();
     this.closeSaga();
     this.closeIdeology();
     this.closeNation();
     this.closeSettlement();
+    this.releaseFollow();
   }
 
   /** The currently selected entity id (for tests / debugging). */

@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" width="800" height="520" font-family="'Iowan Old Style','Palatino Linotype',Georgia,serif">
+  <defs>
+    <symbol id="mtree" viewBox="0 0 10 12">
+      <path d="M5 1 L8 6 H2 Z" fill="#6f8f5a"/>
+      <path d="M5 4 L8.5 10 H1.5 Z" fill="#5f8050"/>
+      <rect x="4.3" y="9.5" width="1.4" height="2" fill="#6b4a2b"/>
+    </symbol>
+    <symbol id="mtn" viewBox="0 0 16 10">
+      <path d="M1 10 L6 2 L9 6 L11 3 L15 10 Z" fill="#cbb48c" stroke="#7a6442" stroke-width="0.5"/>
+      <path d="M6 2 L7.4 4.2 L5 4.2 Z M11 3 L12 4.5 L10.1 4.5 Z" fill="#fbf5e6"/>
+    </symbol>
+    <symbol id="shield" viewBox="0 0 12 14">
+      <path d="M1 1 H11 V7 Q11 12 6 13.5 Q1 12 1 7 Z" fill="currentColor" stroke="#3a2d1a" stroke-width="1"/>
+      <path d="M6 1.5 V13" stroke="#3a2d1a" stroke-width="0.6" opacity="0.5"/>
+    </symbol>
+  </defs>
+
+  <!-- parchment -->
+  <rect width="800" height="460" fill="#efe3c6"/>
+  <rect width="800" height="460" fill="#d8c49a" opacity="0.18"/>
+
+  <!-- sea + coastline -->
+  <path d="M0 360 Q120 340 150 390 Q180 450 120 460 L0 460 Z" fill="#bcd6d2"/>
+  <path d="M0 360 Q120 340 150 390 Q180 450 120 460" fill="none" stroke="#3f6b66" stroke-width="2"/>
+  <!-- river -->
+  <path d="M520 20 Q470 120 430 180 Q390 250 300 300 Q210 350 150 390" fill="none" stroke="#9cc2d8" stroke-width="7"/>
+  <path d="M520 20 Q470 120 430 180 Q390 250 300 300 Q210 350 150 390" fill="none" stroke="#5f93ad" stroke-width="1.4"/>
+
+  <!-- forest region (little tree glyphs) -->
+  <g>
+    <use href="#mtree" x="505" y="40" width="30" height="36"/>
+    <use href="#mtree" x="545" y="60" width="26" height="31"/>
+    <use href="#mtree" x="585" y="35" width="30" height="36"/>
+    <use href="#mtree" x="625" y="62" width="26" height="31"/>
+    <use href="#mtree" x="665" y="38" width="30" height="36"/>
+    <use href="#mtree" x="705" y="64" width="26" height="31"/>
+    <use href="#mtree" x="560" y="100" width="26" height="31"/>
+    <use href="#mtree" x="640" y="104" width="26" height="31"/>
+  </g>
+  <!-- mountains (hills) -->
+  <use href="#mtn" x="40" y="40" width="90" height="56"/>
+  <use href="#mtn" x="150" y="55" width="80" height="50"/>
+
+  <!-- realm region: inked border -->
+  <path d="M360 150 Q600 120 690 210 Q740 320 600 400 Q430 430 380 330 Q345 235 360 150 Z"
+        fill="#9c3b3b" fill-opacity="0.08" stroke="#8a2f2f" stroke-width="2.4" stroke-dasharray="7 5"/>
+  <!-- label banner -->
+  <g>
+    <rect x="455" y="150" width="210" height="26" fill="#efe3c6" stroke="#8a2f2f" stroke-width="1.2"/>
+    <text x="560" y="168" text-anchor="middle" fill="#7a2626" font-size="15" letter-spacing="2" font-variant="small-caps">Reino de Hasaehaern</text>
+  </g>
+
+  <!-- cities: village + walled capital -->
+  <!-- village glyph -->
+  <g transform="translate(300,318)">
+    <path d="M-10 4 L-6 -2 L-2 4 Z" fill="#c9a26a" stroke="#3a2d1a" stroke-width="0.8"/>
+    <rect x="-4" y="0" width="9" height="6" fill="#d9bd8c" stroke="#3a2d1a" stroke-width="0.8"/>
+    <path d="M-5 0 L0 -5 L6 0 Z" fill="#9c3b3b" stroke="#3a2d1a" stroke-width="0.8"/>
+    <text x="0" y="20" text-anchor="middle" fill="#5a4326" font-size="11" font-style="italic">Rindti</text>
+  </g>
+  <!-- walled capital (Feshzio) -->
+  <g transform="translate(565,300)">
+    <rect x="-26" y="-6" width="52" height="20" fill="#d9bd8c" stroke="#5a4326" stroke-width="1.4"/>
+    <rect x="-26" y="-12" width="8" height="8" fill="#c9a26a" stroke="#5a4326" stroke-width="1.2"/>
+    <rect x="-4" y="-16" width="8" height="12" fill="#c9a26a" stroke="#5a4326" stroke-width="1.2"/>
+    <rect x="18" y="-12" width="8" height="8" fill="#c9a26a" stroke="#5a4326" stroke-width="1.2"/>
+    <rect x="34" y="-28" width="2" height="22" fill="#5a4326"/>
+    <path d="M36 -28 h18 l-5 6 l5 6 h-18 Z" fill="#9c3b3b"/>
+    <text x="0" y="30" text-anchor="middle" fill="#5a4326" font-size="12" font-style="italic">Feshzio ✶ capital</text>
+  </g>
+
+  <!-- beings as heraldic tokens -->
+  <use href="#shield" x="505" y="330" width="18" height="21" color="#b04a4a"/>
+  <use href="#shield" x="540" y="348" width="18" height="21" color="#b04a4a"/>
+  <use href="#shield" x="590" y="340" width="20" height="23" color="#b04a4a"/>
+  <use href="#shield" x="210" y="250" width="18" height="21" color="#3f8f86"/>
+  <use href="#shield" x="245" y="270" width="18" height="21" color="#3f8f86"/>
+  <use href="#shield" x="215" y="300" width="16" height="19" color="#3f8f86"/>
+
+  <!-- resources: field + grove icons -->
+  <g transform="translate(400,380)">
+    <rect x="-18" y="-10" width="36" height="20" fill="#e7cf86" stroke="#9c843f" stroke-width="1"/>
+    <path d="M-14 -6 H14 M-14 0 H14 M-14 6 H14" stroke="#c9a955" stroke-width="1"/>
+    <text x="0" y="24" text-anchor="middle" fill="#5a4326" font-size="10.5" font-style="italic">mies</text>
+  </g>
+  <g transform="translate(255,370)">
+    <circle cx="0" cy="0" r="9" fill="#6f8f5a" stroke="#3a2d1a" stroke-width="0.8"/>
+    <circle cx="-2" cy="1" r="1.1" fill="#b23"/><circle cx="3" cy="-1" r="1.1" fill="#b23"/><circle cx="1" cy="3" r="1.1" fill="#b23"/>
+    <text x="0" y="22" text-anchor="middle" fill="#5a4326" font-size="10.5" font-style="italic">bayas</text>
+  </g>
+
+  <!-- compass -->
+  <g transform="translate(748,56)" stroke="#5a4326" stroke-width="1">
+    <circle r="20" fill="none"/>
+    <path d="M0 -20 L5 0 L0 20 L-5 0 Z" fill="#8a2f2f"/>
+    <text x="0" y="-24" text-anchor="middle" fill="#5a4326" font-size="10">N</text>
+  </g>
+
+  <!-- caption -->
+  <rect y="460" width="800" height="60" fill="#3a2d1a"/>
+  <text x="18" y="488" fill="#f1dca0" font-size="17" font-weight="700">MAPA ILUSTRADO — máxima legibilidad macro</text>
+  <text x="18" y="508" fill="#ddccaa" font-size="12.5">biomas y costa dibujados · bosques/montes como glifos · reinos con borde entintado y bandera · entes = fichas heráldicas</text>
+  <rect x="2" y="2" width="796" height="516" fill="none" stroke="#3a2d1a" stroke-width="4" rx="4"/>
+</svg>

@@ -155,6 +155,21 @@ export const UI_STRINGS = {
 
   // Ideology page: carrier realms (Phase 4).
   ideoRealms: 'reinos que la portan',
+
+  // View switcher + cozy renderer (ADR-0015).
+  viewLabel: 'vista',
+  viewMundo: 'Mundo',
+  viewDatos: 'Datos',
+
+  // Chronicle follow modes (ADR-0015).
+  followAll: 'todo',
+  followCivilization: 'civilización',
+  followBloodline: 'linaje',
+  followIndividual: 'individuo',
+  followingLabel: 'siguiendo a',
+  followRelease: 'soltar',
+  followAuto: 'automático',
+  followNobody: 'el mundo entero',
 } as const;
 
 /** Spanish labels for the heritable genes (display order matches GENE_KEYS). */

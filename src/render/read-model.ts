@@ -15,6 +15,18 @@ export const enum DrawKind {
   Resource = 1,
 }
 
+/**
+ * Cosmetic resource varieties (ADR-0015). The sim has a single food-node
+ * mechanic; the renderer reads a PROJECTED, deterministic variety so a node can
+ * look like a berry bush, a grain patch, or a watering hole. This is a visual
+ * tag only — it never feeds the sim or the hashed state.
+ */
+export const enum ResourceLook {
+  Berries = 0,
+  Grain = 1,
+  Water = 2,
+}
+
 /** A single drawable entity, projected to just its visual fields. */
 export interface RenderEntity {
   /** The stable entity slot index (used as the pick id). */
@@ -42,6 +54,19 @@ export interface RenderEntity {
   readonly polityId: number;
   /** The realm banner hue in [0,360), or -1 (Phase 4, for the nation color mode). */
   readonly polityHue: number;
+  // --- Cozy-pixel legibility fields (ADR-0015, projection-only) --------------
+  /** Age as a fraction of lifespan in [0,1] — drives sprite size (size = age). */
+  readonly ageFrac: number;
+  /** True while the being is still a juvenile (smaller sprite). */
+  readonly juvenile: boolean;
+  /** True if this being rules its realm (crown) — presentation only (Phase 4). */
+  readonly isRuler: boolean;
+  /** True if this being is a prophet/founder of its faith (halo) — Phase 3. */
+  readonly isProphet: boolean;
+  /** Facing sign from velocity x: -1 faces left, +1 faces right (sprite flip). */
+  readonly facing: number;
+  /** For resources: the cosmetic variety look. Ignored for beings. */
+  readonly resourceLook: ResourceLook;
 }
 
 /** A derived ideology's render projection: a legend entry + mark (Phase 3). */
@@ -131,6 +156,9 @@ export interface WorldReadModel {
   /** World bounds (top-down terrarium). */
   readonly worldWidth: number;
   readonly worldHeight: number;
+  /** The world seed string — the cozy renderer derives COSMETIC, deterministic
+   * terrain from it (ADR-0015). Metadata only; not part of the hashed state. */
+  readonly terrainSeed: string;
   /** Drawable entities, in a stable order matching the previous snapshot. */
   readonly entities: readonly RenderEntity[];
   /** Derived clan territories/labels (Phase 2), ascending by id. */
@@ -165,6 +193,11 @@ export interface WorldReadModel {
   readonly featuredArcSubject: string;
   /** The featured arc's secondary name (rival realm), or ''. */
   readonly featuredArcOther: string;
+  /** The featured arc's scale ('individual'/'clan'/'faith'/'nation'/'war') —
+   * lets the default chronicle follow mode track the hottest storyline (ADR-0015). */
+  readonly featuredArcScale: string;
+  /** The featured arc's leading macro-structure id (realm/faith/clan), or -1. */
+  readonly featuredArcSubjectId: number;
   /** The Director's pacing suggestion (ticks-per-frame hint, Phase 4). */
   readonly pacing: number;
   /** The active seeded environmental pressure key ('none'/'drought'/'abundance'). */

@@ -13,6 +13,8 @@ import type { Disposable } from '../engine/lifecycle.js';
 import { SPEED_STEPS } from '../engine/time.js';
 import type { SpeedStep } from '../engine/time.js';
 import type { ColorMode } from '../render/renderer.js';
+import type { RenderView } from '../app/view.js';
+import type { FollowMode } from './follow.js';
 import { UI_STRINGS, formatSpeed, formatPercent, pressureLabel } from './strings.js';
 
 /** Callbacks the controls invoke in response to observer actions. */
@@ -24,6 +26,10 @@ export interface ControlCallbacks {
   onCopyWorld(): void;
   /** Toggle how beings are tinted (clan hue vs ideology hue), Phase 3. */
   onToggleColorMode(): void;
+  /** Switch the primary view: Mundo (cozy pixel) vs Datos (analytical), ADR-0015. */
+  onSetView(view: RenderView): void;
+  /** Set the chronicle follow mode (and clear any manual subject), ADR-0015. */
+  onSetFollowMode(mode: FollowMode): void;
 }
 
 /** The live values the bar displays. */
@@ -49,6 +55,10 @@ export interface ControlState {
   readonly headline: string;
   /** The active seeded environmental pressure key ('none'/'drought'/'abundance'). */
   readonly pressure: string;
+  /** The active primary view (Mundo/Datos), ADR-0015. */
+  readonly view: RenderView;
+  /** The active chronicle follow mode, ADR-0015. */
+  readonly followMode: FollowMode;
 }
 
 function button(label: string, className: string): HTMLButtonElement {
@@ -74,6 +84,8 @@ export class Controls implements Disposable {
   private readonly pauseButton: HTMLButtonElement;
   private readonly colorModeButton: HTMLButtonElement;
   private readonly speedButtons: Map<SpeedStep, HTMLButtonElement> = new Map();
+  private readonly viewButtons: Map<RenderView, HTMLButtonElement> = new Map();
+  private readonly followButtons: Map<FollowMode, HTMLButtonElement> = new Map();
   private readonly copyButton: HTMLButtonElement;
   private copyResetHandle: number | null = null;
 
@@ -116,6 +128,48 @@ export class Controls implements Disposable {
     this.colorModeButton = button(UI_STRINGS.colorByClan, 'arcadia-btn arcadia-colormode');
     this.colorModeButton.addEventListener('click', () => callbacks.onToggleColorMode());
     this.root.appendChild(this.colorModeButton);
+
+    // View switcher (ADR-0015): Mundo (cozy pixel) vs Datos (analytical).
+    const viewGroup = document.createElement('span');
+    viewGroup.className = 'arcadia-view-group';
+    const viewLabel = document.createElement('span');
+    viewLabel.className = 'arcadia-label';
+    viewLabel.textContent = `${UI_STRINGS.viewLabel}:`;
+    viewGroup.appendChild(viewLabel);
+    const views: [RenderView, string][] = [
+      ['mundo', UI_STRINGS.viewMundo],
+      ['datos', UI_STRINGS.viewDatos],
+    ];
+    for (const [view, label] of views) {
+      const b = button(label, 'arcadia-btn arcadia-view');
+      b.addEventListener('click', () => callbacks.onSetView(view));
+      this.viewButtons.set(view, b);
+      viewGroup.appendChild(b);
+    }
+    this.root.appendChild(viewGroup);
+
+    // Chronicle follow-mode switcher (ADR-0015): Todo / Civilización / Linaje /
+    // Individuo. Picking a mode clears any manual subject and lets the app
+    // resolve the subject (e.g. the Director's featured arc for Todo's default).
+    const followGroup = document.createElement('span');
+    followGroup.className = 'arcadia-follow-group';
+    const followLabel = document.createElement('span');
+    followLabel.className = 'arcadia-label';
+    followLabel.textContent = `${UI_STRINGS.followingLabel}:`;
+    followGroup.appendChild(followLabel);
+    const modes: [FollowMode, string][] = [
+      ['all', UI_STRINGS.followAll],
+      ['civilization', UI_STRINGS.followCivilization],
+      ['bloodline', UI_STRINGS.followBloodline],
+      ['individual', UI_STRINGS.followIndividual],
+    ];
+    for (const [mode, label] of modes) {
+      const b = button(label, 'arcadia-btn arcadia-follow');
+      b.addEventListener('click', () => callbacks.onSetFollowMode(mode));
+      this.followButtons.set(mode, b);
+      followGroup.appendChild(b);
+    }
+    this.root.appendChild(followGroup);
 
     this.seedValue = this.appendReadout(`${UI_STRINGS.seedLabel}:`, 'arcadia-seed');
     this.tickValue = this.appendReadout(`${UI_STRINGS.tickLabel}:`, 'arcadia-tick');
@@ -197,6 +251,12 @@ export class Controls implements Disposable {
           : UI_STRINGS.colorByClan;
     for (const [step, b] of this.speedButtons) {
       b.classList.toggle('arcadia-active', step === state.speed && !state.paused);
+    }
+    for (const [view, b] of this.viewButtons) {
+      b.classList.toggle('arcadia-active', view === state.view);
+    }
+    for (const [mode, b] of this.followButtons) {
+      b.classList.toggle('arcadia-active', mode === state.followMode);
     }
   }
 

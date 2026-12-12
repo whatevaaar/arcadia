@@ -686,3 +686,42 @@ body {
   border-radius: 4px;
   background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
+
+/* --- View switcher + follow-mode switcher (ADR-0015) --------------------- */
+.arcadia-view-group,
+.arcadia-follow-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.arcadia-view,
+.arcadia-follow {
+  font-size: 11px;
+}
+
+/* --- Chronicle pinned follow bar ("Siguiendo a ___" + soltar) ------------ */
+.arcadia-follow-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-bottom: 1px solid var(--border);
+}
+
+.arcadia-follow-text {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.arcadia-follow-release {
+  font-size: 10.5px;
+  padding: 2px 8px;
+  flex: 0 0 auto;
+}

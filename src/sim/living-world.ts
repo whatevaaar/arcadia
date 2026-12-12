@@ -165,6 +165,10 @@ export class LivingWorld implements SimLifecycle {
   private readonly world: World;
   private readonly masterRng: Rng;
   private readonly config: WorldConfig;
+  /** The world seed string. Projected to the read-model so the renderer can
+   * derive COSMETIC terrain deterministically (ADR-0015). Plain metadata — it
+   * is NOT folded into the world hash and never read by any sim system. */
+  private readonly seed: string;
   private readonly grid: SpatialHash;
   private readonly events: EventLog;
   private readonly phonologies: Phonology[] = [];
@@ -235,6 +239,7 @@ export class LivingWorld implements SimLifecycle {
 
   constructor(seed: string, config: WorldConfig = DEFAULT_WORLD_CONFIG) {
     this.config = config;
+    this.seed = seed;
     this.masterRng = Rng.fromSeed(seed);
     this.world = new World(config.maxBeings + config.resourceNodes + 8);
     this.grid = new SpatialHash(config.worldWidth, config.worldHeight, config.cellSize);
@@ -2421,10 +2426,13 @@ export class LivingWorld implements SimLifecycle {
   projectReadModel(): WorldReadModel {
     const px = this.world.column('position', 'x') as Float64Array;
     const py = this.world.column('position', 'y') as Float64Array;
+    const vx = this.world.column('velocity', 'vx') as Float64Array;
     const radius = this.world.column('visual', 'radius') as Float64Array;
     const hue = this.world.column('visual', 'hue') as Float64Array;
     const vkind = this.world.column('visual', 'kind') as Uint32Array;
     const health = this.world.column('life', 'health') as Float64Array;
+    const ageCol = this.world.column('life', 'age') as Float64Array;
+    const lifespanCol = this.world.column('life', 'lifespan') as Float64Array;
     const resFood = this.world.column('resource', 'food') as Float64Array;
     const resMax = this.world.column('resource', 'max') as Float64Array;
 
@@ -2456,13 +2464,36 @@ export class LivingWorld implements SimLifecycle {
       // clan's polity), so the renderer can offer a color-by-nation mode.
       let polityId = -1;
       let polityHue = -1;
+      let isRuler = false;
       if (isBeing && clanId >= 0) {
         polityId = this.polities.polityIdOfClan(clanId);
         if (polityId >= 0) {
           const p = this.polities.polityById(polityId);
-          if (p !== undefined) polityHue = p.banner.hue;
+          if (p !== undefined) {
+            polityHue = p.banner.hue;
+            isRuler = p.rulerSlot === i;
+          }
         }
       }
+      // Cozy-pixel legibility (ADR-0015): size = age, crown = ruler, halo =
+      // prophet. All read directly from existing sim state; nothing is mutated,
+      // so the hashed world state is untouched (render-only projection).
+      let ageFrac = 0;
+      let juvenile = false;
+      let isProphet = false;
+      if (isBeing) {
+        const lifespan = Math.max(1, lifespanCol[i] as number);
+        ageFrac = clamp01((ageCol[i] as number) / lifespan);
+        juvenile = (ageCol[i] as number) < this.config.maturityAge;
+        if (ideologyId >= 0) {
+          const ideo = this.ideologies.ideologyById(ideologyId);
+          if (ideo !== undefined && ideo.prophetSlot === i) isProphet = true;
+        }
+      }
+      const facing = isBeing && (vx[i] as number) < 0 ? -1 : 1;
+      // Cosmetic resource variety (projection only): a stable look derived from
+      // the node's slot so the Mundo view can draw bushes/grain/water. Not sim.
+      const resourceLook = isBeing ? 0 : (Math.imul(i, 2654435761) >>> 0) % 3;
       entities.push({
         id: i,
         x: px[i] as number,
@@ -2477,6 +2508,12 @@ export class LivingWorld implements SimLifecycle {
         ideologyHue,
         polityId,
         polityHue,
+        ageFrac,
+        juvenile,
+        isRuler,
+        isProphet,
+        facing,
+        resourceLook: resourceLook as RenderEntity['resourceLook'],
       });
     });
 
@@ -2563,6 +2600,7 @@ export class LivingWorld implements SimLifecycle {
       tick: this.world.tick,
       worldWidth: this.config.worldWidth,
       worldHeight: this.config.worldHeight,
+      terrainSeed: this.seed,
       entities,
       clans,
       ideologies,
@@ -2580,6 +2618,8 @@ export class LivingWorld implements SimLifecycle {
       featuredArcKey: this.featuredArc.key,
       featuredArcSubject: this.featuredArc.subjectName,
       featuredArcOther: this.featuredArc.otherName,
+      featuredArcScale: this.featuredArc.scale,
+      featuredArcSubjectId: this.featuredArc.subjectId,
       pacing: this.pacing,
       pressure: this.pressure,
     };
@@ -2741,6 +2781,23 @@ export class LivingWorld implements SimLifecycle {
   /** The settlement whose footprint contains a world point, or -1 (for picking). */
   settlementAt(x: number, y: number): number {
     return this.settlements.settlementAt(x, y);
+  }
+
+  /**
+   * The member-clan ids and settlement ids of a realm, for the chronicle's
+   * "Civilización" follow mode (ADR-0015). Projection/read-only — it inspects
+   * derived structures and never mutates sim state. Settlements are attributed
+   * to the realm whose territory currently contains them.
+   */
+  realmScopeOf(polityId: number): { clanIds: number[]; settlementIds: number[] } {
+    const polity = this.polities.polityById(polityId);
+    if (polity === undefined) return { clanIds: [], settlementIds: [] };
+    const clanIds = polity.memberClans.slice();
+    const settlementIds: number[] = [];
+    for (const s of this.settlements.all) {
+      if (this.polityAt(s.x, s.y) === polityId) settlementIds.push(s.id);
+    }
+    return { clanIds, settlementIds };
   }
 
   private buildNationPage(polity: Polity): NationPage {

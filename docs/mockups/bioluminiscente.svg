@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" width="800" height="520" font-family="'Segoe UI',system-ui,sans-serif">
+  <defs>
+    <radialGradient id="bg" cx="0.5" cy="0.4" r="0.9">
+      <stop offset="0" stop-color="#121a2e"/><stop offset="1" stop-color="#070a16"/>
+    </radialGradient>
+    <filter id="glow" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="soft" x="-120%" y="-120%" width="340%" height="340%">
+      <feGaussianBlur stdDeviation="22"/>
+    </filter>
+    <radialGradient id="auroraR" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ff5d7a" stop-opacity="0.55"/><stop offset="1" stop-color="#ff5d7a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="auroraT" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#27e0c4" stop-opacity="0.5"/><stop offset="1" stop-color="#27e0c4" stop-opacity="0"/>
+    </radialGradient>
+    <symbol id="org" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="10" fill="currentColor" opacity="0.5" filter="url(#glow)"/>
+      <circle cx="12" cy="12" r="4.4" fill="#ffffff"/>
+      <circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.8"/>
+    </symbol>
+  </defs>
+
+  <rect width="800" height="460" fill="url(#bg)"/>
+  <!-- faint terrain contours -->
+  <path d="M0 300 Q200 270 400 300 T800 290" fill="none" stroke="#1d2a44" stroke-width="2" opacity="0.7"/>
+  <path d="M0 360 Q200 330 400 360 T800 350" fill="none" stroke="#17233a" stroke-width="2" opacity="0.7"/>
+  <!-- river of light -->
+  <path d="M-20 120 C 180 150 210 250 170 460" fill="none" stroke="#2b6ea0" stroke-width="30" opacity="0.25" filter="url(#soft)"/>
+  <path d="M-20 120 C 180 150 210 250 170 460" fill="none" stroke="#5fd0ff" stroke-width="2.4" opacity="0.8"/>
+  <!-- pond -->
+  <ellipse cx="110" cy="410" rx="90" ry="44" fill="#2b6ea0" opacity="0.3" filter="url(#soft)"/>
+
+  <!-- realm aurora -->
+  <ellipse cx="575" cy="280" rx="150" ry="120" fill="url(#auroraR)"/>
+  <!-- teal clan aura -->
+  <ellipse cx="215" cy="280" rx="110" ry="90" fill="url(#auroraT)"/>
+
+  <!-- forest = cluster of dim glowing spores -->
+  <g fill="#3bd47a">
+    <circle cx="520" cy="60" r="4" opacity="0.8" filter="url(#glow)"/>
+    <circle cx="570" cy="90" r="3" opacity="0.7" filter="url(#glow)"/>
+    <circle cx="630" cy="55" r="4.5" opacity="0.8" filter="url(#glow)"/>
+    <circle cx="690" cy="92" r="3" opacity="0.7" filter="url(#glow)"/>
+    <circle cx="660" cy="120" r="3.5" opacity="0.7" filter="url(#glow)"/>
+  </g>
+
+  <!-- capital: pulsing node with rings -->
+  <g transform="translate(575,300)">
+    <circle r="30" fill="#ff5d7a" opacity="0.25" filter="url(#soft)"/>
+    <circle r="22" fill="none" stroke="#ff8aa0" stroke-width="1" opacity="0.5"/>
+    <circle r="14" fill="none" stroke="#ff8aa0" stroke-width="1.2" opacity="0.7"/>
+    <circle r="7" fill="#ffffff" filter="url(#glow)"/>
+    <text x="0" y="46" text-anchor="middle" fill="#ffb3c2" font-size="12" letter-spacing="1" opacity="0.9">HASAEHAERN</text>
+  </g>
+
+  <!-- beings with trails -->
+  <g stroke="#ff5d7a" stroke-width="2.2" fill="none" opacity="0.5" stroke-linecap="round">
+    <path d="M500 350 q14 -8 24 -14"/><path d="M548 366 q16 -6 28 -12"/><path d="M604 344 q12 8 22 18"/>
+  </g>
+  <use href="#org" x="512" y="330" width="26" height="26" color="#ff5d7a"/>
+  <use href="#org" x="558" y="352" width="26" height="26" color="#ff5d7a"/>
+  <use href="#org" x="606" y="336" width="30" height="30" color="#ff5d7a"/>
+
+  <g stroke="#27e0c4" stroke-width="2.2" fill="none" opacity="0.5" stroke-linecap="round">
+    <path d="M180 262 q14 -6 24 -10"/><path d="M226 282 q14 -4 26 -8"/>
+  </g>
+  <use href="#org" x="190" y="250" width="26" height="26" color="#27e0c4"/>
+  <use href="#org" x="232" y="270" width="26" height="26" color="#27e0c4"/>
+  <use href="#org" x="202" y="300" width="22" height="22" color="#27e0c4"/>
+  <!-- faith halo -->
+  <circle cx="245" cy="283" r="16" fill="none" stroke="#a98bff" stroke-width="2" opacity="0.8" filter="url(#glow)"/>
+
+  <use href="#org" x="372" y="382" width="22" height="22" color="#ffb24a"/>
+
+  <!-- resources: pulsing orbs -->
+  <g>
+    <circle cx="300" cy="200" r="12" fill="#ffd36a" opacity="0.4" filter="url(#soft)"/>
+    <circle cx="300" cy="200" r="5" fill="#ffe59a" filter="url(#glow)"/>
+    <circle cx="252" cy="366" r="11" fill="#ffd36a" opacity="0.4" filter="url(#soft)"/>
+    <circle cx="252" cy="366" r="4.5" fill="#ffe59a" filter="url(#glow)"/>
+    <circle cx="420" cy="384" r="11" fill="#ffd36a" opacity="0.4" filter="url(#soft)"/>
+    <circle cx="420" cy="384" r="4.5" fill="#ffe59a" filter="url(#glow)"/>
+  </g>
+
+  <!-- caption -->
+  <rect y="460" width="800" height="60" fill="#0a0f1e"/>
+  <text x="18" y="488" fill="#9ad8ff" font-size="17" font-weight="700">BIOLUMINISCENTE — misterio y mucha vida</text>
+  <text x="18" y="508" fill="#9fb3cf" font-size="12.5">organismos que brillan con estelas · recursos que laten · territorio = aurora del reino · fe = halo · evoluciona el terrario actual</text>
+  <rect x="2" y="2" width="796" height="516" fill="none" stroke="#0a0f1e" stroke-width="4" rx="4"/>
+</svg>

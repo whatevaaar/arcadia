@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" width="800" height="520" font-family="'Segoe UI',system-ui,sans-serif">
+  <defs>
+    <linearGradient id="meadow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#a7e38f"/><stop offset="1" stop-color="#7fce86"/>
+    </linearGradient>
+    <linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7cd0f0"/><stop offset="1" stop-color="#53b4e4"/>
+    </linearGradient>
+    <radialGradient id="forest" cx="0.5" cy="0.4" r="0.7">
+      <stop offset="0" stop-color="#6fc06f"/><stop offset="1" stop-color="#4fa75f"/>
+    </radialGradient>
+    <symbol id="vchar" viewBox="0 0 24 26">
+      <ellipse cx="12" cy="24" rx="7" ry="1.8" fill="#00000018"/>
+      <ellipse cx="9" cy="22.5" rx="2.4" ry="1.6" fill="#00000022"/>
+      <ellipse cx="15" cy="22.5" rx="2.4" ry="1.6" fill="#00000022"/>
+      <path d="M12 2 C18 2 21 7 21 13 C21 20 17 23 12 23 C7 23 3 20 3 13 C3 7 6 2 12 2Z" fill="currentColor"/>
+      <path d="M12 13 C16 13 18.5 15 18.5 18 C18.5 21 15.5 22.5 12 22.5 C8.5 22.5 5.5 21 5.5 18 C5.5 15 8 13 12 13Z" fill="#ffffff" opacity="0.35"/>
+      <circle cx="12" cy="11.5" r="4.6" fill="#ffffff"/>
+      <circle cx="12.8" cy="12.2" r="2.4" fill="#2b2a33"/>
+      <circle cx="11.8" cy="11.1" r="0.9" fill="#ffffff"/>
+      <ellipse cx="7.5" cy="15.5" rx="1.6" ry="1" fill="#ffffff" opacity="0.5"/>
+    </symbol>
+    <symbol id="vtree" viewBox="0 0 24 28">
+      <ellipse cx="12" cy="26" rx="7" ry="1.6" fill="#00000018"/>
+      <rect x="10.6" y="18" width="2.8" height="8" rx="1.2" fill="#8a6239"/>
+      <circle cx="12" cy="12" r="10" fill="url(#forest)"/>
+      <circle cx="8" cy="9" r="3" fill="#8fd58c" opacity="0.6"/>
+    </symbol>
+  </defs>
+
+  <rect width="800" height="460" fill="url(#meadow)"/>
+  <!-- hills -->
+  <path d="M0 0 H330 Q210 90 0 78 Z" fill="#8fd58c" opacity="0.7"/>
+  <!-- river -->
+  <path d="M-30 120 C 180 150 210 250 170 460 L 90 460 C 150 270 120 190 -30 170 Z" fill="url(#water)"/>
+  <path d="M-30 125 C 180 155 205 250 172 440" stroke="#bfeaf9" stroke-width="3" fill="none" opacity="0.7"/>
+  <!-- pond -->
+  <ellipse cx="110" cy="410" rx="86" ry="42" fill="url(#water)"/>
+
+  <!-- realm territory + crest -->
+  <path d="M420 150 C620 120 710 210 700 290 C690 380 580 420 470 400 C390 385 390 250 420 150Z"
+        fill="#e24a5e" fill-opacity="0.13" stroke="#d23a4e" stroke-width="3"/>
+  <g transform="translate(560,168)">
+    <path d="M0 -16 C12 -16 15 -8 15 0 C15 11 8 16 0 20 C-8 16 -15 11 -15 0 C-15 -8 -12 -16 0 -16Z" fill="#d23a4e"/>
+    <path d="M0 -12 C9 -12 11 -6 11 0 C11 8 6 12 0 15 C-6 12 -11 8 -11 0 C-11 -6 -9 -12 0 -12Z" fill="#f4d35e" opacity="0.9"/>
+    <path d="M0 -6 l5 10 h-10 Z" fill="#9e2238"/>
+  </g>
+  <text x="560" y="205" text-anchor="middle" fill="#9e2238" font-size="14" font-weight="700" letter-spacing="0.5">Hasaehaern</text>
+
+  <!-- forest -->
+  <use href="#vtree" x="500" y="30" width="70" height="82"/>
+  <use href="#vtree" x="580" y="55" width="58" height="68"/>
+  <use href="#vtree" x="660" y="28" width="74" height="86"/>
+  <use href="#vtree" x="720" y="70" width="56" height="66"/>
+
+  <!-- capital: rounded buildings -->
+  <g transform="translate(575,300)">
+    <ellipse cx="0" cy="18" rx="80" ry="24" fill="#caa86a" opacity="0.45"/>
+    <g fill="#f0dcac" stroke="#c49a5c" stroke-width="2">
+      <rect x="-54" y="-18" width="30" height="34" rx="6"/>
+      <rect x="-16" y="-28" width="26" height="44" rx="6"/>
+      <rect x="22" y="-14" width="30" height="30" rx="6"/>
+    </g>
+    <rect x="-3" y="-28" width="6" height="10" fill="#c49a5c"/>
+    <path d="M-3 -40 l20 5 l-20 5 Z" fill="#d23a4e"/>
+    <rect x="-3" y="-42" width="4" height="16" fill="#8a6239"/>
+  </g>
+
+  <!-- beings -->
+  <use href="#vchar" x="512" y="332" width="40" height="44" color="#e24a5e"/>
+  <use href="#vchar" x="556" y="352" width="40" height="44" color="#e24a5e"/>
+  <use href="#vchar" x="600" y="336" width="44" height="48" color="#e24a5e"/>
+  <!-- ruler halo of status -->
+  <ellipse cx="520" cy="356" rx="8" ry="3" fill="#f4d35e" opacity="0.9"/>
+
+  <use href="#vchar" x="190" y="250" width="40" height="44" color="#30bda9"/>
+  <use href="#vchar" x="232" y="270" width="40" height="44" color="#30bda9"/>
+  <use href="#vchar" x="200" y="300" width="36" height="40" color="#30bda9"/>
+  <!-- faith halo on a teal being -->
+  <ellipse cx="252" cy="268" rx="13" ry="5" fill="none" stroke="#7a5cf0" stroke-width="2.5" opacity="0.85"/>
+
+  <use href="#vchar" x="370" y="380" width="36" height="40" color="#e0a24a"/>
+
+  <!-- resources: flat icons -->
+  <g transform="translate(300,200)">
+    <circle r="15" fill="#4fa75f"/><circle cx="-5" cy="-3" r="3.2" fill="#e24a5e"/><circle cx="4" cy="-4" r="3.2" fill="#e24a5e"/><circle cx="0" cy="4" r="3.2" fill="#e24a5e"/><circle cx="6" cy="3" r="3.2" fill="#e24a5e"/>
+  </g>
+  <g transform="translate(252,364)">
+    <circle r="14" fill="#4fa75f"/><circle cx="-4" cy="-2" r="3" fill="#e24a5e"/><circle cx="3" cy="-4" r="3" fill="#e24a5e"/><circle cx="2" cy="4" r="3" fill="#e24a5e"/>
+  </g>
+  <g transform="translate(420,384)" stroke="#d9a63c" stroke-width="3" stroke-linecap="round">
+    <path d="M-10 10 L-10 -8"/><path d="M0 10 L0 -11"/><path d="M10 10 L10 -8"/>
+    <path d="M-10 -8 l-4 -4 M-10 -8 l4 -4" stroke-width="2.4"/>
+    <path d="M0 -11 l-4 -4 M0 -11 l4 -4" stroke-width="2.4"/>
+  </g>
+
+  <!-- caption -->
+  <rect y="460" width="800" height="60" fill="#232a33"/>
+  <text x="18" y="488" fill="#bfe6ff" font-size="17" font-weight="700">VECTOR SUAVE — equilibrio, nitidez y rendimiento</text>
+  <text x="18" y="508" fill="#c6d2de" font-size="12.5">biomas con gradientes · personajes redondos de un ojo (squash &amp; stretch) · recursos como íconos · territorio translúcido + escudo · halo = fe</text>
+  <rect x="2" y="2" width="796" height="516" fill="none" stroke="#232a33" stroke-width="4" rx="4"/>
+</svg>

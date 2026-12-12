@@ -174,6 +174,12 @@ export class SmokeWorld implements SimLifecycle {
         ideologyHue: -1,
         polityId: -1,
         polityHue: -1,
+        ageFrac: 0,
+        juvenile: false,
+        isRuler: false,
+        isProphet: false,
+        facing: 1,
+        resourceLook: 0,
       });
     });
 
@@ -181,6 +187,7 @@ export class SmokeWorld implements SimLifecycle {
       tick: this.world.tick,
       worldWidth: this.config.worldWidth,
       worldHeight: this.config.worldHeight,
+      terrainSeed: '',
       entities,
       clans: [],
       ideologies: [],
@@ -198,6 +205,8 @@ export class SmokeWorld implements SimLifecycle {
       featuredArcKey: 'calm',
       featuredArcSubject: '',
       featuredArcOther: '',
+      featuredArcScale: 'individual',
+      featuredArcSubjectId: -1,
       pacing: 1,
       pressure: 'none',
     };
