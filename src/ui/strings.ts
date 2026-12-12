@@ -170,7 +170,142 @@ export const UI_STRINGS = {
   followRelease: 'soltar',
   followAuto: 'automático',
   followNobody: 'el mundo entero',
+
+  // --- Tanda 1: live subject panel ("ficha viva") --------------------------
+  fichaClose: 'cerrar',
+  fichaArchetype: 'arquetipo',
+  fichaRole: 'rol',
+  fichaMood: 'ánimo',
+  fichaIntent: 'ahora',
+  fichaBeliefs: 'creencias',
+  fichaConviction: 'fervor',
+  fichaFaith: 'fe',
+  fichaRelations: 'relaciones',
+  fichaNoRelations: 'aún sin lazos importantes',
+  fichaThread: 'su hilo',
+  fichaNoThread: 'aún sin sucesos',
+  fichaLineage: 'linaje',
+  fichaNoLineage: 'sin ascendencia ni descendencia conocida',
+  fichaAncestors: 'antepasados',
+  fichaDescendants: 'descendientes',
+  fichaTabIndividual: 'individuo',
+  fichaTabRealm: 'civilización',
+  fichaTabLineage: 'linaje',
+  fichaLiveTag: 'en vivo',
+
+  // --- Tanda 1: legend / symbol key ----------------------------------------
+  legendTitle: 'leyenda',
+  legendColors: 'colores',
+  legendColorClan: 'color = clan',
+  legendColorFaith: 'color = credo',
+  legendColorRealm: 'color = reino',
+  legendGlyphs: 'símbolos',
+  legendArchetypes: 'arquetipos',
+  legendToggle: 'leyenda',
+  onboardingHint: 'Rueda para acercar · arrastra para desplazar · clic en un ser para seguirlo',
+
+  // --- Tanda 1: search / jump-to -------------------------------------------
+  searchPlaceholder: 'buscar ser, clan o reino…',
+  searchNoResults: 'sin coincidencias',
+  searchTitle: 'buscar',
+
+  // --- Tanda 1: minimap ----------------------------------------------------
+  minimapTitle: 'mapa',
+
+  // --- Tanda 1: relationship lines toggle ----------------------------------
+  relationLinesOn: 'lazos: sí',
+  relationLinesOff: 'lazos: no',
 } as const;
+
+/** Spanish labels for the derived personality archetypes (Tanda 1). */
+export const ARCHETYPE_LABELS: Readonly<Record<string, string>> = {
+  zealot: 'El Zelote',
+  warlord: 'El Caudillo',
+  sage: 'El Sabio',
+  wanderer: 'El Errante',
+  matriarch: 'La Matriarca',
+  firebrand: 'El Agitador',
+  loyalist: 'El Leal',
+  hermit: 'El Ermitaño',
+  schemer: 'El Intrigante',
+  peacemaker: 'El Pacificador',
+  everyperson: 'Alma común',
+};
+
+/** An archetype label by key, with a fallback. */
+export function archetypeLabel(key: string): string {
+  return ARCHETYPE_LABELS[key] ?? 'Alma común';
+}
+
+/** Spanish adjectives for the derived descriptive traits (Tanda 1). */
+export const TRAIT_LABELS: Readonly<Record<string, string>> = {
+  ambitious: 'ambiciosa',
+  humble: 'humilde',
+  devout: 'piadosa',
+  impious: 'impía',
+  loyal: 'leal',
+  disloyal: 'desleal',
+  fierce: 'feroz',
+  gentle: 'apacible',
+  curious: 'curiosa',
+  incurious: 'conforme',
+  gregarious: 'sociable',
+  solitary: 'solitaria',
+};
+
+/** A trait label by key, with a fallback. */
+export function traitLabel(key: string): string {
+  return TRAIT_LABELS[key] ?? key;
+}
+
+/** Spanish labels for the derived social roles (Tanda 1). */
+export const ROLE_LABELS: Readonly<Record<string, string>> = {
+  ruler: 'gobernante',
+  prophet: 'profeta',
+  heretic: 'hereje',
+  martyrToBe: 'mártir en potencia',
+  clanLeader: 'líder de clan',
+  elder: 'anciana',
+  firebrand: 'agitadora',
+  commoner: 'sin rango',
+};
+
+/** A role label by key, with a fallback. */
+export function roleLabel(key: string): string {
+  return ROLE_LABELS[key] ?? 'sin rango';
+}
+
+/** Spanish labels for the derived moods (Tanda 1). */
+export const MOOD_LABELS: Readonly<Record<string, string>> = {
+  starving: 'hambrienta',
+  weary: 'exhausta',
+  afraid: 'temerosa',
+  amorous: 'anhelante',
+  lonely: 'solitaria',
+  ambitious: 'anhela estatus',
+  content: 'serena',
+};
+
+/** A mood label by key, with a fallback. */
+export function moodLabel(key: string): string {
+  return MOOD_LABELS[key] ?? 'serena';
+}
+
+/** Spanish labels for the typed relationship kinds (Tanda 1). */
+export const RELATION_LABELS: Readonly<Record<string, string>> = {
+  parent: 'progenitor',
+  child: 'descendiente',
+  mate: 'pareja',
+  kin: 'pariente de clan',
+  clanLeader: 'líder de clan',
+  rival: 'rival',
+  friend: 'allegada',
+};
+
+/** A relationship-kind label by key, with a fallback. */
+export function relationLabel(key: string): string {
+  return RELATION_LABELS[key] ?? key;
+}
 
 /** Spanish labels for the heritable genes (display order matches GENE_KEYS). */
 export const GENE_LABELS: Readonly<Record<GeneKey, string>> = {

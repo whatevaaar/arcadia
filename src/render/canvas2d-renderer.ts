@@ -10,9 +10,20 @@
 // and current snapshots. It never mutates sim state. The real clock is NOT used
 // here for state — only `alpha` (passed in) drives interpolation.
 
-import type { Camera, ColorMode, PickResult, Renderer, Viewport } from './renderer.js';
+import type {
+  Camera,
+  ColorMode,
+  PickResult,
+  Renderer,
+  RenderOverlay,
+  Viewport,
+} from './renderer.js';
 import type { RenderEntity, WorldReadModel } from './read-model.js';
 import { DrawKind } from './read-model.js';
+import { lodBandForZoom, LodBand, computeViewBounds, isVisible } from './lod.js';
+import { drawRelationLines } from './relation-draw.js';
+import { pressureTint, tintToCss } from '../world-cosmetic/pressure-tint.js';
+import type { PressureKey } from '../world-cosmetic/pressure-tint.js';
 
 const BACKGROUND = '#0a0e14'; // "scientific terrarium": dark background.
 const GRID_COLOR = 'rgba(255, 255, 255, 0.04)';
@@ -61,7 +72,13 @@ export class Canvas2DRenderer implements Renderer {
     canvas.style.height = `${viewport.height}px`;
   }
 
-  drawWorld(prev: WorldReadModel, current: WorldReadModel, camera: Camera, alpha: number): void {
+  drawWorld(
+    prev: WorldReadModel,
+    current: WorldReadModel,
+    camera: Camera,
+    alpha: number,
+    overlay?: RenderOverlay,
+  ): void {
     const ctx = this.ctx;
     if (ctx === null) return;
     const { width, height, dpr } = this.viewport;
@@ -75,8 +92,31 @@ export class Canvas2DRenderer implements Renderer {
     // the viewport center, then scale by zoom.
     const originX = width / 2 - camera.centerX * camera.zoom;
     const originY = height / 2 - camera.centerY * camera.zoom;
+    const band = lodBandForZoom(camera.zoom);
+    const bounds = computeViewBounds(
+      camera.centerX,
+      camera.centerY,
+      camera.zoom,
+      width,
+      height,
+      40,
+    );
 
     this.drawGrid(ctx, current, camera, originX, originY);
+
+    // Director's seeded pressure: a cosmetic drought/abundance tint (Datos too).
+    if (overlay !== undefined && overlay.pressure !== 'none' && overlay.pressureAmount > 0) {
+      const tint = pressureTint(overlay.pressure as PressureKey, overlay.pressureAmount);
+      if (tint.overlay.a > 0) {
+        ctx.fillStyle = tintToCss(tint);
+        ctx.fillRect(
+          originX,
+          originY,
+          current.worldWidth * camera.zoom,
+          current.worldHeight * camera.zoom,
+        );
+      }
+    }
 
     // Pass 0a: polity borders + banners (Phase 4), drawn UNDER clan tints as bold
     // outlined realms so a nation reads distinctly from its member clans.
@@ -89,27 +129,37 @@ export class Canvas2DRenderer implements Renderer {
     // Pass 0c: war indicators (Phase 4): contested lines between warring realms.
     this.drawWars(ctx, current, camera, originX, originY);
 
-    // Pass 1: resource nodes (drawn under beings). Squares, size/brightness by
-    // fill level, so a depleted node reads dim and a full node glows.
-    for (const entity of current.entities) {
-      if (entity.kind !== DrawKind.Resource) continue;
-      const screenX = originX + entity.x * camera.zoom;
-      const screenY = originY + entity.y * camera.zoom;
-      const fill = 0.25 + entity.vitality * 0.75;
-      const size = Math.max(2, entity.radius * camera.zoom * (0.6 + entity.vitality * 0.8));
-      const light = 24 + entity.vitality * 34;
-      ctx.fillStyle = `hsl(${entity.hue.toFixed(1)}, 55%, ${light.toFixed(0)}%)`;
-      ctx.globalAlpha = fill;
-      ctx.fillRect(screenX - size / 2, screenY - size / 2, size, size);
+    // On-demand relationship lines (under resources/beings) when following a being.
+    if (overlay !== undefined && overlay.relationLines.length > 0) {
+      drawRelationLines(ctx, overlay.relationLines, camera, originX, originY);
     }
-    ctx.globalAlpha = 1;
+
+    // Pass 1: resource nodes (drawn under beings). Squares, size/brightness by
+    // fill level, so a depleted node reads dim and a full node glows. Culled +
+    // hidden at macro zoom.
+    if (band !== LodBand.Macro) {
+      for (const entity of current.entities) {
+        if (entity.kind !== DrawKind.Resource) continue;
+        if (!isVisible(entity.x, entity.y, entity.radius + 4, bounds)) continue;
+        const screenX = originX + entity.x * camera.zoom;
+        const screenY = originY + entity.y * camera.zoom;
+        const fill = 0.25 + entity.vitality * 0.75;
+        const size = Math.max(2, entity.radius * camera.zoom * (0.6 + entity.vitality * 0.8));
+        const light = 24 + entity.vitality * 34;
+        ctx.fillStyle = `hsl(${entity.hue.toFixed(1)}, 55%, ${light.toFixed(0)}%)`;
+        ctx.globalAlpha = fill;
+        ctx.fillRect(screenX - size / 2, screenY - size / 2, size, size);
+      }
+      ctx.globalAlpha = 1;
+    }
 
     // Pass 2: beings. Circles, interpolated position, brightness by health, with
     // a subtle "breathing" scale so they feel alive, and a ring for the Director
     // highlight. The breathing is a phase of (tick + alpha) per entity id — no
-    // wall clock, so it stays within the render seam.
+    // wall clock, so it stays within the render seam. Offscreen beings are culled.
     for (const entity of current.entities) {
       if (entity.kind !== DrawKind.Being) continue;
+      if (!isVisible(entity.x, entity.y, entity.radius + 4, bounds)) continue;
       const before = findEntity(prev, entity.id);
       const x = before === undefined ? entity.x : lerp(before.x, entity.x, alpha);
       const y = before === undefined ? entity.y : lerp(before.y, entity.y, alpha);
@@ -156,6 +206,12 @@ export class Canvas2DRenderer implements Renderer {
     // Pass 3: settlement/city markers (Phase 4), drawn OVER beings so a city
     // reads as a landmark. Size + shape grow with tier; a sacked settlement burns.
     this.drawSettlements(ctx, current, camera, originX, originY);
+
+    // Pass 4: ephemeral event/affect/clash glyphs OVER everything (hidden at macro).
+    if (overlay !== undefined) {
+      const nowMs = performance.now();
+      overlay.glyphs.draw(ctx, camera, originX, originY, nowMs);
+    }
   }
 
   /** Draw polity borders + banner + capital marker (Phase 4). A realm is a bold

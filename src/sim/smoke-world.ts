@@ -180,6 +180,9 @@ export class SmokeWorld implements SimLifecycle {
         isProphet: false,
         facing: 1,
         resourceLook: 0,
+        actionId: -1,
+        archetype: -1,
+        aggression: 0,
       });
     });
 

@@ -67,6 +67,17 @@ export interface RenderEntity {
   readonly facing: number;
   /** For resources: the cosmetic variety look. Ignored for beings. */
   readonly resourceLook: ResourceLook;
+  // --- Tanda 1 legibility fields (ADR-0016, projection-only) -----------------
+  /** The being's current action id (utility-AI ACTIONS index) — drives AFFECT
+   * micro-animation cues (tremble when fleeing, zzz when resting). -1 for a
+   * resource. Render-time only; a read of existing sim state (not hashed). */
+  readonly actionId: number;
+  /** The being's derived personality archetype id (ARCHETYPE_KEYS index), or -1
+   * for a resource — a subtle badge + the ficha. Projection-only. */
+  readonly archetype: number;
+  /** The being's aggression gene [0,1], for a red flash on conflict/aggression
+   * affect cues. 0 for a resource. Projection-only (not hashed). */
+  readonly aggression: number;
 }
 
 /** A derived ideology's render projection: a legend entry + mark (Phase 3). */

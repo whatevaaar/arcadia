@@ -56,6 +56,14 @@ import type {
   EnvironmentalPressure,
 } from './director.js';
 import type { BeingBiography } from './biography.js';
+import { assembleSubjectPanel } from './subject-panel.js';
+import type { SubjectPanel } from './subject-panel.js';
+import { classifyArchetype, archetypeId } from './archetype.js';
+import { buildDynasty } from './dynasty.js';
+import type { Dynasty } from './dynasty.js';
+import type { SearchEntity } from './search.js';
+import type { RelationLine } from './relation-lines.js';
+import { buildRelationLines } from './relation-lines.js';
 import { AffinityGraph, affinityIncrement, geneDistanceL1 } from './affinity.js';
 import { buildGraph, detectCommunities } from './community.js';
 import { ClanRegistry } from './society.js';
@@ -2494,6 +2502,19 @@ export class LivingWorld implements SimLifecycle {
       // Cosmetic resource variety (projection only): a stable look derived from
       // the node's slot so the Mundo view can draw bushes/grain/water. Not sim.
       const resourceLook = isBeing ? 0 : (Math.imul(i, 2654435761) >>> 0) % 3;
+      // Tanda-1 legibility (projection-only): current action (for affect cues),
+      // derived archetype (subtle badge), aggression (red-flash). All READ from
+      // existing columns; nothing mutated, so the hashed world state is untouched.
+      let actionIdx = -1;
+      let archetypeIdx = -1;
+      let aggression = 0;
+      if (isBeing) {
+        actionIdx = this.world.getFast('life', 'action', i) | 0;
+        aggression = this.world.getFast('genes', 'aggression', i);
+        const geneVec: Record<GeneKey, number> = {} as Record<GeneKey, number>;
+        for (const g of GENE_KEYS) geneVec[g] = this.world.getFast('genes', g, i);
+        archetypeIdx = archetypeId(classifyArchetype(geneVec));
+      }
       entities.push({
         id: i,
         x: px[i] as number,
@@ -2514,6 +2535,9 @@ export class LivingWorld implements SimLifecycle {
         isProphet,
         facing,
         resourceLook: resourceLook as RenderEntity['resourceLook'],
+        actionId: actionIdx,
+        archetype: archetypeIdx,
+        aggression,
       });
     });
 
@@ -2648,19 +2672,36 @@ export class LivingWorld implements SimLifecycle {
     const conviction = this.world.getFast('belief', 'conviction', slot);
     const ideologyId = this.ideologies.ideologyIdOf(slot);
     const ideology = ideologyId >= 0 ? this.ideologies.ideologyById(ideologyId) : undefined;
-    // Strongest social ties: resolve partner names + whether they are clanmates.
+    // The clan's leader (top-salience member), for relationship typing (Tanda 1).
+    const clanLeaderSlot = clanId >= 0 ? this.rulerOfClans([clanId]).slot : -1;
+    // Strongest social ties: resolve partner names + whether they are clanmates,
+    // plus the Tanda-1 enrichment (partner slot, clan-leader, feuding-rival) so the
+    // live ficha can TYPE and rank relationships (all projection-only).
     const ties = this.affinity
       .tiesOf(slot)
-      .slice(0, 5)
+      .slice(0, 6)
       .map((t) => {
         const partner = this.records[t.other];
+        const otherClan = this.clans.clanIdOf(t.other);
+        const isRival =
+          clanId >= 0 &&
+          otherClan >= 0 &&
+          otherClan !== clanId &&
+          this.clans.rivalryBetween(clanId, otherClan) > 0;
         return {
+          slot: t.other,
           name: partner?.name ?? '',
           weight: t.weight,
-          sameClan: clanId >= 0 && this.clans.clanIdOf(t.other) === clanId,
+          sameClan: clanId >= 0 && otherClan === clanId,
+          isClanLeader: t.other === clanLeaderSlot,
+          isRival,
         };
       })
       .filter((t) => t.name !== '');
+    // Is this being its clan's leader? Is its faith a tiny splinter (heretic)?
+    const isClanLeader = clanLeaderSlot === slot;
+    const inSplinterFaith =
+      ideology !== undefined && ideology.members.length > 0 && ideology.members.length <= 3;
     return {
       slot,
       name: rec.name,
@@ -2689,7 +2730,120 @@ export class LivingWorld implements SimLifecycle {
       polityId,
       polityName: polity?.name ?? '',
       isRuler: polity !== undefined && polity.rulerSlot === slot,
+      isClanLeader,
+      inSplinterFaith,
     };
+  }
+
+  /**
+   * Assemble the LIVE subject panel ("ficha viva") for a being (Tanda 1). A
+   * projection-only derivation: it reuses the biography projection and derives the
+   * archetype/role/mood + ranked relationships (subject-panel.ts). Returns null if
+   * the slot is not a living being. Never mutates sim state (ADR-0016).
+   */
+  subjectPanelOf(slot: number): SubjectPanel | null {
+    const bio = this.biographyOf(slot);
+    if (bio === null) return null;
+    const ties = bio.ties.map((t) => ({
+      slot: t.slot,
+      name: t.name,
+      weight: t.weight,
+      sameClan: t.sameClan,
+      isClanLeader: t.isClanLeader,
+      isRival: t.isRival,
+    }));
+    return assembleSubjectPanel(bio, {
+      ties,
+      events: this.events.recent(),
+      isClanLeader: bio.isClanLeader,
+      inSplinterFaith: bio.inSplinterFaith,
+    });
+  }
+
+  /** Build the compact dynasty (lineage) tree around a being (Tanda 1). */
+  dynastyOf(slot: number): Dynasty | null {
+    if (!this.world.isSlotAlive(slot) || this.records[slot] === undefined) return null;
+    return buildDynasty(slot, this.events.recent());
+  }
+
+  /**
+   * The on-demand relationship LINES for a followed being (Tanda 1): segments to
+   * its key relations (kin/mate/rivals), in world space. Projection-only; the
+   * renderer styles them by kind/strength. Returns [] if the slot is not a being.
+   */
+  relationLinesOf(slot: number): RelationLine[] {
+    const panel = this.subjectPanelOf(slot);
+    if (panel === null) return [];
+    const px = this.world.column('position', 'x') as Float64Array;
+    const py = this.world.column('position', 'y') as Float64Array;
+    const self = { x: px[slot] as number, y: py[slot] as number };
+    return buildRelationLines(slot, self.x, self.y, panel.relationships, (other) => {
+      if (!this.world.isSlotAlive(other) || this.records[other] === undefined) return null;
+      return { x: px[other] as number, y: py[other] as number };
+    });
+  }
+
+  /**
+   * A flat, searchable index of named, positioned entities (beings, clans,
+   * realms, settlements) for the search / jump-to feature (Tanda 1). Projection-
+   * only; recomputed on demand. Beings are included by name so "jump to X" works.
+   */
+  searchIndex(): SearchEntity[] {
+    const out: SearchEntity[] = [];
+    const px = this.world.column('position', 'x') as Float64Array;
+    const py = this.world.column('position', 'y') as Float64Array;
+    for (let slot = 0; slot < this.records.length; slot++) {
+      const rec = this.records[slot];
+      if (rec === undefined) continue;
+      if (!this.world.isSlotAlive(slot)) continue;
+      out.push({
+        kind: 'being',
+        id: slot,
+        name: rec.name,
+        x: px[slot] as number,
+        y: py[slot] as number,
+        weight: 1 + rec.offspring,
+      });
+    }
+    for (const c of this.clans.all) {
+      out.push({
+        kind: 'clan',
+        id: c.id,
+        name: c.name,
+        x: c.centroidX,
+        y: c.centroidY,
+        weight: c.members.length,
+      });
+    }
+    for (const p of this.polities.all) {
+      out.push({
+        kind: 'realm',
+        id: p.id,
+        name: p.name,
+        x: p.centroidX,
+        y: p.centroidY,
+        weight: p.population,
+      });
+    }
+    for (const s of this.settlements.all) {
+      out.push({
+        kind: 'settlement',
+        id: s.id,
+        name: s.name,
+        x: s.x,
+        y: s.y,
+        weight: s.population,
+      });
+    }
+    return out;
+  }
+
+  /** The world-space position of a being slot (for the camera jump-to). */
+  positionOf(slot: number): { x: number; y: number } | null {
+    if (!this.world.isSlotAlive(slot) || this.records[slot] === undefined) return null;
+    const px = this.world.column('position', 'x') as Float64Array;
+    const py = this.world.column('position', 'y') as Float64Array;
+    return { x: px[slot] as number, y: py[slot] as number };
   }
 
   /** Build a clan saga for a given clan id, or null if the clan is unknown. */

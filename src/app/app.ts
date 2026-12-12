@@ -17,11 +17,16 @@
 import { LivingWorld } from '../sim/living-world.js';
 import { Canvas2DRenderer } from '../render/canvas2d-renderer.js';
 import { CozyPixelRenderer } from '../render/cozy-pixel-renderer.js';
-import type { Renderer, Camera, Viewport, ColorMode } from '../render/renderer.js';
+import type { Renderer, Camera, Viewport, ColorMode, RenderOverlay } from '../render/renderer.js';
 import type { WorldReadModel } from '../render/read-model.js';
 import { DrawKind } from '../render/read-model.js';
+import { GlyphLayer } from '../render/glyph-layer.js';
+import { glyphForEvent, glyphForAction, CLASH_GLYPH } from '../render/glyphs.js';
+import { targetTintAmount } from '../world-cosmetic/pressure-tint.js';
 import type { RenderView } from './view.js';
 import { DEFAULT_VIEW } from './view.js';
+import { CameraController, fitZoom } from './camera-controller.js';
+import type { CameraTarget } from './camera-controller.js';
 import { Controls } from '../ui/controls.js';
 import { ChroniclePanel } from '../ui/chronicle-panel.js';
 import type { ChronicleLine } from '../ui/chronicle-panel.js';
@@ -34,7 +39,14 @@ import { IdeologyDrawer } from '../ui/ideology-drawer.js';
 import { IdeologyLegend } from '../ui/ideology-legend.js';
 import { NationDrawer } from '../ui/nation-drawer.js';
 import { SettlementDrawer } from '../ui/settlement-drawer.js';
-import { featuredArcHeadline } from '../ui/strings.js';
+import { FichaPanel } from '../ui/ficha-panel.js';
+import { LegendPanel } from '../ui/legend-panel.js';
+import { SearchBox } from '../ui/search-box.js';
+import { Minimap } from '../ui/minimap.js';
+import { Tooltip } from '../ui/tooltip.js';
+import { searchEntities } from '../sim/search.js';
+import type { SearchHit } from '../sim/search.js';
+import { UI_STRINGS, featuredArcHeadline, archetypeLabel, roleLabel } from '../ui/strings.js';
 import { renderEvent, isDramatic } from '../narrative/chronicler.js';
 import type { ChronicleOptions } from '../narrative/chronicler.js';
 import { FIXED_DT, SIM_HZ } from '../engine/time.js';
@@ -85,6 +97,24 @@ const EMPTY_MODEL: WorldReadModel = {
  * at 30 Hz; we show ages in in-world years where ~1 year is a readable span. */
 const TICKS_PER_YEAR = SIM_HZ * 12; // 12 real seconds of sim per displayed year
 
+/** Shared empty relation-line array (avoids per-frame allocation when not following). */
+const EMPTY_LINES: RenderOverlay['relationLines'] = [];
+
+/** The utility-AI action name for a projected action id (for affect glyphs). */
+const ACTION_NAMES = [
+  'wander',
+  'forage',
+  'eat',
+  'rest',
+  'flee',
+  'seekMate',
+  'reproduce',
+  'socialize',
+] as const;
+function actionName(id: number): string {
+  return ACTION_NAMES[id] ?? 'wander';
+}
+
 export class App {
   private readonly container: HTMLElement;
   private readonly bootstrap: Bootstrap;
@@ -99,6 +129,29 @@ export class App {
   private nationDrawer: NationDrawer;
   private settlementDrawer: SettlementDrawer;
   private legend: IdeologyLegend;
+  // --- Tanda 1 UI + render-time state ---------------------------------------
+  private ficha: FichaPanel;
+  private symbolKey: LegendPanel;
+  private search: SearchBox;
+  private minimap: Minimap;
+  private tooltip: Tooltip;
+  private readonly camera2: CameraController = new CameraController();
+  private readonly glyphs: GlyphLayer = new GlyphLayer();
+  /** The highest event id already turned into a glyph (so each spawns once). */
+  private lastGlyphEventId = -1;
+  /** Eased pressure-tint amount [0,1] (render clock), for a gradual shift. */
+  private pressureAmount = 0;
+  /** Whether to draw relationship lines for the followed being (toggle). */
+  private showRelationLines = true;
+  /** The last screen mouse position (for hover tooltips). */
+  private mouseX = 0;
+  private mouseY = 0;
+  private mouseInside = false;
+  /** Pointer-drag pan state. */
+  private panPointerId = -1;
+  private panLastX = 0;
+  private panLastY = 0;
+  private panMoved = false;
   private loop: Loop;
 
   private seed: string;
@@ -129,10 +182,6 @@ export class App {
   private followModePref: FollowMode = 'all';
   /** True once the user has manually pinned a subject (click or non-Todo mode). */
   private manualFollow = false;
-  /** A smoothed camera for follow (so the view glides, not snaps). */
-  private camCenterX = 0;
-  private camCenterY = 0;
-  private camInit = false;
   private chronicleOpts: ChronicleOptions;
 
   private prevModel: WorldReadModel = EMPTY_MODEL;
@@ -170,6 +219,7 @@ export class App {
       onToggleColorMode: () => this.toggleColorMode(),
       onSetView: (v) => this.setView(v),
       onSetFollowMode: (m) => this.setFollowMode(m),
+      onToggleRelationLines: () => this.toggleRelationLines(),
     });
 
     this.chronicle = new ChroniclePanel(container, {
@@ -239,6 +289,27 @@ export class App {
       onOpenIdeology: (ideologyId) => this.openIdeology(ideologyId),
     });
 
+    // --- Tanda 1 UI: ficha viva, legend/symbol key, search, minimap, tooltip ---
+    this.ficha = new FichaPanel(
+      container,
+      {
+        onClose: () => this.closeFicha(),
+        onJumpBeing: (slot) => this.jumpToBeing(slot),
+        onOpenRealm: (polityId) => this.openNation(polityId),
+      },
+      this.chronicleOpts,
+      TICKS_PER_YEAR,
+    );
+    this.symbolKey = new LegendPanel(container);
+    this.search = new SearchBox(container, {
+      onQuery: (q) => this.runSearch(q),
+      onJump: (hit) => this.jumpToSearchHit(hit),
+    });
+    this.minimap = new Minimap(container, {
+      onJumpWorld: (x, y) => this.jumpToWorld(x, y),
+    });
+    this.tooltip = new Tooltip(container);
+
     this.loop = new Loop({
       tick: () => this.tick(),
       render: (alpha) => this.render(alpha),
@@ -249,8 +320,80 @@ export class App {
     this.container.addEventListener('click', this.onCanvasClick);
     window.addEventListener('resize', this.onResize);
 
+    // --- Tanda 1 camera input: wheel zoom, drag/pinch pan, hover (render-layer) ---
+    this.container.addEventListener('wheel', this.onWheel, { passive: false });
+    this.container.addEventListener('pointerdown', this.onPointerDown);
+    this.container.addEventListener('pointermove', this.onPointerMove);
+    this.container.addEventListener('pointerup', this.onPointerUp);
+    this.container.addEventListener('pointercancel', this.onPointerUp);
+    this.container.addEventListener('pointerleave', this.onPointerLeave);
+
     this.refreshControls();
   }
+
+  // --- Tanda 1 camera input handlers (render-layer; never touch sim) ----------
+
+  /** True when a DOM event target is part of the UI chrome (ignore for map input). */
+  private isChrome(target: EventTarget | null): boolean {
+    const el = target as HTMLElement | null;
+    if (el === null) return false;
+    return el.closest('.arcadia-canvas') === null;
+  }
+
+  private readonly onWheel = (ev: WheelEvent): void => {
+    if (this.isChrome(ev.target)) return;
+    ev.preventDefault();
+    const rect = this.container.getBoundingClientRect();
+    const sx = ev.clientX - rect.left;
+    const sy = ev.clientY - rect.top;
+    const vp = this.viewport();
+    // Ctrl+wheel is a trackpad pinch gesture in most browsers → treat as pinch.
+    if (ev.ctrlKey) {
+      const scale = Math.exp(-ev.deltaY * 0.01);
+      this.camera2.applyPinchZoom(scale, sx, sy, vp.width, vp.height);
+    } else {
+      this.camera2.applyWheelZoom(ev.deltaY, sx, sy, vp.width, vp.height);
+    }
+    // Taking manual camera control detaches the follow-camera (but NOT the
+    // chronicle follow subject): the owner can scroll freely and "soltar" resumes.
+  };
+
+  private readonly onPointerDown = (ev: PointerEvent): void => {
+    if (this.isChrome(ev.target)) return;
+    if (ev.button !== 0) return;
+    this.panPointerId = ev.pointerId;
+    this.panLastX = ev.clientX;
+    this.panLastY = ev.clientY;
+    this.panMoved = false;
+    this.camera2.beginPan();
+  };
+
+  private readonly onPointerMove = (ev: PointerEvent): void => {
+    const rect = this.container.getBoundingClientRect();
+    this.mouseX = ev.clientX - rect.left;
+    this.mouseY = ev.clientY - rect.top;
+    this.mouseInside = !this.isChrome(ev.target);
+    if (this.panPointerId === ev.pointerId) {
+      const dx = ev.clientX - this.panLastX;
+      const dy = ev.clientY - this.panLastY;
+      if (dx * dx + dy * dy > 9) this.panMoved = true;
+      this.panLastX = ev.clientX;
+      this.panLastY = ev.clientY;
+      this.camera2.applyPan(dx, dy);
+    }
+  };
+
+  private readonly onPointerUp = (ev: PointerEvent): void => {
+    if (this.panPointerId === ev.pointerId) {
+      this.panPointerId = -1;
+      this.camera2.endPan();
+    }
+  };
+
+  private readonly onPointerLeave = (): void => {
+    this.mouseInside = false;
+    this.tooltip.hide();
+  };
 
   /** Start the render/sim loop. */
   start(): void {
@@ -297,7 +440,10 @@ export class App {
     this.followSubject = FOLLOW_ALL;
     this.followModePref = 'all';
     this.manualFollow = false;
-    this.camInit = false;
+    this.camera2.reset();
+    this.glyphs.clear();
+    this.lastGlyphEventId = -1;
+    this.pressureAmount = 0;
     this.chronicle.clear();
     this.biography.hide();
     this.saga.hide();
@@ -305,6 +451,9 @@ export class App {
     this.nationDrawer.hide();
     this.settlementDrawer.hide();
     this.legend.clear();
+    this.ficha.hide();
+    this.search.clear();
+    this.tooltip.hide();
     this.refreshControls();
   }
 
@@ -327,7 +476,92 @@ export class App {
   }
 
   private render(alpha: number): void {
-    this.renderer.drawWorld(this.prevModel, this.currentModel, this.updateCamera(), alpha);
+    const camera = this.updateCamera();
+    this.renderer.drawWorld(this.prevModel, this.currentModel, camera, alpha, this.buildOverlay());
+  }
+
+  /** Assemble the per-frame render overlay (glyphs + relation lines + pressure).
+   * All render-time/projection-derived — never sim state (ADR-0016). */
+  private buildOverlay(): RenderOverlay {
+    // Spawn glyphs for any NEW events, and affect glyphs for the followed being.
+    this.spawnGlyphs();
+    // Relationship lines only when following a specific being + toggle on.
+    let relationLines: RenderOverlay['relationLines'] = EMPTY_LINES;
+    const slot = this.followedBeingSlot();
+    if (this.showRelationLines && slot >= 0) {
+      relationLines = this.sim.relationLinesOf(slot);
+    }
+    // Ease the pressure-tint amount toward its target (render clock).
+    const target = targetTintAmount(this.currentModel.pressure as 'none' | 'drought' | 'abundance');
+    this.pressureAmount += (target - this.pressureAmount) * 0.05;
+    return {
+      glyphs: this.glyphs,
+      relationLines,
+      pressure: this.currentModel.pressure,
+      pressureAmount: this.pressureAmount,
+    };
+  }
+
+  /** The being slot currently followed (individual/bloodline), or -1. */
+  private followedBeingSlot(): number {
+    const s = this.followSubject;
+    if (s.mode === 'individual' || s.mode === 'bloodline') return s.id;
+    return -1;
+  }
+
+  /**
+   * Turn freshly-emitted sim events into ephemeral floating glyphs (pooled), and
+   * add affect glyphs (flee/rest) + clash glyphs for the followed being's rivals.
+   * Render-time only: positions come from the projection; the glyph layer animates
+   * on the real clock. Each event spawns a glyph exactly once (id high-water mark).
+   */
+  private spawnGlyphs(): void {
+    const nowMs = performance.now();
+    const events = this.sim.eventLog.recent();
+    let maxId = this.lastGlyphEventId;
+    for (const e of events) {
+      if (e.id <= this.lastGlyphEventId) continue;
+      if (e.id > maxId) maxId = e.id;
+      const spec = glyphForEvent(e.kind);
+      if (spec === null) continue;
+      // Anchor to the event's primary subject if it is a living being on screen.
+      const subject = e.subjects.length > 0 ? (e.subjects[e.subjects.length - 1] as number) : -1;
+      const pos = this.beingPos(subject);
+      if (pos !== null) this.glyphs.spawn(spec, pos.x, pos.y, nowMs);
+    }
+    this.lastGlyphEventId = maxId;
+
+    // Affect glyphs for the FOLLOWED being (fleeing ❗ / resting 💤) + a clash
+    // glyph toward a nearby rival. Bounded to the followed being so this stays
+    // cheap. We throttle by only emitting on a coarse cadence via the tick parity.
+    const slot = this.followedBeingSlot();
+    if (slot >= 0 && this.currentModel.tick % 20 === 0) {
+      const e = this.findEntity(slot);
+      if (e !== null) {
+        const actionGlyph = glyphForAction(actionName(e.actionId));
+        if (actionGlyph !== null) this.glyphs.spawn(actionGlyph, e.x, e.y, nowMs);
+        // Clash: if any ranked relation is a rival, float a clash glyph midway.
+        const panel = this.sim.subjectPanelOf(slot);
+        if (panel !== null) {
+          for (const r of panel.relationships) {
+            if (r.kind !== 'rival') continue;
+            const rp = this.beingPos(r.slot);
+            if (rp !== null) {
+              this.glyphs.spawn(CLASH_GLYPH, (e.x + rp.x) / 2, (e.y + rp.y) / 2, nowMs);
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /** The current render entity for a slot, or null. */
+  private findEntity(slot: number): (typeof this.currentModel.entities)[number] | null {
+    for (const e of this.currentModel.entities) {
+      if (e.id === slot && e.kind === DrawKind.Being) return e;
+    }
+    return null;
   }
 
   private afterFrame(): void {
@@ -339,7 +573,138 @@ export class App {
     this.refreshNation();
     this.refreshSettlement();
     this.legend.update(this.currentModel.ideologies);
+    this.refreshFicha();
+    this.minimap.update(
+      this.currentModel,
+      this.currentCamera,
+      this.viewport().width,
+      this.viewport().height,
+    );
+    this.refreshTooltip();
     this.refreshControls();
+  }
+
+  /** Keep the live ficha viva in sync with the followed subject (Tanda 1). The
+   * panel is LIVE: it re-reads fresh projections every frame while a being is
+   * followed, and closes itself when the being dies. */
+  private refreshFicha(): void {
+    const slot = this.followedBeingSlot();
+    if (slot < 0) {
+      this.ficha.hide();
+      return;
+    }
+    const panel = this.sim.subjectPanelOf(slot);
+    if (panel === null) {
+      this.ficha.hide();
+      return;
+    }
+    const nation = panel.polityId >= 0 ? this.sim.nationPageOf(panel.polityId) : null;
+    const dynasty = this.sim.dynastyOf(slot);
+    this.ficha.show({ panel, nation, dynasty });
+  }
+
+  /** Resolve what is under the cursor and show a hover tooltip (esp. when paused). */
+  private refreshTooltip(): void {
+    if (!this.mouseInside) {
+      this.tooltip.hide();
+      return;
+    }
+    const cam = this.currentCamera;
+    const hit = this.renderer.pick(this.mouseX, this.mouseY, this.currentModel, cam);
+    if (hit !== null) {
+      const panel = this.sim.subjectPanelOf(hit.entityId);
+      if (panel !== null) {
+        const sub =
+          `${archetypeLabel(panel.archetype.key)} · ${roleLabel(panel.role)}` +
+          (panel.clanName !== '' ? ` · ${panel.clanName}` : '');
+        this.tooltip.show(this.mouseX, this.mouseY, { title: panel.name, subtitle: sub });
+        return;
+      }
+    }
+    // No being: resolve a realm / settlement / clan / resource under the cursor.
+    const vp = this.viewport();
+    const originX = vp.width / 2 - cam.centerX * cam.zoom;
+    const originY = vp.height / 2 - cam.centerY * cam.zoom;
+    const worldX = (this.mouseX - originX) / cam.zoom;
+    const worldY = (this.mouseY - originY) / cam.zoom;
+    const settlementId = this.sim.settlementAt(worldX, worldY);
+    if (settlementId >= 0) {
+      const page = this.sim.settlementPageOf(settlementId);
+      if (page !== null) {
+        this.tooltip.show(this.mouseX, this.mouseY, { title: page.name, subtitle: '' });
+        return;
+      }
+    }
+    const polityId = this.sim.polityAt(worldX, worldY);
+    if (polityId >= 0) {
+      const page = this.sim.nationPageOf(polityId);
+      if (page !== null) {
+        this.tooltip.show(this.mouseX, this.mouseY, {
+          title: page.name,
+          subtitle: `${UI_STRINGS.nationPopulation}: ${page.population}`,
+        });
+        return;
+      }
+    }
+    this.tooltip.hide();
+  }
+
+  // --- Tanda 1: ficha / search / jump-to -------------------------------------
+
+  private closeFicha(): void {
+    this.ficha.hide();
+    this.releaseFollow();
+  }
+
+  /** Run the search query and feed ranked results back to the search box. */
+  private runSearch(query: string): void {
+    if (query.trim() === '') {
+      this.search.setResults([]);
+      return;
+    }
+    const hits = searchEntities(this.sim.searchIndex(), query);
+    this.search.setResults(hits);
+  }
+
+  /** Jump the camera to a search hit (and follow it if it is a being/realm). */
+  private jumpToSearchHit(hit: SearchHit): void {
+    if (hit.kind === 'being') {
+      this.jumpToBeing(hit.id);
+    } else if (hit.kind === 'realm') {
+      this.followRealm(hit.id);
+      this.openNation(hit.id);
+      this.camera2.releaseManual();
+    } else {
+      this.jumpToWorld(hit.x, hit.y);
+    }
+  }
+
+  /** Follow + fly the camera to a specific being (from search / relationships). */
+  private jumpToBeing(slot: number): void {
+    const pos = this.sim.positionOf(slot);
+    if (pos !== null) {
+      const vp = this.viewport();
+      const fit = fitZoom(
+        this.currentModel.worldWidth,
+        this.currentModel.worldHeight,
+        vp.width,
+        vp.height,
+      );
+      this.camera2.jumpTo({
+        centerX: pos.x,
+        centerY: pos.y,
+        zoom: Math.min(Math.max(fit * 3.2, 1.6), 3.2),
+      });
+    }
+    this.followBeing(slot);
+    // Following re-attaches the camera to the subject (release manual override).
+    this.camera2.releaseManual();
+  }
+
+  /** Center + fly the camera to a world point (minimap click / settlement jump). */
+  private jumpToWorld(worldX: number, worldY: number): void {
+    const cam = this.currentCamera;
+    this.camera2.jumpTo({ centerX: worldX, centerY: worldY, zoom: Math.max(cam.zoom, 1) });
   }
 
   /**
@@ -450,6 +815,7 @@ export class App {
       pressure: m.pressure,
       view: this.view,
       followMode: this.followModePref,
+      relationLines: this.showRelationLines,
     });
   }
 
@@ -459,6 +825,12 @@ export class App {
       this.colorMode === 'clan' ? 'ideology' : this.colorMode === 'ideology' ? 'nation' : 'clan';
     // Keep BOTH renderers' tint in sync so switching views is seamless.
     for (const r of Object.values(this.renderers)) r.setColorMode(this.colorMode);
+    this.refreshControls();
+  }
+
+  /** Toggle the on-demand relationship lines for the followed being (Tanda 1). */
+  private toggleRelationLines(): void {
+    this.showRelationLines = !this.showRelationLines;
     this.refreshControls();
   }
 
@@ -473,7 +845,13 @@ export class App {
     this.renderer.setColorMode(this.colorMode);
     this.renderer.init(this.container, this.viewport());
     // Draw one frame immediately so the switch is instant (even while paused).
-    this.renderer.drawWorld(this.prevModel, this.currentModel, this.camera(), 0);
+    this.renderer.drawWorld(
+      this.prevModel,
+      this.currentModel,
+      this.camera(),
+      0,
+      this.buildOverlay(),
+    );
     this.refreshControls();
   }
 
@@ -509,6 +887,9 @@ export class App {
     this.followSubject = { mode, id: slot };
     this.followModePref = mode;
     this.manualFollow = true;
+    // Re-attach the camera to the newly followed subject (ADR-0016): a follow
+    // click overrides a prior free-scroll so the subject is framed.
+    this.camera2.releaseManual();
     this.refreshControls();
   }
 
@@ -517,6 +898,7 @@ export class App {
     this.followSubject = { mode: 'civilization', id: polityId };
     this.followModePref = 'civilization';
     this.manualFollow = true;
+    this.camera2.releaseManual();
     this.refreshControls();
   }
 
@@ -526,6 +908,8 @@ export class App {
     this.followModePref = 'all';
     this.followSubject = FOLLOW_ALL;
     this.chronicle.setFollowing('');
+    // Also release the camera's manual override so it resumes auto-framing.
+    this.camera2.releaseManual();
     this.refreshControls();
   }
 
@@ -673,59 +1057,43 @@ export class App {
     return this.currentCamera;
   }
 
-  /** Advance the smoothed follow-camera one step and cache it for this frame. */
+  /**
+   * Advance the camera one step and cache it (ADR-0016). The follow logic computes
+   * the TARGET frame (individual = close, civilización = framed to territory, else
+   * fit-whole-world); the CameraController eases toward it UNLESS the user has
+   * taken manual control (scroll/drag), which overrides until "soltar" releases.
+   */
   private updateCamera(): Camera {
     const vp = this.viewport();
     const w = this.currentModel.worldWidth || 1;
     const h = this.currentModel.worldHeight || 1;
-    const fitZoom = Math.min(vp.width / w, vp.height / h) * 0.92;
+    const fit = fitZoom(w, h, vp.width, vp.height);
 
-    // Default: fit the whole world. When following a subject, glide toward it and
-    // zoom in so it reads (the owner's "camera follows" goal, ADR-0015).
-    let targetX = w / 2;
-    let targetY = h / 2;
-    let targetZoom = fitZoom;
-
+    let target: CameraTarget = { centerX: w / 2, centerY: h / 2, zoom: fit };
     const subject = this.followSubject;
     const slot = cameraTargetSlot(subject);
     if (slot >= 0) {
       const e = this.beingPos(slot);
       if (e !== null) {
-        targetX = e.x;
-        targetY = e.y;
-        targetZoom = Math.min(fitZoom * 3.2, 3.2);
+        target = { centerX: e.x, centerY: e.y, zoom: Math.min(Math.max(fit * 3.2, 1.6), 3.2) };
       }
     } else if (subject.mode === 'civilization') {
       const p = this.currentModel.polities.find((q) => q.id === subject.id);
       if (p !== undefined && p.radius > 0) {
-        targetX = p.centroidX;
-        targetY = p.centroidY;
-        // Frame the realm with some margin.
-        targetZoom = Math.min(fitZoom * 2.4, Math.min(vp.width, vp.height) / (p.radius * 2.6));
+        target = {
+          centerX: p.centroidX,
+          centerY: p.centroidY,
+          zoom: Math.min(fit * 2.4, Math.min(vp.width, vp.height) / (p.radius * 2.6)),
+        };
       }
     }
 
-    if (!this.camInit) {
-      this.camCenterX = targetX;
-      this.camCenterY = targetY;
-      this.camZoom = targetZoom;
-      this.camInit = true;
-    } else {
-      // Exponential glide (render-only smoothing; never touches sim state).
-      const k = 0.12;
-      this.camCenterX += (targetX - this.camCenterX) * k;
-      this.camCenterY += (targetY - this.camCenterY) * k;
-      this.camZoom += (targetZoom - this.camZoom) * k;
-    }
-    this.currentCamera = {
-      centerX: this.camCenterX,
-      centerY: this.camCenterY,
-      zoom: this.camZoom,
-    };
+    // Only feed the follow target when NOT under manual control; the controller
+    // keeps its own target while the user is panning/zooming freely.
+    if (!this.camera2.isManual) this.camera2.setFollowTarget(target);
+    this.currentCamera = this.camera2.step();
     return this.currentCamera;
   }
-
-  private camZoom = 1;
 
   /** The interpolated screen-agnostic world position of a being slot, or null. */
   private beingPos(slot: number): { x: number; y: number } | null {
@@ -740,8 +1108,13 @@ export class App {
   }
 
   private handleClick(ev: MouseEvent): void {
+    // Swallow the click that ends a drag-pan (so panning does not deselect).
+    if (this.panMoved) {
+      this.panMoved = false;
+      return;
+    }
     const target = ev.target as HTMLElement | null;
-    // Ignore clicks on the top bar / chronicle / drawer chrome.
+    // Ignore clicks on the top bar / chronicle / drawer / panel chrome.
     if (target !== null) {
       if (
         target.closest('.arcadia-topbar') !== null ||
@@ -752,7 +1125,11 @@ export class App {
         target.closest('.arcadia-ideology') !== null ||
         target.closest('.arcadia-nation') !== null ||
         target.closest('.arcadia-settlement') !== null ||
-        target.closest('.arcadia-legend') !== null
+        target.closest('.arcadia-legend') !== null ||
+        target.closest('.arcadia-ficha') !== null ||
+        target.closest('.arcadia-symbolkey') !== null ||
+        target.closest('.arcadia-search') !== null ||
+        target.closest('.arcadia-minimap') !== null
       ) {
         return;
       }
@@ -813,6 +1190,12 @@ export class App {
     this.loop.stop();
     window.removeEventListener('resize', this.onResize);
     this.container.removeEventListener('click', this.onCanvasClick);
+    this.container.removeEventListener('wheel', this.onWheel);
+    this.container.removeEventListener('pointerdown', this.onPointerDown);
+    this.container.removeEventListener('pointermove', this.onPointerMove);
+    this.container.removeEventListener('pointerup', this.onPointerUp);
+    this.container.removeEventListener('pointercancel', this.onPointerUp);
+    this.container.removeEventListener('pointerleave', this.onPointerLeave);
     this.controls.dispose();
     this.chronicle.dispose();
     this.biography.dispose();
@@ -821,6 +1204,11 @@ export class App {
     this.nationDrawer.dispose();
     this.settlementDrawer.dispose();
     this.legend.dispose();
+    this.ficha.dispose();
+    this.symbolKey.dispose();
+    this.search.dispose();
+    this.minimap.dispose();
+    this.tooltip.dispose();
     this.renderer.dispose();
     this.sim.dispose();
   }

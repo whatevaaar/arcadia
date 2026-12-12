@@ -30,6 +30,8 @@ export interface ControlCallbacks {
   onSetView(view: RenderView): void;
   /** Set the chronicle follow mode (and clear any manual subject), ADR-0015. */
   onSetFollowMode(mode: FollowMode): void;
+  /** Toggle the on-demand relationship lines for the followed being (Tanda 1). */
+  onToggleRelationLines(): void;
 }
 
 /** The live values the bar displays. */
@@ -59,6 +61,8 @@ export interface ControlState {
   readonly view: RenderView;
   /** The active chronicle follow mode, ADR-0015. */
   readonly followMode: FollowMode;
+  /** Whether relationship lines are enabled for the followed being (Tanda 1). */
+  readonly relationLines: boolean;
 }
 
 function button(label: string, className: string): HTMLButtonElement {
@@ -83,6 +87,7 @@ export class Controls implements Disposable {
   private readonly headlineValue: HTMLSpanElement;
   private readonly pauseButton: HTMLButtonElement;
   private readonly colorModeButton: HTMLButtonElement;
+  private readonly relationLinesButton: HTMLButtonElement;
   private readonly speedButtons: Map<SpeedStep, HTMLButtonElement> = new Map();
   private readonly viewButtons: Map<RenderView, HTMLButtonElement> = new Map();
   private readonly followButtons: Map<FollowMode, HTMLButtonElement> = new Map();
@@ -128,6 +133,11 @@ export class Controls implements Disposable {
     this.colorModeButton = button(UI_STRINGS.colorByClan, 'arcadia-btn arcadia-colormode');
     this.colorModeButton.addEventListener('click', () => callbacks.onToggleColorMode());
     this.root.appendChild(this.colorModeButton);
+
+    // Relationship-lines toggle (Tanda 1): draw lines to a followed being's kin.
+    this.relationLinesButton = button(UI_STRINGS.relationLinesOn, 'arcadia-btn arcadia-colormode');
+    this.relationLinesButton.addEventListener('click', () => callbacks.onToggleRelationLines());
+    this.root.appendChild(this.relationLinesButton);
 
     // View switcher (ADR-0015): Mundo (cozy pixel) vs Datos (analytical).
     const viewGroup = document.createElement('span');
@@ -258,6 +268,10 @@ export class Controls implements Disposable {
     for (const [mode, b] of this.followButtons) {
       b.classList.toggle('arcadia-active', mode === state.followMode);
     }
+    this.relationLinesButton.textContent = state.relationLines
+      ? UI_STRINGS.relationLinesOn
+      : UI_STRINGS.relationLinesOff;
+    this.relationLinesButton.classList.toggle('arcadia-active', state.relationLines);
   }
 
   /** Briefly show the "copied!" confirmation on the copy button. */

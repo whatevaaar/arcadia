@@ -58,13 +58,24 @@ export interface BeingBiography {
   readonly polityName: string;
   /** Whether this being is the ruler of its realm. */
   readonly isRuler: boolean;
+  // --- Tanda 1: live-ficha context (projection-only, ADR-0016) --------------
+  /** Whether this being leads its clan (top-salience member). */
+  readonly isClanLeader: boolean;
+  /** Whether its ideology is a tiny splinter (heretic context), false if none. */
+  readonly inSplinterFaith: boolean;
 }
 
-/** One of a being's strongest affinity ties, for the biography. */
+/** One of a being's strongest affinity ties, for the biography + relationships. */
 export interface BiographyTie {
+  /** The partner being's entity slot (for jump-to / relationship typing). */
+  readonly slot: number;
   readonly name: string;
   /** Affinity weight in [0,1]. */
   readonly weight: number;
   /** Whether this tie is a clanmate. */
   readonly sameClan: boolean;
+  /** Whether the partner currently leads the subject's clan. */
+  readonly isClanLeader: boolean;
+  /** Whether the partner is in a clan currently feuding with the subject's. */
+  readonly isRival: boolean;
 }

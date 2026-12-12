@@ -22,9 +22,20 @@
 // Terrain is painted from the cosmetic, seed-derived terrain map (src/world-
 // cosmetic/**), which lives outside the sim and never enters the hashed state.
 
-import type { Camera, ColorMode, PickResult, Renderer, Viewport } from './renderer.js';
+import type {
+  Camera,
+  ColorMode,
+  PickResult,
+  Renderer,
+  RenderOverlay,
+  Viewport,
+} from './renderer.js';
 import type { RenderEntity, WorldReadModel } from './read-model.js';
 import { DrawKind, ResourceLook } from './read-model.js';
+import { lodBandForZoom, LodBand, computeViewBounds, isVisible } from './lod.js';
+import { drawRelationLines } from './relation-draw.js';
+import { pressureTint, tintToCss } from '../world-cosmetic/pressure-tint.js';
+import type { PressureKey } from '../world-cosmetic/pressure-tint.js';
 import { buildTerrain } from '../world-cosmetic/terrain.js';
 import type { TerrainMap } from '../world-cosmetic/terrain.js';
 import { Biome } from '../world-cosmetic/terrain.js';
@@ -39,6 +50,11 @@ import {
   BANNER_GOLD,
   BANNER_POLE,
 } from '../world-cosmetic/palette.js';
+import { archetypeKeyOf } from '../sim/archetype.js';
+import { archetypeIcon } from './glyphs.js';
+
+/** The utility-AI action index for 'flee' (ACTIONS order) — the tremble cue. */
+const FLEE_ACTION_ID = 4;
 
 /** Number of hue buckets the creature-body sprite cache is quantised into. */
 const HUE_BUCKETS = 24;
@@ -110,7 +126,13 @@ export class CozyPixelRenderer implements Renderer {
     canvas.style.height = `${viewport.height}px`;
   }
 
-  drawWorld(prev: WorldReadModel, current: WorldReadModel, camera: Camera, alpha: number): void {
+  drawWorld(
+    prev: WorldReadModel,
+    current: WorldReadModel,
+    camera: Camera,
+    alpha: number,
+    overlay?: RenderOverlay,
+  ): void {
     const ctx = this.ctx;
     if (ctx === null) return;
     const { width, height, dpr } = this.viewport;
@@ -121,11 +143,26 @@ export class CozyPixelRenderer implements Renderer {
 
     const originX = width / 2 - camera.centerX * camera.zoom;
     const originY = height / 2 - camera.centerY * camera.zoom;
+    const band = lodBandForZoom(camera.zoom);
+    // Cull to the visible world rect (+ a margin so labels/glyphs do not pop).
+    const bounds = computeViewBounds(
+      camera.centerX,
+      camera.centerY,
+      camera.zoom,
+      width,
+      height,
+      40,
+    );
 
     // Terrain: build/repaint the offscreen only when the world (seed/size) or the
     // zoom changed; otherwise just blit it. This is the heavy, once-per-world work.
     this.ensureTerrain(current, camera);
     this.blitTerrain(ctx, current, camera, originX, originY);
+
+    // Director's seeded pressure: a cosmetic drought/abundance TINT over terrain.
+    if (overlay !== undefined && overlay.pressure !== 'none' && overlay.pressureAmount > 0) {
+      this.drawPressureTint(ctx, current, camera, originX, originY, overlay);
+    }
 
     // Ensure the body-sprite cache matches the current device scale.
     this.ensureBodyCache(camera.zoom * dpr);
@@ -133,25 +170,78 @@ export class CozyPixelRenderer implements Renderer {
     // Realms UNDER beings: filled territory + inked banner border.
     this.drawRealms(ctx, current, camera, originX, originY);
 
-    // Resources: recognizable sources that deplete/regrow.
-    for (const e of current.entities) {
-      if (e.kind !== DrawKind.Resource) continue;
-      this.drawResource(ctx, e, camera, originX, originY, nowMs);
+    // Resources: recognizable sources that deplete/regrow (culled; thinned at macro).
+    if (band !== LodBand.Macro) {
+      for (const e of current.entities) {
+        if (e.kind !== DrawKind.Resource) continue;
+        if (!isVisible(e.x, e.y, e.radius + 8, bounds)) continue;
+        this.drawResource(ctx, e, camera, originX, originY, nowMs);
+      }
     }
 
-    // Beings: cached body blit + live eyes/crown/ring. Sort by y so lower
-    // creatures overlap higher ones (a gentle depth cue).
-    const beings = current.entities.filter((e) => e.kind === DrawKind.Being);
-    beings.sort((a, b) => a.y - b.y);
-    for (const e of beings) {
-      const before = findEntity(prev, e.id);
-      const x = before === undefined ? e.x : lerp(before.x, e.x, alpha);
-      const y = before === undefined ? e.y : lerp(before.y, e.y, alpha);
-      this.drawCreature(ctx, e, x, y, camera, originX, originY, nowMs);
+    // On-demand relationship lines UNDER beings (so beings sit on top).
+    if (overlay !== undefined && overlay.relationLines.length > 0) {
+      drawRelationLines(ctx, overlay.relationLines, camera, originX, originY);
+    }
+
+    // Beings: at MACRO zoom draw aggregated DOTS (cheap, legible); nearer draw the
+    // cached body blit + live overlays. Sort by y so lower creatures overlap.
+    const beings = current.entities.filter(
+      (e) => e.kind === DrawKind.Being && isVisible(e.x, e.y, e.radius + 6, bounds),
+    );
+    if (band === LodBand.Macro) {
+      this.drawBeingDots(ctx, beings, camera, originX, originY);
+    } else {
+      beings.sort((a, b) => a.y - b.y);
+      for (const e of beings) {
+        const before = findEntity(prev, e.id);
+        const x = before === undefined ? e.x : lerp(before.x, e.x, alpha);
+        const y = before === undefined ? e.y : lerp(before.y, e.y, alpha);
+        this.drawCreature(ctx, e, x, y, camera, originX, originY, nowMs, band);
+      }
     }
 
     // Settlements OVER beings: a camp→aldea→ciudad building cluster + capital flag.
     this.drawSettlements(ctx, current, camera, originX, originY);
+
+    // Ephemeral event/affect/clash glyphs OVER everything (hidden at macro).
+    if (overlay !== undefined) {
+      overlay.glyphs.draw(ctx, camera, originX, originY, nowMs);
+    }
+  }
+
+  /** Macro LOD: draw beings as small aggregated dots (clan hue), fast + legible. */
+  private drawBeingDots(
+    ctx: CanvasRenderingContext2D,
+    beings: readonly RenderEntity[],
+    camera: Camera,
+    originX: number,
+    originY: number,
+  ): void {
+    for (const e of beings) {
+      let hue = e.hue;
+      if (this.colorMode === 'ideology' && e.ideologyHue >= 0) hue = e.ideologyHue;
+      else if (this.colorMode === 'nation' && e.polityHue >= 0) hue = e.polityHue;
+      const sx = originX + e.x * camera.zoom;
+      const sy = originY + e.y * camera.zoom;
+      ctx.fillStyle = `hsl(${hue.toFixed(0)}, 60%, 58%)`;
+      ctx.fillRect(sx - 1.5, sy - 1.5, 3, 3);
+    }
+  }
+
+  /** Composite the cosmetic drought/abundance tint over the world rectangle. */
+  private drawPressureTint(
+    ctx: CanvasRenderingContext2D,
+    model: WorldReadModel,
+    camera: Camera,
+    originX: number,
+    originY: number,
+    overlay: RenderOverlay,
+  ): void {
+    const tint = pressureTint(overlay.pressure as PressureKey, overlay.pressureAmount);
+    if (tint.overlay.a <= 0) return;
+    ctx.fillStyle = tintToCss(tint);
+    ctx.fillRect(originX, originY, model.worldWidth * camera.zoom, model.worldHeight * camera.zoom);
   }
 
   // --- Terrain --------------------------------------------------------------
@@ -393,6 +483,7 @@ export class CozyPixelRenderer implements Renderer {
     originX: number,
     originY: number,
     nowMs: number,
+    band: LodBand,
   ): void {
     const sx = originX + worldX * camera.zoom;
     const sy = originY + worldY * camera.zoom;
@@ -405,6 +496,12 @@ export class CozyPixelRenderer implements Renderer {
     const bob = Math.sin(t + phase) * 0.9;
     const breathe = 1 + Math.sin(t * 1.3 + phase) * 0.05;
 
+    // Affect micro-animation (render-only): a FLEEING being TREMBLES (fast x
+    // jitter); an aggressive being mid-conflict gets a red FLASH overlay. Read
+    // from the projected action/aggression — never sim state (ADR-0016).
+    const fleeing = e.actionId === FLEE_ACTION_ID;
+    const tremble = fleeing ? Math.sin(nowMs * 0.05 + phase) * 2.2 : 0;
+
     // Fill hue follows the color-by mode (clan default; faith/realm tints).
     let hue = e.hue;
     if (this.colorMode === 'ideology' && e.ideologyHue >= 0) hue = e.ideologyHue;
@@ -416,21 +513,37 @@ export class CozyPixelRenderer implements Renderer {
     const drawSize = Math.max(8, e.radius * camera.zoom * 3.2 * breathe);
     const half = drawSize / 2;
     const topY = sy - half + bob;
+    const bodyX = sx - half + tremble;
 
     // Dim unhealthy beings slightly (vitality = health).
     ctx.globalAlpha = 0.55 + e.vitality * 0.45;
-    ctx.drawImage(body.canvas, sx - half, topY, drawSize, drawSize);
+    ctx.drawImage(body.canvas, bodyX, topY, drawSize, drawSize);
     ctx.globalAlpha = 1;
+
+    // Aggression flash: a fierce being flares red on a fast cadence (conflict cue).
+    if (e.aggression >= 0.72) {
+      const flash = 0.5 + 0.5 * Math.sin(nowMs * 0.012 + phase);
+      ctx.globalAlpha = 0.22 * flash * (e.aggression - 0.72) * 3.5;
+      ctx.fillStyle = '#ff5a46';
+      ctx.fillRect(bodyX, topY, drawSize, drawSize);
+      ctx.globalAlpha = 1;
+    }
 
     // Eyes + blink (live, cheap): blink closes briefly on a per-being cadence.
     const blinkCycle = (nowMs * 0.001 + phase) % 3.2;
     const blinking = blinkCycle < 0.12;
-    this.drawEyes(ctx, sx, topY, drawSize, e.facing, blinking);
+    this.drawEyes(ctx, sx + tremble, topY, drawSize, e.facing, blinking);
+
+    // Archetype badge: a tiny faint glyph at the foot of a characterful being,
+    // only when near enough to read (Detail band), so the crowd stays clean.
+    if (band === LodBand.Detail && e.archetype >= 0 && drawSize >= 16) {
+      this.drawArchetypeBadge(ctx, sx + tremble, topY + drawSize, drawSize, e.archetype);
+    }
 
     // Faith emblem: a small mark above the head in the ideology hue (an emblem,
     // not just a ring — the mockup's "faith hat"). Keeps clan fill as the primary.
     if (e.ideologyHue >= 0 && this.colorMode !== 'ideology') {
-      this.drawFaithMark(ctx, sx, topY + drawSize * 0.08, drawSize, e.ideologyHue);
+      this.drawFaithMark(ctx, sx + tremble, topY + drawSize * 0.08, drawSize, e.ideologyHue);
     }
 
     // Prophet halo.
@@ -494,6 +607,27 @@ export class CozyPixelRenderer implements Renderer {
     ctx.fillRect(sx - w / 2, topY - h, w, h);
     ctx.fillStyle = `hsl(${ideologyHue.toFixed(0)}, 85%, 72%)`;
     ctx.fillRect(sx - w / 2, topY - h, w, h * 0.4);
+  }
+
+  /** A tiny faint archetype glyph at the foot of a characterful being (badge). */
+  private drawArchetypeBadge(
+    ctx: CanvasRenderingContext2D,
+    sx: number,
+    footY: number,
+    size: number,
+    archetype: number,
+  ): void {
+    const icon = archetypeIcon(archetypeKeyOf(archetype));
+    if (icon === '•') return; // skip the "everyperson" placeholder (keeps it clean)
+    ctx.globalAlpha = 0.65;
+    ctx.fillStyle = 'rgba(20, 16, 24, 0.85)';
+    ctx.font = `${Math.max(7, size * 0.3).toFixed(0)}px 'Segoe UI Symbol', system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText(icon, sx, footY - size * 0.08);
+    ctx.globalAlpha = 1;
+    ctx.textAlign = 'start';
+    ctx.textBaseline = 'alphabetic';
   }
 
   private drawCrown(ctx: CanvasRenderingContext2D, sx: number, topY: number, size: number): void {

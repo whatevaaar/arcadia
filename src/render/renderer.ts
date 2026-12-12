@@ -10,6 +10,24 @@
 
 import type { Disposable } from '../engine/lifecycle.js';
 import type { WorldReadModel } from './read-model.js';
+import type { GlyphLayer } from './glyph-layer.js';
+import type { RelationLine } from '../sim/relation-lines.js';
+
+/**
+ * Per-frame presentation overlays the app feeds the active renderer (Tanda 1).
+ * All are RENDER-TIME ONLY (ADR-0016): the app assembles them from projections +
+ * the real clock; the renderer draws them. None affect sim state or the hash.
+ */
+export interface RenderOverlay {
+  /** The pooled, animated event/affect/clash glyphs (drawn over beings). */
+  readonly glyphs: GlyphLayer;
+  /** Relationship lines to draw over the map (empty when not following a being). */
+  readonly relationLines: readonly RelationLine[];
+  /** The active seeded environmental pressure ('none'/'drought'/'abundance'). */
+  readonly pressure: string;
+  /** The eased pressure-tint amount in [0,1] (render clock), for a gradual shift. */
+  readonly pressureAmount: number;
+}
 
 /** The pixel size of the drawing surface. */
 export interface Viewport {
@@ -50,9 +68,17 @@ export interface Renderer extends Disposable {
 
   /**
    * Draw one frame: interpolate between `prev` and `current` by `alpha` in
-   * [0, 1], under the given camera. Never mutates sim state.
+   * [0, 1], under the given camera. The optional `overlay` carries render-time
+   * presentation extras (glyphs, relationship lines, pressure tint) — all
+   * projection/clock-derived, never sim state. Never mutates sim state.
    */
-  drawWorld(prev: WorldReadModel, current: WorldReadModel, camera: Camera, alpha: number): void;
+  drawWorld(
+    prev: WorldReadModel,
+    current: WorldReadModel,
+    camera: Camera,
+    alpha: number,
+    overlay?: RenderOverlay,
+  ): void;
 
   /** Handle a resize of the drawing surface. */
   resize(viewport: Viewport): void;
