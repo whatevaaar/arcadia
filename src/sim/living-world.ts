@@ -86,6 +86,10 @@ import type {
 } from './settlement.js';
 import { WarRegistry, WarPhase, WarOutcome, outcomeKey } from './war.js';
 import type { WarEvent, WarInputs, PairPressure, HotWar } from './war.js';
+import { deriveBehavior, innovationChance, BELIEF_INDEX } from './belief-behavior.js';
+import type { BehaviorProfile, BeliefBehaviorConfig } from './belief-behavior.js';
+import { DoctrineRegistry, DOCTRINE_SIGNALS, NEUTRAL_SIGNAL } from './doctrine.js';
+import type { RealmAggregate, DoctrineEvent, DoctrineSignal } from './doctrine.js';
 import type { NationPage, NationWarEntry, NationClan, NationNotable } from './nation-page.js';
 import type { SettlementPage } from './settlement-page.js';
 
@@ -205,6 +209,13 @@ export class LivingWorld implements SimLifecycle {
   private readonly settlements: SettlementRegistry;
   private readonly wars: WarRegistry;
 
+  /** Slice 2b (ADR-0018): derived per-polity DOCTRINE (belief→conduct keystone). */
+  private readonly doctrines: DoctrineRegistry;
+  /** The belief→behavior coupling config (hoisted once; read in hot systems). */
+  private readonly beliefBehaviorCfg: BeliefBehaviorConfig;
+  /** Scratch belief array reused in hot per-being behavior derivations. */
+  private readonly behaviorBeliefScratch: number[] = new Array(BELIEF_AXES.length).fill(0);
+
   /** The Director's featured arc (the leading storyline), presentation only. */
   private featuredArc: FeaturedArc = {
     scale: 'individual',
@@ -253,6 +264,11 @@ export class LivingWorld implements SimLifecycle {
   /** Rolling windows for faith-scale drama (schisms/prophets in recent ticks). */
   private recentSchisms = 0;
   private recentProphets = 0;
+
+  /** Slice 2b telemetry (presentation/tests only; NOT hashed): cumulative counts
+   * of belief-driven acts, so acceptance tests can measure world divergence. */
+  private totalShareTransfers = 0;
+  private totalInnovations = 0;
 
   constructor(seed: string, config: WorldConfig = DEFAULT_WORLD_CONFIG) {
     this.config = config;
@@ -319,7 +335,20 @@ export class LivingWorld implements SimLifecycle {
       warExhaustionEffort: config.warExhaustionEffort,
       warVictoryRatio: config.warVictoryRatio,
       warPeaceThreshold: config.warPeaceThreshold,
+      warInitiationGateRaid: config.warInitiationGateRaid,
+      warInitiationGateWar: config.warInitiationGateWar,
+      warGateTensionWeight: config.warGateTensionWeight,
     });
+    // Slice 2b (ADR-0018): doctrine registry + the hoisted belief→behavior config.
+    this.doctrines = new DoctrineRegistry({ doctrineSwitchMargin: config.doctrineSwitchMargin });
+    this.beliefBehaviorCfg = {
+      militanceAggressionSpread: config.militanceAggressionSpread,
+      pacifistInitiateFloor: config.pacifistInitiateFloor,
+      communalismShareSpread: config.communalismShareSpread,
+      traditionOpennessSpread: config.traditionOpennessSpread,
+      innovationBaseChance: config.innovationBaseChance,
+      austerityConsumeSpread: config.austerityConsumeSpread,
+    };
 
     this.world.registerComponent(POSITION);
     this.world.registerComponent(VELOCITY);
@@ -450,6 +479,13 @@ export class LivingWorld implements SimLifecycle {
         value = (parentBeliefs[i] as number) + rng.nextGaussian() * this.config.beliefInheritSigma;
       } else {
         value = rng.nextFloat();
+        // Scenario seeding (Slice 2b): a founder-belief bias lets acceptance tests
+        // construct a militant- vs pacifist-majority world to MEASURE divergence.
+        const bias = this.config.founderBeliefBias;
+        if (bias !== null) {
+          const b = bias[axis];
+          if (b !== undefined) value = clamp01(0.5 + b) + (value - 0.5) * 0.3;
+        }
       }
       this.world.set(e, 'belief', axis, clamp01(value));
     }
@@ -535,6 +571,11 @@ export class LivingWorld implements SimLifecycle {
       const feudEvents = this.clans.decayFeuds(this.config.feudRivalryRetain);
       this.emitClanEvents(feudEvents);
     }
+    // Slice 2b (ADR-0018): sharing vs hoarding — communal beings cede surplus to
+    // needy clanmates. On the affinity sub-cadence (a social act, not every tick).
+    if (tick % this.config.affinityCadence === 0) {
+      this.totalShareTransfers += this.systemSharing();
+    }
 
     // --- Phase 3: beliefs (Deffuant–Weisbuch transmission, ADR-0010) ---------
     // Beliefs spread pairwise along affinity/proximity ties on the belief cadence;
@@ -557,6 +598,9 @@ export class LivingWorld implements SimLifecycle {
     }
     if (tick % this.config.polityCadence === 0) {
       this.runPolities();
+      // Slice 2b (ADR-0018): derive each realm's DOCTRINE from its members'
+      // aggregate genes+beliefs (with continuity), right after polities recompute.
+      this.runDoctrines();
     }
     if (tick % this.config.warCadence === 0) {
       this.runWars();
@@ -675,8 +719,13 @@ export class LivingWorld implements SimLifecycle {
           // peaceful pradera from reading as a constant panic (flee is for real
           // danger, not mere proximity).
           const aggr = this.world.getFast('genes', 'aggression', slot);
-          if (aggr > 0.7 && d < R * 0.4) {
-            let contribution = (aggr - 0.7) * (1 - d / (R * 0.4));
+          // Slice 2b (ADR-0018): a neighbour's MILITANCE belief amplifies (or a
+          // pacifist's dampens) how threatening its aggression reads — a militant
+          // zealot is menacing; a convicted pacifist is not, even if gene-aggressive.
+          const otherBehavior = this.behaviorOf(slot);
+          const effectiveAggr = clamp01((aggr - 0.5) * otherBehavior.aggressionAppetite + 0.5);
+          if (effectiveAggr > 0.7 && d < R * 0.4) {
+            let contribution = (effectiveAggr - 0.7) * (1 - d / (R * 0.4));
             // Clan tolerance: a clanmate's aggression is far less threatening
             // (in-group cooperation). A rival-clan member's is MORE so (feud
             // tension at borders), scaled by the live rivalry score.
@@ -1062,8 +1111,12 @@ export class LivingWorld implements SimLifecycle {
       const kind = actionOf(action[i] as number);
 
       // Hunger always rises; rest rises unless resting; reproduction rises when
-      // mature; belonging rises when isolated.
-      needsCols.hunger[i] = clamp01((needsCols.hunger[i] as number) + c.hungerRate);
+      // mature; belonging rises when isolated. Slice 2b (ADR-0018): AUSTERITY ↔
+      // INDULGENCE scales consumption — an indulgent being burns through food
+      // faster (hunger climbs quicker), an austere one is frugal. Mild, so
+      // homeostasis holds.
+      const consumption = this.behaviorOf(i).consumption;
+      needsCols.hunger[i] = clamp01((needsCols.hunger[i] as number) + c.hungerRate * consumption);
 
       if (kind === 'rest') {
         needsCols.rest[i] = clamp01((needsCols.rest[i] as number) - c.restRecovery);
@@ -1225,6 +1278,73 @@ export class LivingWorld implements SimLifecycle {
     });
   }
 
+  /**
+   * Sharing vs hoarding (Slice 2b, ADR-0018): COMMUNALISM ↔ INDIVIDUALISM made
+   * conduct. A communal being with FOOD SURPLUS (low hunger) cedes some of its
+   * relief to a NEEDY nearby CLANMATE (high hunger), reducing its own comfort to
+   * help — individualists hoard and give nothing. This is an INDIVIDUAL act
+   * reading a derived clan signal (ADR-0007), not a clan actor. It runs on the
+   * affinity sub-cadence (ADR-0005) — sharing is a social act, cheaper + more
+   * organic than every tick. Returns the number of share transfers (a measurable
+   * divergence signal for the acceptance tests). Deterministic: ascending-slot
+   * donors, nearest needy clanmate, no RNG.
+   */
+  private systemSharing(): number {
+    const px = this.world.column('position', 'x') as Float64Array;
+    const py = this.world.column('position', 'y') as Float64Array;
+    const hunger = this.world.column('needs', 'hunger') as Float64Array;
+    const c = this.config;
+    const R = c.socialRadius;
+    let transfers = 0;
+
+    this.world.query(BEING_COMPONENTS, (e) => {
+      const donor = e.index;
+      if (this.records[donor] === undefined) return;
+      // Only a being with SURPLUS (well-fed) can give.
+      if ((hunger[donor] as number) > c.shareSurplusThreshold) return;
+      const behavior = this.behaviorOf(donor);
+      // A hoarder (individualist) shares nothing; a communal being shares readily.
+      if (behavior.sharePropensity < 0.5) return;
+      const donorClan = this.clans.clanIdOf(donor);
+      if (donorClan < 0) return; // sharing is within the clan/needy kin
+      const dx0 = px[donor] as number;
+      const dy0 = py[donor] as number;
+
+      // Find the nearest NEEDY clanmate within the social radius (deterministic).
+      let bestSlot = -1;
+      let bestD2 = R * R;
+      this.grid.queryCircle(dx0, dy0, R, (slot) => {
+        if (slot === donor || this.records[slot] === undefined) return;
+        if ((hunger[slot] as number) < c.shareNeedThreshold) return; // not needy
+        if (this.clans.clanIdOf(slot) !== donorClan) return; // clanmates only
+        const ddx = (px[slot] as number) - dx0;
+        const ddy = (py[slot] as number) - dy0;
+        const d2 = ddx * ddx + ddy * ddy;
+        if (d2 <= bestD2) {
+          bestD2 = d2;
+          bestSlot = slot;
+        }
+      });
+      if (bestSlot < 0) return;
+
+      // Transfer: the donor gives up a fraction of its hunger headroom; the needy
+      // recipient's hunger eases by the same amount (food moves between them). The
+      // transfer is scaled by the donor's share propensity (a stronger communal
+      // conviction gives more generously).
+      const headroom = c.shareSurplusThreshold - (hunger[donor] as number);
+      const amount = clamp(
+        headroom * c.shareTransferFraction * behavior.sharePropensity,
+        0,
+        hunger[bestSlot] as number,
+      );
+      if (amount <= 0) return;
+      hunger[donor] = clamp01((hunger[donor] as number) + amount);
+      hunger[bestSlot] = clamp01((hunger[bestSlot] as number) - amount);
+      transfers++;
+    });
+    return transfers;
+  }
+
   /** Eating: beings performing 'eat' consume food from an adjacent node. */
   private systemEat(_dt: number): void {
     const px = this.world.column('position', 'x') as Float64Array;
@@ -1327,8 +1447,16 @@ export class LivingWorld implements SimLifecycle {
         otherName: recB?.name ?? '',
       });
 
+      // Slice 2b (ADR-0018): AUSTERITY ↔ INDULGENCE also scales reproduction
+      // propensity — an indulgent pair breeds more readily than an austere one.
+      // The pair's mean consumption nudges the carrying-capacity-gated success
+      // (clamped so it never overrides homeostasis, only tilts within it).
+      const pairConsumption =
+        0.5 * (this.behaviorOf(i).consumption + this.behaviorOf(partner).consumption);
+      const pairSuccess = clamp01(successChance * pairConsumption);
+
       // Carrying-capacity gated success.
-      if (rng.nextFloat() > successChance) {
+      if (rng.nextFloat() > pairSuccess) {
         // Pairing happened but no child this time; still costs the drive.
         reproNeed[i] = clamp01((reproNeed[i] as number) - 0.4);
         reproNeed[partner] = clamp01((reproNeed[partner] as number) - 0.4);
@@ -1658,8 +1786,17 @@ export class LivingWorld implements SimLifecycle {
         // weight that moves A is driven by B's conviction and their mutual tie.
         const tie = this.affinity.weightBetween(a, b);
         const affFactor = 0.5 + 0.5 * tie; // in [0.5,1]
-        const weightA = convB * affFactor; // how strongly A is pulled toward B
-        const weightB = convA * affFactor; // how strongly B is pulled toward A
+        // Slice 2b (ADR-0018): TRADITION ↔ CHANGE gates receptivity. Each being's
+        // OPENNESS (traditionalists < 1, resist; change-oriented > 1, adopt
+        // readily) scales how far IT is moved — so a traditionalist clings to its
+        // inherited faith while a change-seeker converts fast. Plus the zelote
+        // doctrine's conversion drive makes a realm's members proselytise harder.
+        const opennessA = deriveBehavior(beliefA, convA, this.beliefBehaviorCfg).openness;
+        const opennessB = deriveBehavior(beliefB, convB, this.beliefBehaviorCfg).openness;
+        const pushA = this.doctrineSignalOfBeing(b).conversionBias; // B proselytises A
+        const pushB = this.doctrineSignalOfBeing(a).conversionBias; // A proselytises B
+        const weightA = convB * affFactor * opennessA * (0.7 + 0.6 * pushA);
+        const weightB = convA * affFactor * opennessB * (0.7 + 0.6 * pushB);
         const upd = deffuantInteract(beliefA, beliefB, weightA, weightB, params);
         if (!upd.converged && !upd.diverged) return;
         for (let k = 0; k < dim; k++) {
@@ -1669,6 +1806,28 @@ export class LivingWorld implements SimLifecycle {
           col[b] = clamp01((col[b] as number) + (upd.deltaB[k] as number));
         }
       });
+
+      // Innovation (Slice 2b, ADR-0018): a strongly CHANGE-oriented, convicted
+      // being occasionally invents — seeding fresh belief drift that can start a
+      // new attractor (and, if it founds a cluster, a new faith). A seeded roll
+      // keeps it rare and deterministic. The drifted being pulls its neighbourhood
+      // via normal transmission next cadences (no parallel system).
+      const behaviorA = deriveBehavior(beliefA, convA, this.beliefBehaviorCfg);
+      const chance = innovationChance(behaviorA.innovationDrive, c.innovationBaseChance);
+      if (chance > 0 && rng.nextFloat() < chance) {
+        for (let k = 0; k < dim; k++) {
+          const col = axisCols[k] as Float64Array;
+          const drift = rng.nextGaussian() * c.innovationDriftSigma;
+          const nv = clamp01((col[a] as number) + drift);
+          col[a] = nv;
+          beliefA[k] = nv;
+        }
+        this.totalInnovations++;
+        const rec = this.records[a];
+        this.events.emit(EventKind.Innovation, this.world.tick, [a], {
+          name: rec?.name ?? '',
+        });
+      }
     });
   }
 
@@ -2039,6 +2198,85 @@ export class LivingWorld implements SimLifecycle {
   }
 
   /**
+   * Derive each realm's DOCTRINE (Slice 2b, ADR-0018): build a per-realm aggregate
+   * of member genes + beliefs (a pure projection over individuals, ADR-0007), then
+   * let the doctrine registry pick the natural doctrine with switch hysteresis
+   * (identity continuity) and emit adopt/shift events for the chronicle. The
+   * doctrine is a DERIVED SIGNAL — it biases war initiation, expansion, and
+   * conversion — never an agent. Deterministic.
+   */
+  private runDoctrines(): void {
+    const aggregates: RealmAggregate[] = [];
+    for (const polity of this.polities.all) {
+      const members = this.realmMembers(polity.id);
+      if (members.length === 0) continue;
+      let aggr = 0;
+      let amb = 0;
+      let piety = 0;
+      let conv = 0;
+      let mil = 0;
+      let com = 0;
+      let trad = 0;
+      let aus = 0;
+      for (const slot of members) {
+        aggr += this.world.getFast('genes', 'aggression', slot);
+        amb += this.world.getFast('genes', 'ambition', slot);
+        piety += this.world.getFast('genes', 'piety', slot);
+        conv += this.world.getFast('belief', 'conviction', slot);
+        mil += this.world.getFast('belief', BELIEF_AXES[BELIEF_INDEX.militance] as string, slot);
+        com += this.world.getFast('belief', BELIEF_AXES[BELIEF_INDEX.communalism] as string, slot);
+        trad += this.world.getFast('belief', BELIEF_AXES[BELIEF_INDEX.tradition] as string, slot);
+        aus += this.world.getFast('belief', BELIEF_AXES[BELIEF_INDEX.austerity] as string, slot);
+      }
+      const n = members.length;
+      aggregates.push({
+        polityId: polity.id,
+        meanAggression: aggr / n,
+        meanAmbition: amb / n,
+        meanPiety: piety / n,
+        meanConviction: conv / n,
+        meanMilitance: mil / n,
+        meanCommunalism: com / n,
+        meanTradition: trad / n,
+        meanAusterity: aus / n,
+      });
+    }
+    const live = new Set(this.polities.all.map((p) => p.id));
+    const events = this.doctrines.recompute(aggregates, live);
+    this.emitDoctrineEvents(events);
+  }
+
+  /** Translate doctrine adopt/shift events into chronicle events (Slice 2b). */
+  private emitDoctrineEvents(events: readonly DoctrineEvent[]): void {
+    for (const ev of events) {
+      const polity = this.polities.polityById(ev.polityId);
+      this.events.emit(
+        ev.kind === 'adopted' ? EventKind.DoctrineAdopted : EventKind.DoctrineShifted,
+        this.world.tick,
+        [],
+        {
+          polityName: polity?.name ?? '',
+          doctrine: ev.doctrine,
+          previousDoctrine: ev.previous === 'none' ? '' : ev.previous,
+        },
+        EMPTY_IDS,
+        EMPTY_IDS,
+        [ev.polityId],
+      );
+    }
+  }
+
+  /** The doctrine signal of the realm a being belongs to (Slice 2b), neutral if
+   * the being is unaffiliated or its realm has no doctrine yet. Pure read. */
+  private doctrineSignalOfBeing(slot: number): DoctrineSignal {
+    const clanId = this.clans.clanIdOf(slot);
+    if (clanId < 0) return NEUTRAL_SIGNAL;
+    const polityId = this.polities.polityIdOfClan(clanId);
+    if (polityId < 0) return NEUTRAL_SIGNAL;
+    return this.doctrines.signalOf(polityId);
+  }
+
+  /**
    * Recompute wars: build per-pair pressures for neighbouring polities (the three
    * owner-confirmed triggers — resource scarcity, ideological distance, inherited
    * clan feud), escalate/resolve each pair, and record wars on the nation pages.
@@ -2066,6 +2304,14 @@ export class LivingWorld implements SimLifecycle {
         const ideoDist = this.faithDistanceBetween(pa.dominantFaith, pb.dominantFaith);
         // Inherited clan feud across the realms, normalised to [0,1].
         const feud = this.realmFeud(pa, pb);
+        // Slice 2b (ADR-0018): the INITIATION GATE — how readily this pair turns
+        // pressure into an actual raid/declaration. The MAX of the two realms'
+        // militance/doctrine war-willingness (either an eager aggressor suffices
+        // to start a war; a pacifist defender does not prevent being attacked).
+        const initiationGate = Math.max(
+          this.realmWarWillingness(pa.id),
+          this.realmWarWillingness(pb.id),
+        );
         pressures.push({
           a: pa.id,
           b: pb.id,
@@ -2073,6 +2319,7 @@ export class LivingWorld implements SimLifecycle {
           scarcity,
           ideologicalDistance: ideoDist,
           feud,
+          initiationGate,
         });
       }
     }
@@ -2201,8 +2448,18 @@ export class LivingWorld implements SimLifecycle {
     if (defenders.length === 0) return;
     for (const a of attackers) {
       const aggr = this.world.getFast('genes', 'aggression', a);
-      // Chance to strike this tick: base rate × intensity × (0.4 + aggression).
-      const chance = cfg.warCasualtyRate * war.intensity * (0.4 + aggr);
+      // Slice 2b (ADR-0018): belief drives conduct in battle too. A being strikes
+      // OFFENSIVELY only in proportion to its willingness to INITIATE violence —
+      // a convicted pacifist (initiateWillingness ~0) holds back even when its
+      // realm is at war (it defends, it does not seek the kill), while a militant
+      // (appetite >1) strikes hard. This is why a pacifist realm bleeds less.
+      const behavior = this.behaviorOf(a);
+      const chance =
+        cfg.warCasualtyRate *
+        war.intensity *
+        (0.4 + aggr) *
+        behavior.aggressionAppetite *
+        (0.25 + 0.75 * behavior.initiateWillingness);
       if (rng.nextFloat() > chance) continue;
       // Pick the nearest enemy (deterministic: nearest, slot tiebreak).
       const ax = px[a] as number;
@@ -2388,6 +2645,38 @@ export class LivingWorld implements SimLifecycle {
       }
     }
     return clamp01(hottest / 2);
+  }
+
+  /**
+   * A realm's WAR WILLINGNESS in [0,1] (Slice 2b, ADR-0018): how readily it will
+   * turn pressure into an actual raid/declaration, from its members' aggregate
+   * MILITANCE belief and its DOCTRINE's war-initiation bias. A pacifist-majority /
+   * aislacionista / mercantil realm → low (rarely initiates, defends if attacked);
+   * a militant / expansionista / zelote realm → high (escalates readily). Floored
+   * so extreme scarcity/feud can still, rarely, drag a placid realm into war. Pure
+   * read of derived realm + doctrine state (ADR-0007).
+   */
+  private realmWarWillingness(polityId: number): number {
+    const members = this.realmMembers(polityId);
+    if (members.length === 0) return 0;
+    // Aggregate militance of the realm (the belief, not the gene).
+    let mil = 0;
+    for (const slot of members) {
+      mil += this.world.getFast('belief', BELIEF_AXES[BELIEF_INDEX.militance] as string, slot);
+    }
+    const meanMilitance = mil / members.length;
+    // Doctrine bias (expansionista/zelote > 1; aislacionista/mercantil < 1).
+    const doctrine = this.doctrines.doctrineOf(polityId);
+    const bias =
+      doctrine === 'none'
+        ? NEUTRAL_SIGNAL.warInitiationBias
+        : DOCTRINE_SIGNALS[doctrine].warInitiationBias;
+    // Blend: militance weighted by the gate weight, then scaled by the doctrine
+    // bias, floored so a world is never perfectly pacifist-locked.
+    const c = this.config;
+    const base = c.warMilitanceGateWeight * meanMilitance;
+    const gate = clamp01(base * bias + c.warInitiationGateFloor * (1 - base));
+    return clamp01(Math.max(gate, c.warInitiationGateFloor));
   }
 
   /** The id of a hot-war relation this being's realm is a party to, or -1. */
@@ -2809,6 +3098,8 @@ export class LivingWorld implements SimLifecycle {
     this.polities.hashInto(hasher);
     this.settlements.hashInto(hasher);
     this.wars.hashInto(hasher);
+    // Slice 2b (ADR-0018): the derived per-realm doctrine is hashed state.
+    this.doctrines.hashInto(hasher);
     hasher.writeUint32(pressureOrdinal(this.pressure));
     hasher.writeUint32(this.pressureUntilTick >>> 0);
     return hasher.digestHex();
@@ -2977,6 +3268,7 @@ export class LivingWorld implements SimLifecycle {
         capitalX: capital !== undefined ? capital.x : NaN,
         capitalY: capital !== undefined ? capital.y : NaN,
         atWar: atWarPolities.has(p.id),
+        doctrine: this.doctrines.doctrineOf(p.id),
       };
     });
     const settlements = this.settlements.all.map((s) => ({
@@ -3437,6 +3729,7 @@ export class LivingWorld implements SimLifecycle {
       capitalName: polity.capitalName,
       dominantFaithName: polity.dominantFaithName,
       dominantFaithId: polity.dominantFaith,
+      doctrine: this.doctrines.doctrineOf(polity.id),
       rulerName: polity.rulerName,
       rulerSlot: polity.rulerSlot,
       memberClans,
@@ -3594,6 +3887,24 @@ export class LivingWorld implements SimLifecycle {
     this.polities.clear();
     this.settlements.clear();
     this.wars.clear();
+    this.doctrines.clear();
+  }
+
+  // --- Slice 2b telemetry (presentation/tests only, NOT hashed) --------------
+
+  /** Cumulative count of belief-driven share transfers (communalism telemetry). */
+  get shareTransferCount(): number {
+    return this.totalShareTransfers;
+  }
+
+  /** Cumulative count of innovation events (change-axis telemetry). */
+  get innovationCount(): number {
+    return this.totalInnovations;
+  }
+
+  /** The current doctrine key of a realm, or 'none' (for the nation page + tests). */
+  doctrineOfPolity(polityId: number): string {
+    return this.doctrines.doctrineOf(polityId);
   }
 
   // --- Small helpers ---------------------------------------------------------
@@ -3608,6 +3919,22 @@ export class LivingWorld implements SimLifecycle {
     const out: Record<NeedKey, number> = {} as Record<NeedKey, number>;
     for (const nd of NEED_KEYS) out[nd] = this.world.getFast('needs', nd, slot);
     return out;
+  }
+
+  /**
+   * Derive a being's belief→behavior profile (Slice 2b, ADR-0018): the four axes
+   * + conviction turned into bounded modulators the existing systems apply. Reads
+   * the ECS belief columns into a reused scratch array (no per-call alloc on the
+   * hot path) and runs the pure `deriveBehavior`. The individual is still the only
+   * agent (ADR-0007) — this is just how its utility-AI / rates read its own beliefs.
+   */
+  private behaviorOf(slot: number): BehaviorProfile {
+    const b = this.behaviorBeliefScratch;
+    for (let i = 0; i < BELIEF_AXES.length; i++) {
+      b[i] = this.world.getFast('belief', BELIEF_AXES[i] as string, slot);
+    }
+    const conviction = this.world.getFast('belief', 'conviction', slot);
+    return deriveBehavior(b, conviction, this.beliefBehaviorCfg);
   }
 
   private needColumns(): Record<NeedKey, Float64Array> {

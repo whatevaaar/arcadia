@@ -16,7 +16,7 @@ import { BELIEF_AXES } from '../sim/beliefs-axes.js';
 import { renderEvent, isDramatic } from '../narrative/chronicler.js';
 import type { ChronicleOptions } from '../narrative/chronicler.js';
 import { years } from '../narrative/morphology.js';
-import { UI_STRINGS, BELIEF_LABELS, dogmaText, formatPercent } from './strings.js';
+import { UI_STRINGS, BELIEF_LABELS, dogmaText, formatPercent, beliefTendency } from './strings.js';
 
 /** Callbacks the ideology drawer invokes. */
 export interface IdeologyCallbacks {
@@ -99,6 +99,17 @@ export class IdeologyDrawer implements Disposable {
     const dogmaLines = dogmaText(page.tenetKeys);
     dogma.textContent = dogmaLines !== '' ? dogmaLines : UI_STRINGS.ideoNoDogma;
     this.root.appendChild(dogma);
+
+    // Behavioral tendency (Slice 2b, ADR-0018): the conduct this credo's axes
+    // push (e.g. "credo militante y comunal") — belief→behavior made legible.
+    const tendency = beliefTendency(page.tenetKeys);
+    if (tendency !== '') {
+      this.root.appendChild(this.sectionTitle(UI_STRINGS.ideoTendency));
+      const tend = document.createElement('div');
+      tend.className = 'arcadia-ideology-dogma';
+      tend.textContent = tendency;
+      this.root.appendChild(tend);
+    }
 
     // Belief profile: the mean belief vector (the faith's signature).
     this.root.appendChild(this.sectionTitle(UI_STRINGS.ideoProfile));

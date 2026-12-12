@@ -14,6 +14,7 @@ import { expandRule } from './grammar.js';
 import type { Bindings } from './grammar.js';
 import { LIVE_FEED_GRAMMAR } from './templates.js';
 import { years } from './morphology.js';
+import { doctrinePhrase } from '../ui/strings.js';
 
 /** Map an event to its grammar root rule name. Most kinds map 1:1 to a rule by
  * their enum value; a schism picks a parent→child vs internal-only phrasing based
@@ -86,12 +87,15 @@ export function renderEvent(event: SimEvent, opts: ChronicleOptions): string {
       ? (event.payload.otherClanName ?? '')
       : isIdeology
         ? (event.payload.otherIdeologyName ?? '')
-        : isPolityOrWar
-          ? (event.payload.otherPolityName ?? '')
-          : (event.payload.otherName ?? ''),
+        : event.kind === EventKind.DoctrineShifted
+          ? doctrinePhrase(event.payload.previousDoctrine ?? '')
+          : isPolityOrWar
+            ? (event.payload.otherPolityName ?? '')
+            : (event.payload.otherName ?? ''),
     clan: event.payload.clanName ?? '',
     ideology: event.payload.ideologyName ?? '',
     realm: event.payload.polityName ?? '',
+    doctrine: doctrinePhrase(event.payload.doctrine ?? ''),
     settlement: event.payload.settlementName ?? '',
     tier: event.payload.settlementTier ? (TIER_WORDS[event.payload.settlementTier] ?? '') : '',
     outcome: outcomeLine,
@@ -135,7 +139,10 @@ export function isDramatic(kind: EventKind): boolean {
     kind === EventKind.WarDeclared ||
     kind === EventKind.WarHero ||
     kind === EventKind.Conquest ||
-    kind === EventKind.WarEnded
+    kind === EventKind.WarEnded ||
+    // Slice 2b: a realm defining/changing its doctrine is a legible turn.
+    kind === EventKind.DoctrineAdopted ||
+    kind === EventKind.DoctrineShifted
   );
 }
 
@@ -176,7 +183,10 @@ export function isPolityEvent(kind: EventKind): boolean {
     kind === EventKind.PolityUnion ||
     kind === EventKind.PolityFractured ||
     kind === EventKind.PolityCollapsed ||
-    kind === EventKind.PolityCrowned
+    kind === EventKind.PolityCrowned ||
+    // Slice 2b: doctrine adopt/shift are realm-scoped (bind {realm}).
+    kind === EventKind.DoctrineAdopted ||
+    kind === EventKind.DoctrineShifted
   );
 }
 

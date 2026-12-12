@@ -115,6 +115,9 @@ export interface RenderPolity {
   readonly capitalY: number;
   /** Whether this realm is currently at war (any active raid/war). */
   readonly atWar: boolean;
+  /** The realm's derived doctrine key ('expansionista'/'mercantil'/
+   * 'aislacionista'/'zelote'/'none') — a badge the UI maps to Spanish (Slice 2b). */
+  readonly doctrine: string;
 }
 
 /** A derived settlement's render projection: a tiered marker (Phase 4). */

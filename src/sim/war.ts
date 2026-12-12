@@ -68,6 +68,9 @@ export interface WarRelation {
   outcome: WarOutcome;
   /** The winning polity id if a Victory, else -1. */
   winner: number;
+  /** The last initiation gate (Slice 2b) read for this pair, in [0,1]: the
+   * militance/doctrine war-willingness that gates raid/war escalation. */
+  initiationGate: number;
 }
 
 /** A war event the conflict layer produces for the chronicler to narrate. */
@@ -106,6 +109,13 @@ export interface PairPressure {
   readonly ideologicalDistance: number;
   /** Inherited clan feud rivalry across the realms, in [0,1] (normalised). */
   readonly feud: number;
+  /** INITIATION GATE in [0,1] (Slice 2b, ADR-0018): the MAX over the two realms'
+   * militance/doctrine war-willingness — how readily this pair would turn pressure
+   * into an ACTUAL raid/declaration. A pacifist/aislacionista/mercantil pair → ~0
+   * (rarely initiates, only defends); a militant/expansionista/zelote pair → ~1
+   * (escalates readily). It scales the offensive tension gain AND gates crossing
+   * into Raid/War, so belief/doctrine strongly weight whether pressure becomes war. */
+  readonly initiationGate: number;
 }
 
 /** Snapshot inputs the conflict layer reads per recomputation. */
@@ -146,6 +156,17 @@ export interface WarConfig {
   readonly warVictoryRatio: number;
   /** Tension below which an active war/raid cools to peace. */
   readonly warPeaceThreshold: number;
+  /** Minimum initiation gate (Slice 2b) required to cross into Raid, then War.
+   * Below this a pair builds border tension (defensive friction) but will not
+   * escalate to offensive raids/war — the pacifist/aislacionista "defend-only"
+   * behaviour. A floor on how placid a realm can be before it simply won't start. */
+  readonly warInitiationGateRaid: number;
+  readonly warInitiationGateWar: number;
+  /** Multiplier applied to the OFFENSIVE share of the tension gain by the
+   * initiation gate (so a bellicose pair's tension climbs faster). The remaining
+   * (1-this) fraction of the gain is "defensive" friction that accrues regardless
+   * (a besieged pacifist realm still feels border tension). */
+  readonly warGateTensionWeight: number;
 }
 
 /** A hot pair the living world should turn into individual hostilities. */
@@ -262,6 +283,7 @@ export class WarRegistry {
           declaredTick: -1,
           outcome: WarOutcome.None,
           winner: -1,
+          initiationGate: 0,
         };
         byKey.set(key, rel);
         this.relations.push(rel);
@@ -272,7 +294,17 @@ export class WarRegistry {
           c.warScarcityWeight * p.scarcity +
           c.warIdeologyWeight * p.ideologicalDistance +
           c.warFeudWeight * p.feud;
-        rel.tension += c.warTensionGain * blend;
+        // Slice 2b (ADR-0018): belief/doctrine strongly weight whether pressure
+        // becomes war. The gain splits into a DEFENSIVE part (always accrues — a
+        // pacifist realm still feels friction at a pressed border) and an
+        // OFFENSIVE part scaled by the pair's initiation gate (militance +
+        // doctrine). A bellicose pair's tension climbs much faster than a placid
+        // one under the SAME scarcity/feud/ideology pressure.
+        const gate = clamp01(p.initiationGate);
+        const offensive = c.warGateTensionWeight * gate;
+        const defensive = 1 - c.warGateTensionWeight;
+        rel.tension += c.warTensionGain * blend * (defensive + offensive);
+        rel.initiationGate = gate;
       } else {
         rel.tension *= c.warTensionRetain;
       }
@@ -303,15 +335,28 @@ export class WarRegistry {
       // phase just entered is resolved only on a LATER cadence (its own
       // min-duration is measured from this tick), so a war cannot be declared
       // and ended in the same cadence.
+      // Slice 2b (ADR-0018): crossing into OFFENSIVE phases (raid, open war)
+      // requires the pair's initiation gate to clear a threshold — the aggressor
+      // realm's militance + doctrine must actually sanction striking first. Border
+      // tension (defensive friction) is NOT gated, so a pacifist realm under
+      // pressure still bristles at its border but refuses to raid/declare.
       if (r.phase === WarPhase.Peace && r.tension >= c.borderTensionThreshold) {
         this.enterPhase(r, WarPhase.BorderTension, inputs.tick);
         events.push(this.event('borderTension', r, nameA, nameB));
         continue;
-      } else if (r.phase === WarPhase.BorderTension && r.tension >= c.raidThreshold) {
+      } else if (
+        r.phase === WarPhase.BorderTension &&
+        r.tension >= c.raidThreshold &&
+        r.initiationGate >= c.warInitiationGateRaid
+      ) {
         this.enterPhase(r, WarPhase.Raid, inputs.tick);
         events.push(this.event('raid', r, nameA, nameB));
         continue;
-      } else if (r.phase === WarPhase.Raid && r.tension >= c.warThreshold) {
+      } else if (
+        r.phase === WarPhase.Raid &&
+        r.tension >= c.warThreshold &&
+        r.initiationGate >= c.warInitiationGateWar
+      ) {
         this.enterPhase(r, WarPhase.War, inputs.tick);
         r.declaredTick = inputs.tick;
         events.push(this.event('warDeclared', r, nameA, nameB));
@@ -434,6 +479,7 @@ export class WarRegistry {
       hasher.writeUint32(r.casualties >>> 0);
       hasher.writeUint32(r.outcome >>> 0);
       hasher.writeUint32((r.winner + 1) >>> 0);
+      hasher.writeUint32(Math.round(r.initiationGate * 1000) >>> 0);
     }
   }
 
@@ -491,6 +537,11 @@ export class WarRegistry {
       size: r.casualties,
     };
   }
+}
+
+/** Clamp to [0,1]. */
+function clamp01(x: number): number {
+  return x < 0 ? 0 : x > 1 ? 1 : x;
 }
 
 /** A stable key for an unordered polity pair (a<b packed into one number). */

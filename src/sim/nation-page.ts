@@ -59,6 +59,9 @@ export interface NationPage {
   readonly dominantFaithName: string;
   /** The dominant faith's id, or -1 (so the page can link to the ideology). */
   readonly dominantFaithId: number;
+  /** The realm's derived DOCTRINE key ('expansionista'/'mercantil'/
+   * 'aislacionista'/'zelote'/'none') — the UI maps it to Spanish (Slice 2b). */
+  readonly doctrine: string;
   /** The ruler's name + slot (for a biography link), or ('' / -1). */
   readonly rulerName: string;
   readonly rulerSlot: number;

@@ -90,6 +90,13 @@ export enum EventKind {
   Conquest = 'conquest',
   /** A war ended (victory / exhaustion / peace). */
   WarEnded = 'war_ended',
+  // --- Slice 2b: belief→behavior keystone (ADR-0018) ---
+  /** A realm adopted its first doctrine (expansionista/mercantil/…). */
+  DoctrineAdopted = 'doctrine_adopted',
+  /** A realm shifted from one doctrine to another. */
+  DoctrineShifted = 'doctrine_shifted',
+  /** A change-oriented being innovated, seeding a new belief drift. */
+  Innovation = 'innovation',
 }
 
 /** Structured payload fields an event may carry (all optional, numeric/string). */
@@ -129,6 +136,11 @@ export interface EventPayload {
   readonly settlementTier?: string;
   /** A war outcome key ('victory'/'exhaustion'/'peace'), for the end line. */
   readonly outcome?: string;
+  // --- Slice 2b: doctrine event fields (ADR-0018) ---------------------------
+  /** A doctrine key ('expansionista'/'mercantil'/'aislacionista'/'zelote'). */
+  readonly doctrine?: string;
+  /** The previous doctrine key, or '' on first adoption. */
+  readonly previousDoctrine?: string;
 }
 
 /** A structured, deterministic event record (ADR-0006). */
@@ -327,6 +339,9 @@ const KIND_ORDER: readonly EventKind[] = [
   EventKind.WarHero,
   EventKind.Conquest,
   EventKind.WarEnded,
+  EventKind.DoctrineAdopted,
+  EventKind.DoctrineShifted,
+  EventKind.Innovation,
 ];
 
 /** The stable ordinal of an event kind (for the hash-folded digest). */

@@ -25,6 +25,11 @@ const CONFIG: WarConfig = {
   warExhaustionEffort: 10,
   warVictoryRatio: 1.7,
   warPeaceThreshold: 0.4,
+  // Slice 2b (ADR-0018): initiation gating. These synthetic pairs use a bellicose
+  // default gate (hotPressure below) so the escalation ladder still reaches war.
+  warInitiationGateRaid: 0.4,
+  warInitiationGateWar: 0.55,
+  warGateTensionWeight: 0.7,
 };
 
 function inputs(pressures: PairPressure[], tick: number, live = [1, 2]): WarInputs {
@@ -44,6 +49,8 @@ function hotPressure(overrides: Partial<PairPressure> = {}): PairPressure {
     scarcity: 1,
     ideologicalDistance: 1,
     feud: 1,
+    // A fully bellicose pair (militant/expansionista/zelote) — escalates readily.
+    initiationGate: 1,
     ...overrides,
   };
 }
@@ -99,6 +106,38 @@ describe('war escalation ladder (Phase 4)', () => {
     expect(iBorder).toBeGreaterThanOrEqual(0);
     expect(iRaid).toBeGreaterThan(iBorder);
     expect(iWar).toBeGreaterThan(iRaid);
+  });
+});
+
+describe('war initiation gating (Slice 2b, ADR-0018)', () => {
+  it('a pacifist pair (low initiation gate) builds border tension but NEVER raids/declares', () => {
+    const reg = new WarRegistry(CONFIG);
+    const phases: WarPhase[] = [];
+    for (let t = 0; t <= 40; t++) {
+      // Same maximal scarcity/ideology/feud pressure, but a placid pair (gate 0.1).
+      reg.recompute(inputs([hotPressure({ initiationGate: 0.1 })], t * 150));
+      phases.push(reg.all[0]?.phase ?? WarPhase.Peace);
+    }
+    // It bristles at the border (defensive friction still accrues)...
+    expect(phases).toContain(WarPhase.BorderTension);
+    // ...but it NEVER escalates to an offensive raid or open war.
+    expect(phases).not.toContain(WarPhase.Raid);
+    expect(phases).not.toContain(WarPhase.War);
+  });
+
+  it('a militant pair (high gate) reaches war far sooner than a pacifist pair', () => {
+    const firstWarTick = (gate: number): number => {
+      const reg = new WarRegistry(CONFIG);
+      for (let t = 0; t <= 80; t++) {
+        reg.recompute(inputs([hotPressure({ initiationGate: gate })], t * 150));
+        if (reg.all.some((r) => r.phase === WarPhase.War)) return t;
+      }
+      return Infinity; // never
+    };
+    const militant = firstWarTick(1);
+    const pacifist = firstWarTick(0.1);
+    expect(militant).toBeLessThan(Infinity); // the militant pair goes to war
+    expect(pacifist).toBe(Infinity); // the pacifist pair never does
   });
 });
 

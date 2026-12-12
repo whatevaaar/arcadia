@@ -83,6 +83,7 @@ export const UI_STRINGS = {
   ideoDogma: 'dogma',
   ideoNoDogma: 'una fe aún sin credo definido',
   ideoProfile: 'carácter de la fe',
+  ideoTendency: 'conducta',
   ideoProphet: 'profeta',
   ideoNoProphet: 'sin profeta conocido',
   ideoParent: 'escindida de',
@@ -121,6 +122,8 @@ export const UI_STRINGS = {
   nationNoCapital: 'sin capital',
   nationFaith: 'fe dominante',
   nationNoFaith: 'sin fe dominante',
+  nationDoctrine: 'doctrina',
+  nationNoDoctrine: 'sin doctrina',
   nationRuler: 'soberano',
   nationNoRuler: 'sin soberano',
   nationClans: 'clanes miembros',
@@ -450,4 +453,65 @@ export function pressureLabel(pressure: string): string {
   if (pressure === 'drought') return UI_STRINGS.pressureDrought;
   if (pressure === 'abundance') return UI_STRINGS.pressureAbundance;
   return '';
+}
+
+// --- Slice 2b: nation doctrines + belief behavioral tendency (ADR-0018) ------
+
+/** Short Spanish badge label per doctrine key (the nation-page/badge noun). */
+export const DOCTRINE_LABELS: Readonly<Record<string, string>> = {
+  expansionista: 'expansionista',
+  mercantil: 'mercantil',
+  aislacionista: 'aislacionista',
+  zelote: 'zelote',
+  none: 'sin doctrina',
+};
+
+/** The Spanish badge label for a doctrine key, with a fallback. */
+export function doctrineLabel(key: string): string {
+  return DOCTRINE_LABELS[key] ?? DOCTRINE_LABELS.none ?? '';
+}
+
+/** Evocative Spanish NOUN PHRASE per doctrine key (used in the chronicle {doctrine}
+ * slot, so a line reads "X abraza una doctrina: la expansión y la conquista"). */
+export const DOCTRINE_PHRASES: Readonly<Record<string, string>> = {
+  expansionista: 'la expansión y la conquista',
+  mercantil: 'el comercio y la concordia',
+  aislacionista: 'el repliegue y la defensa',
+  zelote: 'la cruzada y la conversión',
+  none: 'un rumbo aún incierto',
+};
+
+/** The evocative Spanish phrase for a doctrine key (chronicle), with a fallback. */
+export function doctrinePhrase(key: string): string {
+  if (key === '') return '';
+  return DOCTRINE_PHRASES[key] ?? DOCTRINE_PHRASES.none ?? '';
+}
+
+/**
+ * The Spanish BEHAVIORAL TENDENCY an ideology's axes imply (Slice 2b, ADR-0018):
+ * ideology pages show the conduct a credo pushes (e.g. "credo militante y comunal")
+ * from its tenet keys. Pure presentation: maps the derived (strongest-first) tenet
+ * keys to short adjectives and composes a phrase. Empty if the creed is undefined.
+ */
+export const TENET_TENDENCY_ADJECTIVES: Readonly<Record<string, string>> = {
+  militance_high: 'militante',
+  militance_low: 'pacifista',
+  communalism_high: 'comunal',
+  communalism_low: 'individualista',
+  tradition_high: 'tradicionalista',
+  tradition_low: 'renovador',
+  austerity_high: 'austero',
+  austerity_low: 'indulgente',
+};
+
+/** Compose the "credo <adj> y <adj>…" behavioral-tendency line from tenet keys. */
+export function beliefTendency(tenetKeys: readonly string[]): string {
+  const adjectives: string[] = [];
+  for (const key of tenetKeys) {
+    const adj = TENET_TENDENCY_ADJECTIVES[key];
+    if (adj !== undefined) adjectives.push(adj);
+    if (adjectives.length >= 2) break; // the two strongest axes read best
+  }
+  if (adjectives.length === 0) return '';
+  return `credo ${adjectives.join(' y ')}`;
 }

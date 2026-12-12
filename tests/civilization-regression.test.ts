@@ -12,6 +12,7 @@
 import { describe, it, expect } from 'vitest';
 import { LivingWorld } from '../src/sim/living-world.js';
 import { FIXED_DT, accumulate } from '../src/engine/time.js';
+import { DEFAULT_WORLD_CONFIG } from '../src/sim/config.js';
 
 /** Run a fresh world to `ticks`, returning final hash + event digest. */
 function run(seed: string, ticks: number): { hash: string; digest: number } {
@@ -124,14 +125,30 @@ describe('the headline acceptance (Phase 4): a legible dramatic arc per session'
 
 describe('civilization emergence (Phase 4): coherent derived structures', () => {
   it('polities, settlements and wars appear with stable identity', () => {
-    const world = new LivingWorld('civ-emerge');
+    // Slice 2b (ADR-0018) gates war initiation by the aggressor realm's militance +
+    // doctrine, so whether a given world reaches OPEN war now depends on its beliefs
+    // (peaceful worlds are the point — see tests/belief-divergence.test.ts). This
+    // structural test runs a militance-leaning civilization so a declared war
+    // reliably appears alongside the derived realms + settlements. Open war is a
+    // TRANSIENT phase (it resolves back to peace), so we detect it from the
+    // `war_declared` EVENT stream (as the headline test does), not a phase snapshot.
+    const world = new LivingWorld('civ-det', {
+      ...DEFAULT_WORLD_CONFIG,
+      founderBeliefBias: { militance: 0.4 },
+    });
     let maxPolities = 0;
     let maxSettlements = 0;
     let sawWar = false;
+    let lastEventId = -1;
     const polityFirstSeen = new Map<number, number>();
     const polityLastSeen = new Map<number, number>();
-    for (let i = 0; i < 12000; i++) {
+    for (let i = 0; i < 13000; i++) {
       world.update(FIXED_DT);
+      for (const e of world.eventLog.recent()) {
+        if (e.id <= lastEventId) continue;
+        lastEventId = e.id;
+        if (e.kind === 'war_declared' || e.kind === 'raid') sawWar = true;
+      }
       if (i % 450 === 0 && i >= 1000) {
         const m = world.projectReadModel();
         maxPolities = Math.max(maxPolities, m.polityCount);

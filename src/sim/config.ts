@@ -184,6 +184,48 @@ export interface WorldConfig {
   /** Director salience above which a dying adherent counts as a martyr. */
   readonly martyrSalienceThreshold: number;
 
+  // --- Belief → behavior coupling (Slice 2b, ADR-0018) ------------------------
+  // The four axes + conviction MODULATE existing systems (no parallel system).
+  /** How far militance (vs 0.5) swings aggression appetite, scaled by conviction. */
+  readonly militanceAggressionSpread: number;
+  /** Effective (conviction-scaled) militance below which a being refuses to
+   * INITIATE violence (still defends). The pacifist-creed floor. */
+  readonly pacifistInitiateFloor: number;
+  /** How far communalism (vs 0.5) swings the share propensity, by conviction. */
+  readonly communalismShareSpread: number;
+  /** Fraction of its surplus a sharing being cedes to a needy clanmate per
+   * crowding tick (communal generosity). */
+  readonly shareTransferFraction: number;
+  /** Hunger-need above which a being counts as "needy" (a share recipient). */
+  readonly shareNeedThreshold: number;
+  /** Hunger-need below which a being has "surplus" to give (a share donor). */
+  readonly shareSurplusThreshold: number;
+  /** How far tradition (vs 0.5) swings Deffuant openness, by conviction. */
+  readonly traditionOpennessSpread: number;
+  /** Base per-belief-cadence chance a maximally change-oriented being innovates. */
+  readonly innovationBaseChance: number;
+  /** Magnitude of the seeded belief drift an innovation injects (per axis). */
+  readonly innovationDriftSigma: number;
+  /** How far austerity (vs 0.5) swings consumption + reproduction, by conviction. */
+  readonly austerityConsumeSpread: number;
+
+  // --- Nation doctrine (derived, Slice 2b, ADR-0018) --------------------------
+  /** Score margin a challenger doctrine must beat the incumbent by to SWITCH
+   * (hysteresis → identity continuity, no flicker). */
+  readonly doctrineSwitchMargin: number;
+  /** Weight of the aggressor realm's aggregate militance in war-initiation gating. */
+  readonly warMilitanceGateWeight: number;
+  /** Floor of the militance/doctrine war-initiation gate in [0,1] (so even a
+   * placid realm can be dragged to war by extreme pressure — but rarely). */
+  readonly warInitiationGateFloor: number;
+  /** Min initiation gate to cross into Raid, then open War (Slice 2b). Below the
+   * raid gate a pair builds only (defensive) border tension — it won't raid. */
+  readonly warInitiationGateRaid: number;
+  readonly warInitiationGateWar: number;
+  /** Fraction of the war tension gain that is OFFENSIVE (scaled by the gate); the
+   * remaining fraction is defensive friction that accrues regardless. */
+  readonly warGateTensionWeight: number;
+
   // --- Civilization: polities / nations (Phase 4, ADR-0014) -------------------
   /** Polity (federation) recompute cadence (ticks); coarser than clans. */
   readonly polityCadence: number;
@@ -317,6 +359,14 @@ export interface WorldConfig {
   // --- Bounded memory ----------------------------------------------------------
   /** Max notable events retained per being (ring buffer). */
   readonly memoryCapacity: number;
+
+  // --- Test / scenario seeding (Slice 2b, ADR-0018) ---------------------------
+  /** Optional per-axis bias added to a FOUNDER being's seeded belief (clamped),
+   * so acceptance tests can construct a militant- vs pacifist-majority world and
+   * MEASURE the divergence. Null (default) = unbiased random founders. Children
+   * still inherit from their parents, so the bias propagates by lineage. Part of
+   * hashed state only insofar as it changes founder beliefs (it is config data). */
+  readonly founderBeliefBias: Readonly<Record<string, number>> | null;
 }
 
 /**
@@ -446,6 +496,50 @@ export const DEFAULT_WORLD_CONFIG: WorldConfig = {
   // high bar keeps martyrdom a rare, meaningful event, not constant noise.
   martyrSalienceThreshold: 4.2,
 
+  // --- Belief → behavior coupling (Slice 2b, ADR-0018) ------------------------
+  // These spreads were tuned (see tests/belief-behavior.test.ts + divergence.test.ts)
+  // so the four axes produce VISIBLY divergent civilizations WITHOUT breaking
+  // homeostasis: a militant/militant-doctrine realm initiates war far more than a
+  // pacifist one; communal beings shed surplus to needy clanmates while
+  // individualists hoard; traditionalists convert far slower than change-oriented
+  // beings (who also innovate); indulgent beings eat + breed a touch more.
+  // 0.7 → a convicted militant's appetite ~1.7×, a convicted pacifist's ~0.3×.
+  militanceAggressionSpread: 0.7,
+  // A being whose effective militance is <=0.42 will not strike first (pacifist).
+  pacifistInitiateFloor: 0.42,
+  communalismShareSpread: 0.9,
+  shareTransferFraction: 0.35,
+  shareNeedThreshold: 0.6,
+  shareSurplusThreshold: 0.4,
+  // 0.85 → a zealous traditionalist's DW step ~0.15×, a change-zealot's ~1.85×.
+  traditionOpennessSpread: 0.85,
+  // Innovation is rare per cadence (so it reads as a notable event, not noise);
+  // only strongly change-oriented, convicted beings reach the full base chance.
+  innovationBaseChance: 0.02,
+  innovationDriftSigma: 0.18,
+  // 0.35 → indulgent (austerity→0) consume/breed ~1.2×, austere ~0.8×. Kept mild
+  // so homeostasis (reproduction vs carrying capacity) is not destabilised.
+  austerityConsumeSpread: 0.35,
+
+  // --- Nation doctrine (derived, Slice 2b, ADR-0018) --------------------------
+  // A realm keeps its doctrine unless a rival doctrine beats it by this margin
+  // (hysteresis → the doctrine badge is stable, not flickering).
+  doctrineSwitchMargin: 0.08,
+  // War initiation is gated: pressure must clear a gate set by the aggressor
+  // realm's aggregate militance × its doctrine's bias. 0.9 weight + a 0.18 floor
+  // means a pacifist/aislacionista realm rarely crosses to raid/war (but can be
+  // dragged in by extreme scarcity/feud); a militant/zelote realm escalates readily.
+  warMilitanceGateWeight: 0.9,
+  warInitiationGateFloor: 0.18,
+  // A pair needs a moderate gate to raid, and a clearly bellicose one to declare
+  // open war. Pacifist/aislacionista realms (gate ~0.1-0.3) stall at border
+  // tension; militant/zelote realms (gate ~0.7-1.0) sail through to war.
+  warInitiationGateRaid: 0.4,
+  warInitiationGateWar: 0.55,
+  // 0.7 of the tension gain is offensive (gate-scaled); 0.3 is defensive friction
+  // that accrues even for a placid pair under pressure (so a border still bristles).
+  warGateTensionWeight: 0.7,
+
   // --- Civilization: polities / nations (Phase 4; tuned for a watchable demo) --
   // Polities recompute every 450 ticks (~15 s): coarser than clans (150) so a
   // realm is a slow, legible structure. Clans federate when allied — a weighted
@@ -560,4 +654,8 @@ export const DEFAULT_WORLD_CONFIG: WorldConfig = {
   waterAvoidStrength: 0.85,
 
   memoryCapacity: 8,
+
+  // Default worlds have unbiased, random founder beliefs (the full belief range
+  // emerges organically). Only scenario/acceptance tests set a founder bias.
+  founderBeliefBias: null,
 };

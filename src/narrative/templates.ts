@@ -371,4 +371,26 @@ export const LIVE_FEED_GRAMMAR: Grammar = {
     'la calma regresa a las lindes de {realm} y {other}',
     'se firma la paz y cesan las hostilidades',
   ],
+
+  // --- Slice 2b: belief→behavior keystone (ADR-0018) -----------------------
+  // {realm} = polity, {doctrine} = doctrine phrase, {other} = previous doctrine,
+  // {name} = a being (the innovator).
+  doctrine_adopted: [
+    '{realm} abraza una doctrina: {doctrine}.',
+    'Cuaja el carácter de {realm}: {doctrine}.',
+    'Se define el rumbo de {realm}: {doctrine}.',
+    '{realm} se reconoce en una vocación común: {doctrine}.',
+  ],
+  doctrine_shifted: [
+    'Cambia el alma de {realm}: deja {other} y adopta {doctrine}.',
+    '{realm} muda de doctrina, de {other} a {doctrine}.',
+    'Un nuevo rumbo para {realm}: donde regía {other}, ahora impera {doctrine}.',
+    '{realm} abandona {other} y se vuelca a {doctrine}.',
+  ],
+  innovation: [
+    '{name} concibe una idea nunca oída y siembra una creencia nueva.',
+    'La mente inquieta de {name} alumbra un credo inédito.',
+    '{name} rompe con lo heredado y propone algo distinto.',
+    'De la osadía de {name} brota una semilla de pensamiento nuevo.',
+  ],
 };

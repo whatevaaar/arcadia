@@ -14,7 +14,7 @@ import type { NationPage } from '../sim/nation-page.js';
 import { renderEvent, isDramatic } from '../narrative/chronicler.js';
 import type { ChronicleOptions } from '../narrative/chronicler.js';
 import { years } from '../narrative/morphology.js';
-import { UI_STRINGS, warStateLabel } from './strings.js';
+import { UI_STRINGS, warStateLabel, doctrineLabel } from './strings.js';
 
 /** Callbacks the nation drawer invokes. */
 export interface NationCallbacks {
@@ -95,6 +95,16 @@ export class NationDrawer implements Disposable {
       faithRow.textContent = `${UI_STRINGS.nationFaith}: ${UI_STRINGS.nationNoFaith}`;
     }
     this.root.appendChild(faithRow);
+
+    // Doctrine badge (Slice 2b): the realm's derived conduct — the belief→behavior
+    // keystone surfaced on the nation page.
+    const doctrineRow = document.createElement('div');
+    doctrineRow.className = 'arcadia-nation-summary';
+    const hasDoctrine = page.doctrine !== '' && page.doctrine !== 'none';
+    doctrineRow.textContent = `${UI_STRINGS.nationDoctrine}: ${
+      hasDoctrine ? doctrineLabel(page.doctrine) : UI_STRINGS.nationNoDoctrine
+    }`;
+    this.root.appendChild(doctrineRow);
 
     const rulerRow = document.createElement('div');
     rulerRow.className = 'arcadia-nation-summary';

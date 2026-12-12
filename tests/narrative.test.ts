@@ -138,4 +138,31 @@ describe('chronicler', () => {
       expect(line.length).toBeGreaterThan(0);
     }
   });
+
+  it('renders each Slice-2b doctrine + innovation event to Spanish', () => {
+    const adopted = renderEvent(
+      ev(EventKind.DoctrineAdopted, 30, { polityName: 'Hasaehaern', doctrine: 'zelote' }),
+      opts,
+    );
+    expect(adopted).toContain('Hasaehaern');
+    // The doctrine phrase (not the raw key) must appear — the i18n boundary maps it.
+    expect(adopted).toContain('cruzada');
+    expect(adopted).not.toContain('zelote'); // the raw English key must NOT leak
+
+    const shifted = renderEvent(
+      ev(EventKind.DoctrineShifted, 31, {
+        polityName: 'Trokmialfek',
+        doctrine: 'mercantil',
+        previousDoctrine: 'expansionista',
+      }),
+      opts,
+    );
+    expect(shifted).toContain('Trokmialfek');
+    expect(shifted).toContain('comercio'); // new doctrine phrase
+    expect(shifted).toContain('conquista'); // previous doctrine phrase
+
+    const innovation = renderEvent(ev(EventKind.Innovation, 32, { name: 'Vael' }), opts);
+    expect(innovation).toContain('Vael');
+    expect(innovation.length).toBeGreaterThan(0);
+  });
 });
