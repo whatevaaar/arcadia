@@ -8,13 +8,13 @@ instead of changing the hash.
 
 ## 0. Setup & guardrails
 
-- [ ] 0.1 Confirm branch is `wave4-attachment-legibility` off latest `origin/main`
-      (not off `feat/sim-drama-and-legibility`).
-- [ ] 0.2 Baseline: run `npm run verify` (fast suite) + the slow determinism/liveness
-      suite (`npm run test:slow`) and record green BEFORE any change.
-- [ ] 0.3 Add/extend a hash-invariance test (`tests/tanda1-hash-invariance.test.ts` or a
-      sibling `tests/wave4-hash-invariance.test.ts`) asserting `world.hash()` is
-      unchanged before/after exercising all Wave 4 projections + protagonist state.
+- [x] 0.1 Confirm branch is `wave4-attachment-legibility` off latest `origin/main`
+      (not off `feat/sim-drama-and-legibility`). (On branch; HEAD built on `407c3c4`.)
+- [x] 0.2 Baseline: `npm run typecheck` + `npm run lint` + fast suite (296) recorded green
+      BEFORE any change (A/B already landed; slow suite re-confirmed green at close-out, Z.1).
+- [x] 0.3 Hash-invariance test present: `tests/wave4-hash-invariance.test.ts` (added with A/B)
+      asserts `world.hash()` is unchanged before/after exercising the Wave 4 projections +
+      protagonist state; it transitively covers the new `dominantNeed` projection field (C).
 
 ## A. Persistent protagonist (do first)
 
@@ -58,7 +58,7 @@ instead of changing the hash.
       `dogmaText(tenetKeys)` (`src/ui/strings.ts:370`) + `beliefTendency` (`:508`) under
       the faith line (`ficha-panel.ts:184-185`); make it clickable → ideology drawer.
       (NOT deferred: `tenetKeys` reachable read-only via `dogmaTenetKeys(ideo.meanBelief,
-      0.18)` in `biographyOf` → `BeingBiography.faithTenetKeys` → panel `beliefs.tenetKeys`.
+    0.18)` in `biographyOf` → `BeingBiography.faithTenetKeys` → panel `beliefs.tenetKeys`.
       Creed one-liner + tendency shipped; faith line wired to `onOpenIdeology`.)
 - [x] B.3 Realm: append `NationPage.foundedTick` (Spanish "fundada en el año …") +
       `doctrine` (`src/sim/nation-page.ts:49,:64`) to the realm line; optional epithet.
@@ -131,12 +131,21 @@ instead of changing the hash.
 
 ## Z. Close-out
 
-- [ ] Z.1 Final full run: `npm run verify` (fast) + `npm run test:slow` (determinism /
-      liveness) both green, and `world.hash()` regression unchanged — confirm **no golden
-      rebaseline** was needed.
-- [ ] Z.2 Lint (incl. the ADR-0002 determinism rule), typecheck, Prettier, `vite build`
-      all green.
-- [ ] Z.3 Record any item that had to be **DEFERRED to Tier 1** (with reason) for the
-      Tier 1 follow-up.
+- [x] Z.1 Final full run: fast suite (312) + `npm run test:slow` both green — slow suite
+      **40 files / 388 tests passed, exit 0**, including `tanda1-hash-invariance`,
+      `wave4-hash-invariance`, "same seed → identical world hash at tick N" and the
+      speed/pause hash-invariance property. `world.hash()` regression **unchanged — NO golden
+      rebaseline** needed (Tier 0 zero-hash boundary held). (`format:check` remains RED at a
+      PRE-EXISTING baseline across ~168 unrelated files; the Wave 4 C/D files are individually
+      Prettier-clean — not mass-reformatted per the agent brief.)
+- [x] Z.2 Lint (incl. the ADR-0002 determinism rule) + typecheck + `vite build` (tsc +
+      production bundle) all green; Prettier run on the changed files only (clean). Repo-wide
+      `format:check` is the known pre-existing baseline debt (out of scope).
+- [x] Z.3 Deferred to Tier 1: **nothing**. No C/D item required hashed sim state — all
+      changes are `src/render/**` + `src/app/**` + one projection-only read-model field
+      (`dominantNeed`, a read-only argmax over existing need columns). The only "stretch"
+      not taken is the OPTIONAL D.3 (crest in drawer headers) + wiring `crestForClan` into a
+      header, left for a later UI pass — not a Tier 1 (hash) concern.
 - [ ] Z.4 Manual Vercel-preview / `npm run dev` judgment: is there now one endearing life
-      to follow, with legible identity and status? (The real acceptance signal.)
+      to follow, with legible identity and status? (The real acceptance signal — owner to
+      judge on the preview; `npm run dev` not run in this headless agent environment.)
