@@ -1,5 +1,11 @@
-# Arcadia — CI gating (ADR-0001). Lint, format, typecheck, and tests must all pass.
-# Committed in Phase 0; enabling it on the remote is a later, human-approved step.
+# Arcadia — CI gating (ADR-0001). Lint, format, typecheck, and tests must pass.
+#
+# The suite is split (see tests/suite-split.ts):
+#   - FAST (unit/property, < ~10s) runs on every push/PR — the fast gate, so a
+#     push is not blocked for ~10 minutes.
+#   - SLOW (heavy headless-sim determinism/homeostasis regressions, ~10 min) runs
+#     nightly on a schedule and on demand (workflow_dispatch), so a drift in the
+#     simulation is still caught within a day.
 name: CI
 
 on:
@@ -7,9 +13,17 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    # Nightly at 05:00 UTC — run the heavy regression suite off the critical path.
+    - cron: '0 5 * * *'
+  workflow_dispatch: {}
 
 jobs:
-  verify:
+  # Fast gate: lint + format + typecheck + FAST tests on every push and PR.
+  fast-gate:
+    name: Fast gate (lint, format, typecheck, fast tests)
+    # Do not run on the nightly schedule — the slow job covers that trigger.
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,5 +46,28 @@ jobs:
       - name: TypeScript (tsc --noEmit)
         run: npm run typecheck
 
-      - name: Vitest
-        run: npm run test
+      - name: Vitest (FAST suite)
+        run: npm run test:fast
+
+  # Slow regressions: heavy headless-sim determinism/homeostasis suite.
+  # Runs nightly (schedule) and on demand (workflow_dispatch) — not on push/PR.
+  slow-regressions:
+    name: Slow regressions (headless-sim suite)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    # The full headless-sim suite takes ~10 min; give it generous headroom.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Vitest (SLOW suite)
+        run: npm run test:slow
