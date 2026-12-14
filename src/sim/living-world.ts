@@ -3454,6 +3454,10 @@ export class LivingWorld implements SimLifecycle {
       conviction,
       ideologyId,
       ideologyName: ideology?.name ?? '',
+      // The faith's dominant tenet keys (strongest-first), derived read-only from
+      // the ideology's mean belief — the same 0.18 extremity the ideology page uses
+      // (Wave 4 B). Projection-only; never hashed (ADR-0016).
+      faithTenetKeys: ideology !== undefined ? dogmaTenetKeys(ideology.meanBelief, 0.18) : [],
       isProphet: ideology !== undefined && ideology.prophetSlot === slot,
       polityId,
       polityName: polity?.name ?? '',

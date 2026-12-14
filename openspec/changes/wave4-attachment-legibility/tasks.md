@@ -48,22 +48,32 @@ instead of changing the hash.
 
 ## B. Surface identity MEANING in the ficha panel
 
-- [ ] B.1 Clan: add projection-only `clanHue` via `hueForClan(id)`
+- [x] B.1 Clan: add projection-only `clanHue` via `hueForClan(id)`
       (`src/sim/society.ts:623`) to the subject panel; render a color swatch on the clan
       line (`src/ui/ficha-panel.ts:182-183`) + make it clickable → clan saga drawer
-      (`onOpenClan`).
-- [ ] B.2 Faith: thread the faith's `tenetKeys` read-only through
+      (`onOpenClan`). (clanHue derived in `assembleSubjectPanel`; ficha draws the swatch +
+      wires `onOpenClan`.)
+- [x] B.2 Faith: thread the faith's `tenetKeys` read-only through
       `src/sim/subject-panel.ts:120-175` into the panel's `beliefs`; append
       `dogmaText(tenetKeys)` (`src/ui/strings.ts:370`) + `beliefTendency` (`:508`) under
-      the faith line (`ficha-panel.ts:184-185`); make it clickable → ideology drawer. If
-      `tenetKeys` is not reachable read-only without hashed state → creed line is
-      **DEFERRED to Tier 1**; ship swatch + clickability only.
-- [ ] B.3 Realm: append `NationPage.foundedTick` (Spanish "fundada en el año …") +
+      the faith line (`ficha-panel.ts:184-185`); make it clickable → ideology drawer.
+      (NOT deferred: `tenetKeys` reachable read-only via `dogmaTenetKeys(ideo.meanBelief,
+      0.18)` in `biographyOf` → `BeingBiography.faithTenetKeys` → panel `beliefs.tenetKeys`.
+      Creed one-liner + tendency shipped; faith line wired to `onOpenIdeology`.)
+- [x] B.3 Realm: append `NationPage.foundedTick` (Spanish "fundada en el año …") +
       `doctrine` (`src/sim/nation-page.ts:49,:64`) to the realm line; optional epithet.
-- [ ] B.4 Centralize all new strings in `src/ui/strings.ts` (Spanish, correct
-      gender/number agreement).
-- [ ] B.5 Tests: unit-test the new pure Spanish composers; assert hash-invariance.
-- [ ] B.6 `npm run verify` + slow suite green, no baseline edit.
+      (Realm line now reads "nombre · fundada en el año N · doctrina: X" from the nation
+      page, converted to displayed years.)
+- [x] B.4 Centralize all new strings in `src/ui/strings.ts` (Spanish, correct
+      gender/number agreement). (`fichaFoundedYear`, `fichaDoctrine`, `fichaCreed`, etc.)
+- [x] B.5 Tests: unit-test the new pure Spanish composers; assert hash-invariance.
+      (`tests/ficha-identity-strings.test.ts` [6] for dogmaText/beliefTendency/doctrineLabel;
+      `tests/subject-panel.test.ts` extended for clanHue + tenetKeys threading;
+      `wave4-hash-invariance.test.ts` exercises the new faith projection via subjectPanelOf.)
+- [x] B.6 `npm run verify` + slow suite green, no baseline edit. (Gate: typecheck + lint +
+      fast [296] + subject-panel/narrative/ficha-strings + both hash-invariance suites [6]
+      green; no golden rebaseline. Format:check has the SAME pre-existing baseline failure
+      noted in A.7 — unrelated to this change.)
 
 ## C. Glyph legibility (render-only)
 

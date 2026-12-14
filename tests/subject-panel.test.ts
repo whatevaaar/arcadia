@@ -57,6 +57,7 @@ function biography(over: Partial<BeingBiography> = {}): BeingBiography {
     conviction: 0.6,
     ideologyId: -1,
     ideologyName: '',
+    faithTenetKeys: [],
     isProphet: false,
     polityId: -1,
     polityName: '',
@@ -116,6 +117,35 @@ describe('assembleSubjectPanel', () => {
     expect(panel.role).toBe('commoner');
     expect(panel.mood).toBe('content');
     expect(panel.beliefs.conviction).toBe(0.6);
+  });
+
+  it('derives the clan hue via hueForClan (Wave 4 B) and -1 when unaffiliated', () => {
+    const affiliated = assembleSubjectPanel(biography({ clanId: 1 }), {
+      ties: [],
+      events: [],
+      isClanLeader: false,
+      inSplinterFaith: false,
+    });
+    // hueForClan(1) is deterministic and in [0,360).
+    expect(affiliated.clanHue).toBeGreaterThanOrEqual(0);
+    expect(affiliated.clanHue).toBeLessThan(360);
+    const unaffiliated = assembleSubjectPanel(biography({ clanId: -1 }), {
+      ties: [],
+      events: [],
+      isClanLeader: false,
+      inSplinterFaith: false,
+    });
+    expect(unaffiliated.clanHue).toBe(-1);
+  });
+
+  it('threads the faith tenet keys read-only into the belief reading (Wave 4 B)', () => {
+    const tenets = ['militance_high', 'communalism_high'];
+    const panel = assembleSubjectPanel(
+      biography({ ideologyId: 2, ideologyName: 'Yluna', faithTenetKeys: tenets }),
+      { ties: [], events: [], isClanLeader: false, inSplinterFaith: false },
+    );
+    expect(panel.beliefs.tenetKeys).toEqual(tenets);
+    expect(panel.beliefs.faithName).toBe('Yluna');
   });
 
   it('ranks relationships from the provided ties', () => {

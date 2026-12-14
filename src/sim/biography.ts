@@ -49,6 +49,10 @@ export interface BeingBiography {
   readonly ideologyId: number;
   /** The being's ideology name, or '' if unaffiliated. */
   readonly ideologyName: string;
+  /** The faith's dominant TENET KEYS (strongest-first, English keys; the UI maps
+   * them to the Spanish creed one-liner). Empty if faithless/undefined. A read-only
+   * projection of the ideology's mean-belief vector (Wave 4 B, ADR-0016). */
+  readonly faithTenetKeys: readonly string[];
   /** Whether this being is the prophet/founder of its ideology. */
   readonly isProphet: boolean;
   // --- Phase 4: civilization ------------------------------------------------

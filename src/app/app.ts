@@ -298,6 +298,8 @@ export class App {
         onClose: () => this.closeFicha(),
         onJumpBeing: (slot) => this.jumpToBeing(slot),
         onOpenRealm: (polityId) => this.openNation(polityId),
+        onOpenClan: (clanId) => this.openClan(clanId),
+        onOpenIdeology: (ideologyId) => this.openIdeology(ideologyId),
       },
       this.chronicleOpts,
       TICKS_PER_YEAR,
