@@ -41,6 +41,7 @@ export const SLOW_TEST_GLOBS: readonly string[] = [
   'tests/belief-divergence.test.ts',
   'tests/geography.test.ts',
   'tests/tanda1-hash-invariance.test.ts',
+  'tests/wave4-hash-invariance.test.ts',
   'tests/inheritance.test.ts',
 ];
 

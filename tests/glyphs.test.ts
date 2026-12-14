@@ -6,8 +6,17 @@
 
 import { describe, it, expect } from 'vitest';
 import { EventKind } from '../src/sim/events.js';
-import { glyphForEvent, glyphForAction, archetypeIcon, CLASH_GLYPH } from '../src/render/glyphs.js';
+import {
+  glyphForEvent,
+  glyphForAction,
+  archetypeIcon,
+  needIcon,
+  dominantNeedIndex,
+  NEED_ICONS,
+  CLASH_GLYPH,
+} from '../src/render/glyphs.js';
 import { GlyphLayer } from '../src/render/glyph-layer.js';
+import { NEED_KEYS } from '../src/sim/genes.js';
 
 describe('glyphForEvent', () => {
   it('maps the core life/faith/war beats to the right pictographs', () => {
@@ -35,10 +44,64 @@ describe('glyphForEvent', () => {
 });
 
 describe('glyphForAction (affect cues)', () => {
-  it('maps flee → ❗ and rest → 💤, else null', () => {
+  it('maps flee → ❗ and rest → 💤, else null for a non-affect action', () => {
     expect(glyphForAction('flee')?.char).toBe('❗');
     expect(glyphForAction('rest')?.char).toBe('💤');
     expect(glyphForAction('wander')).toBeNull();
+  });
+
+  it('maps the Wave 4 vocabulary (eat/forage/socialize/mate) to distinct glyphs', () => {
+    expect(glyphForAction('eat')?.char).toBe('🍴');
+    expect(glyphForAction('forage')?.char).toBe('🌿');
+    expect(glyphForAction('socialize')?.char).toBe('💬');
+    // Courting: both seekMate and reproduce surface the soft heart cue.
+    expect(glyphForAction('seekMate')?.char).toBe('❦');
+    expect(glyphForAction('reproduce')?.char).toBe('❦');
+  });
+
+  it('gives every affect action a non-empty char and a positive ttl', () => {
+    for (const a of ['flee', 'rest', 'eat', 'forage', 'socialize', 'seekMate', 'reproduce']) {
+      const spec = glyphForAction(a);
+      expect(spec).not.toBeNull();
+      expect(spec?.char.length ?? 0).toBeGreaterThan(0);
+      expect(spec?.ttlMs ?? 0).toBeGreaterThan(0);
+    }
+  });
+
+  it('is deterministic for the same action', () => {
+    expect(glyphForAction('eat')).toEqual(glyphForAction('eat'));
+  });
+});
+
+describe('dominantNeedIndex + needIcon', () => {
+  it('has one icon per need, aligned to NEED_KEYS length', () => {
+    expect(NEED_ICONS.length).toBe(NEED_KEYS.length);
+  });
+
+  it('returns the argmax index over the need vector above the floor', () => {
+    // hunger(0) rest(1) safety(2) reproduction(3) belonging(4) status(5)
+    expect(dominantNeedIndex([0.9, 0.1, 0.2, 0.0, 0.1, 0.0])).toBe(0);
+    expect(dominantNeedIndex([0.1, 0.1, 0.1, 0.1, 0.1, 0.95])).toBe(5);
+  });
+
+  it('returns -1 when nothing presses above the floor (content being)', () => {
+    expect(dominantNeedIndex([0.1, 0.2, 0.3, 0.4, 0.5, 0.4])).toBe(-1);
+  });
+
+  it('breaks ties toward the lowest need index (deterministic)', () => {
+    // hunger and safety equally pressing → hunger (lower index) wins.
+    expect(dominantNeedIndex([0.8, 0.0, 0.8, 0.0, 0.0, 0.0])).toBe(0);
+  });
+
+  it('maps an index to a non-empty icon, and out-of-range to empty', () => {
+    expect(needIcon(0).length).toBeGreaterThan(0);
+    expect(needIcon(-1)).toBe('');
+    expect(needIcon(99)).toBe('');
+  });
+
+  it('is deterministic', () => {
+    const v = [0.6, 0.7, 0.2, 0.1, 0.0, 0.0];
+    expect(dominantNeedIndex(v)).toBe(dominantNeedIndex(v));
   });
 });
 

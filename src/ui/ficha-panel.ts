@@ -30,6 +30,9 @@ import {
   moodLabel,
   relationLabel,
   cultureLabel,
+  dogmaText,
+  beliefTendency,
+  doctrineLabel,
 } from './strings.js';
 import type { ActionKind } from '../sim/utility-ai.js';
 
@@ -43,6 +46,10 @@ export interface FichaCallbacks {
   onJumpBeing(slot: number): void;
   /** Open the realm's nation page / follow it. */
   onOpenRealm(polityId: number): void;
+  /** Open the clan's saga drawer (Wave 4 B — the clan line is now clickable). */
+  onOpenClan(clanId: number): void;
+  /** Open the faith's ideology drawer (Wave 4 B — the faith line is clickable). */
+  onOpenIdeology(ideologyId: number): void;
 }
 
 /** The live data the ficha renders (all projection-only). */
@@ -52,6 +59,10 @@ export interface FichaData {
   readonly nation: NationPage | null;
   /** The subject's dynasty tree, for the Linaje tab. */
   readonly dynasty: Dynasty | null;
+  /** How many ticks we have been following this being AS THE STICKY PROTAGONIST
+   * (Wave 4 Tier 0), or -1 if this subject is not the protagonist. Drives the
+   * pinned "siguiendo a X · N ticks · …" header. Presentation-only. */
+  readonly followingTicks: number;
 }
 
 export class FichaPanel implements Disposable {
@@ -85,8 +96,13 @@ export class FichaPanel implements Disposable {
     }
     this.root.replaceChildren();
     this.root.appendChild(this.header(data.panel));
+    // Wave 4: the pinned "siguiendo a X · N ticks · edad · ánimo · arquetipo"
+    // header, shown only while this subject is the sticky protagonist.
+    if (data.followingTicks >= 0) {
+      this.root.appendChild(this.followingHeader(data.panel, data.followingTicks));
+    }
     this.root.appendChild(this.tabs(data));
-    if (this.tab === 'individual') this.renderIndividual(data.panel);
+    if (this.tab === 'individual') this.renderIndividual(data.panel, data.nation);
     else if (this.tab === 'realm') this.renderRealm(data);
     else this.renderLineage(data.dynasty);
     this.root.classList.remove('arcadia-hidden');
@@ -126,6 +142,23 @@ export class FichaPanel implements Disposable {
     return header;
   }
 
+  /** The pinned protagonist header: "siguiendo a X · durante N ticks · edad ·
+   * ánimo · arquetipo" (Wave 4 Tier 0). All Spanish, derived from the panel. */
+  private followingHeader(p: SubjectPanel, followingTicks: number): HTMLDivElement {
+    const bar = document.createElement('div');
+    bar.className = 'arcadia-ficha-following';
+    const ageYears = Math.max(0, Math.floor(p.age / this.ticksPerYear));
+    const parts = [
+      `${UI_STRINGS.fichaFollowing} ${p.name}`,
+      `${UI_STRINGS.fichaFollowingFor} ${followingTicks} ${UI_STRINGS.fichaTicks}`,
+      years(ageYears),
+      moodLabel(p.mood),
+      archetypeLabel(p.archetype.key),
+    ];
+    bar.textContent = parts.join(' · ');
+    return bar;
+  }
+
   private tabs(data: FichaData): HTMLDivElement {
     const row = document.createElement('div');
     row.className = 'arcadia-ficha-tabs';
@@ -150,7 +183,7 @@ export class FichaPanel implements Disposable {
 
   // --- Individuo tab ---------------------------------------------------------
 
-  private renderIndividual(p: SubjectPanel): void {
+  private renderIndividual(p: SubjectPanel, nation: NationPage | null): void {
     // Summary: culture, age, archetype traits.
     const summary = document.createElement('div');
     summary.className = 'arcadia-ficha-summary';
@@ -176,15 +209,59 @@ export class FichaPanel implements Disposable {
     );
     this.root.appendChild(chips);
 
-    // Clan / faith / realm context lines.
+    // Clan / faith / realm context lines (Wave 4 B): each now carries its MEANING,
+    // in Spanish, all derived — a color swatch + clickable clan, a one-line creed +
+    // clickable faith, and a realm founding year + doctrine.
     const ctx = document.createElement('div');
     ctx.className = 'arcadia-ficha-context';
-    if (p.clanId >= 0 && p.clanName !== '')
-      ctx.appendChild(this.tagLine(UI_STRINGS.bioClan, p.clanName));
-    if (p.beliefs.faithName !== '')
-      ctx.appendChild(this.tagLine(UI_STRINGS.fichaFaith, p.beliefs.faithName));
+
+    // Clan: a color swatch in the clan hue + clickable → the clan saga drawer.
+    if (p.clanId >= 0 && p.clanName !== '') {
+      const line = this.tagLine(UI_STRINGS.bioClan, p.clanName);
+      if (p.clanHue >= 0) {
+        const swatch = document.createElement('span');
+        swatch.className = 'arcadia-ficha-swatch';
+        swatch.style.background = `hsl(${p.clanHue.toFixed(0)}, 62%, 55%)`;
+        line.insertBefore(swatch, line.firstChild);
+      }
+      line.classList.add('arcadia-clickable');
+      line.addEventListener('click', () => this.callbacks.onOpenClan(p.clanId));
+      ctx.appendChild(line);
+    }
+
+    // Faith: the name + the derived one-line creed & tendency, clickable → ideology.
+    if (p.beliefs.faithName !== '') {
+      const line = this.tagLine(UI_STRINGS.fichaFaith, p.beliefs.faithName);
+      line.classList.add('arcadia-clickable');
+      if (p.beliefs.ideologyId >= 0) {
+        line.addEventListener('click', () => this.callbacks.onOpenIdeology(p.beliefs.ideologyId));
+      }
+      ctx.appendChild(line);
+      // The creed one-liner: the dominant dogma tenet(s) + the behavioral tendency.
+      const creedText = dogmaText(p.beliefs.tenetKeys);
+      const tendency = beliefTendency(p.beliefs.tenetKeys);
+      const creedLine = [creedText, tendency].filter((s) => s !== '').join(' · ');
+      if (creedLine !== '') {
+        const creed = document.createElement('div');
+        creed.className = 'arcadia-ficha-creed';
+        creed.textContent = creedLine;
+        ctx.appendChild(creed);
+      }
+    }
+
+    // Realm: the name + founding year + doctrine (from the nation page), clickable.
     if (p.polityId >= 0 && p.polityName !== '') {
-      const line = this.tagLine(UI_STRINGS.bioRealm, p.polityName);
+      let realmValue = p.polityName;
+      if (nation !== null) {
+        const extras: string[] = [];
+        const foundedYears = Math.max(0, Math.floor(nation.foundedTick / this.ticksPerYear));
+        extras.push(`${UI_STRINGS.fichaFoundedYear} ${foundedYears}`);
+        if (nation.doctrine !== '' && nation.doctrine !== 'none') {
+          extras.push(`${UI_STRINGS.fichaDoctrine}: ${doctrineLabel(nation.doctrine)}`);
+        }
+        if (extras.length > 0) realmValue = `${p.polityName} · ${extras.join(' · ')}`;
+      }
+      const line = this.tagLine(UI_STRINGS.bioRealm, realmValue);
       line.classList.add('arcadia-clickable');
       line.addEventListener('click', () => this.callbacks.onOpenRealm(p.polityId));
       ctx.appendChild(line);

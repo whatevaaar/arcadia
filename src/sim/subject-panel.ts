@@ -18,6 +18,7 @@ import { deriveArchetype, deriveMood } from './archetype.js';
 import type { MoodKey } from './archetype.js';
 import { rankRelationships } from './relationships.js';
 import type { Relationship, TieInput } from './relationships.js';
+import { hueForClan } from './society.js';
 
 /** A stable social ROLE key (mapped to a Spanish label by the UI). */
 export type RoleKey =
@@ -70,6 +71,9 @@ export interface BeliefReading {
   /** The ideology name, or '' if faithless. */
   readonly faithName: string;
   readonly ideologyId: number;
+  /** The faith's dominant TENET KEYS (strongest-first, English keys; the UI maps
+   * them to the Spanish creed one-liner + tendency). Empty if faithless (Wave 4 B). */
+  readonly tenetKeys: readonly string[];
 }
 
 /** The fully-assembled live subject-panel view model (one individual). */
@@ -88,6 +92,9 @@ export interface SubjectPanel {
   /** Clan / faith / realm context (names + ids for links). */
   readonly clanId: number;
   readonly clanName: string;
+  /** The clan's stable hue in [0,360) (via `hueForClan`), or -1 if unaffiliated —
+   * drives the color swatch on the clan line (Wave 4 B). Projection-only. */
+  readonly clanHue: number;
   readonly polityId: number;
   readonly polityName: string;
   /** The derived personality archetype (label + icon + traits + intensity). */
@@ -159,6 +166,7 @@ export function assembleSubjectPanel(bio: BeingBiography, ctx: SubjectPanelConte
     action: bio.action,
     clanId: bio.clanId,
     clanName: bio.clanName,
+    clanHue: bio.clanId >= 0 ? hueForClan(bio.clanId) : -1,
     polityId: bio.polityId,
     polityName: bio.polityName,
     archetype,
@@ -169,6 +177,7 @@ export function assembleSubjectPanel(bio: BeingBiography, ctx: SubjectPanelConte
       conviction: bio.conviction,
       faithName: bio.ideologyName,
       ideologyId: bio.ideologyId,
+      tenetKeys: bio.faithTenetKeys,
     },
     recentEvents: bio.deeds,
     relationships,

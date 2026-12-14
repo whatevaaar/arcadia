@@ -640,6 +640,115 @@ export function decidePressure(
   return w.load >= 0.55 ? 'drought' : 'abundance';
 }
 
+// ===========================================================================
+// Wave 4 (Tier 0): the sticky PROTAGONIST — presentation-only continuity.
+//
+// The per-cadence `directorStep` winner (`focusSlot`) is a stateless argmax, so
+// the followed being silently swaps and the camera spotlight-hops. This pure
+// hysteresis wrapper gives a viewer ONE life to latch onto: it keeps the current
+// protagonist across cadences UNLESS it died or a challenger sustains a clearly
+// higher salience for a dwell window. This is UNHASHED presentation state (ADR-
+// 0007): it must never feed back into any sim system, only the camera/UI.
+// ===========================================================================
+
+/** The sticky protagonist's presentation state (UNHASHED, never a sim input). */
+export interface ProtagonistState {
+  /** The protagonist's being slot, or -1 if none is locked. */
+  readonly slot: number;
+  /** The tick the current protagonist was first locked (for the "for N ticks"). */
+  readonly sinceTick: number;
+  /** The protagonist's salience when last confirmed (the bar a challenger clears). */
+  readonly salience: number;
+  /** How many consecutive cadences the current top challenger has sustained a
+   * salience above the switch margin (resets when it drops back). Internal to the
+   * hysteresis; exposed so the state is self-contained and testable. */
+  readonly challengeStreak: number;
+}
+
+/** The empty protagonist state (nothing locked yet). */
+export const EMPTY_PROTAGONIST: ProtagonistState = {
+  slot: -1,
+  sinceTick: 0,
+  salience: 0,
+  challengeStreak: 0,
+};
+
+/** Tunables for {@link stickyProtagonist} (a subset of WorldConfig). */
+export interface ProtagonistConfig {
+  /** A challenger must exceed `protagonist.salience × switchMargin` to threaten. */
+  readonly switchMargin: number;
+  /** …and sustain that for this many consecutive cadences before the swap. */
+  readonly minDwellTicks: number;
+}
+
+/** The fresh per-cadence challenger: the top-salience living being this cadence. */
+export interface ProtagonistCandidate {
+  /** The top being's slot, or -1 if the world is empty. */
+  readonly slot: number;
+  /** That being's salience (NOT jittered — a clean comparison bar). */
+  readonly salience: number;
+}
+
+/**
+ * Advance the sticky protagonist (pure, deterministic). Given the previous
+ * protagonist, the fresh per-cadence challenger, whether the previous protagonist
+ * is still alive, and the current tick, return the next protagonist:
+ *
+ *   - If nothing is locked (or the lock died), adopt the challenger immediately.
+ *   - Otherwise KEEP the previous protagonist unless a challenger (a DIFFERENT
+ *     being) sustains salience `> prev.salience × switchMargin` for at least
+ *     `minDwellTicks` consecutive cadences — only then does the camera move on.
+ *   - A blip (one cadence of high salience) never dethrones the protagonist; the
+ *     streak resets the moment the challenger falls back under the margin.
+ *
+ * The protagonist's recorded `salience` tracks its OWN current salience while it
+ * holds the spotlight (so the margin bar follows the life, not a stale snapshot).
+ * This never reads a clock or RNG — `tick` is passed in — so it is hash-safe and
+ * usable anywhere. It is NOT hashed and NEVER an input to a sim system (ADR-0007).
+ */
+export function stickyProtagonist(
+  prev: ProtagonistState,
+  candidate: ProtagonistCandidate,
+  prevAlive: boolean,
+  prevSalience: number,
+  tick: number,
+  cfg: ProtagonistConfig,
+): ProtagonistState {
+  // No lock, or the protagonist died/vanished → adopt the fresh challenger.
+  if (prev.slot < 0 || !prevAlive) {
+    if (candidate.slot < 0) return EMPTY_PROTAGONIST;
+    return {
+      slot: candidate.slot,
+      sinceTick: tick,
+      salience: Math.max(0, candidate.salience),
+      challengeStreak: 0,
+    };
+  }
+  // The protagonist still lives. If the challenger IS the protagonist (or there is
+  // no distinct challenger), just refresh its salience and clear any streak.
+  if (candidate.slot < 0 || candidate.slot === prev.slot) {
+    return { ...prev, salience: Math.max(0, prevSalience), challengeStreak: 0 };
+  }
+  // A distinct challenger: does it clear the switch margin this cadence?
+  const bar = Math.max(0, prevSalience) * cfg.switchMargin;
+  if (candidate.salience > bar) {
+    const streak = prev.challengeStreak + 1;
+    if (streak >= cfg.minDwellTicks) {
+      // Sustained long enough → the challenger becomes the new protagonist.
+      return {
+        slot: candidate.slot,
+        sinceTick: tick,
+        salience: Math.max(0, candidate.salience),
+        challengeStreak: 0,
+      };
+    }
+    // Building toward a switch, but not yet — hold, carry the streak.
+    return { ...prev, salience: Math.max(0, prevSalience), challengeStreak: streak };
+  }
+  // The challenge lapsed → reset the streak; the protagonist holds firmly.
+  return { ...prev, salience: Math.max(0, prevSalience), challengeStreak: 0 };
+}
+
 function clamp01(x: number): number {
   return x < 0 ? 0 : x > 1 ? 1 : x;
 }

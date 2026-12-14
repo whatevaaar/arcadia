@@ -169,6 +169,7 @@ export class SmokeWorld implements SimLifecycle {
         kind: DrawKind.Being,
         vitality: 1,
         highlighted: false,
+        isProtagonist: false,
         clanId: -1,
         ideologyId: -1,
         ideologyHue: -1,
@@ -183,6 +184,7 @@ export class SmokeWorld implements SimLifecycle {
         actionId: -1,
         archetype: -1,
         aggression: 0,
+        dominantNeed: -1,
       });
     });
 
@@ -205,6 +207,8 @@ export class SmokeWorld implements SimLifecycle {
       dominantIdeologyHue: -1,
       drama: 0,
       focusSlot: -1,
+      protagonistSlot: -1,
+      protagonistSinceTick: 0,
       featuredArcKey: 'calm',
       featuredArcSubject: '',
       featuredArcOther: '',

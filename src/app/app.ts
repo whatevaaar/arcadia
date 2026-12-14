@@ -22,6 +22,7 @@ import type { WorldReadModel } from '../render/read-model.js';
 import { DrawKind } from '../render/read-model.js';
 import { GlyphLayer } from '../render/glyph-layer.js';
 import { glyphForEvent, glyphForAction, CLASH_GLYPH } from '../render/glyphs.js';
+import { computeViewBounds, isVisible, showsFloatingGlyphs } from '../render/lod.js';
 import { targetTintAmount } from '../world-cosmetic/pressure-tint.js';
 import type { RenderView } from './view.js';
 import { DEFAULT_VIEW } from './view.js';
@@ -84,6 +85,8 @@ const EMPTY_MODEL: WorldReadModel = {
   dominantIdeologyHue: -1,
   drama: 0,
   focusSlot: -1,
+  protagonistSlot: -1,
+  protagonistSinceTick: 0,
   featuredArcKey: 'calm',
   featuredArcSubject: '',
   featuredArcOther: '',
@@ -96,6 +99,10 @@ const EMPTY_MODEL: WorldReadModel = {
 /** Presentation scaling: how many ticks map to one displayed "año". The sim runs
  * at 30 Hz; we show ages in in-world years where ~1 year is a readable span. */
 const TICKS_PER_YEAR = SIM_HZ * 12; // 12 real seconds of sim per displayed year
+
+/** Max affect glyphs spawned per coarse cadence over the on-screen cull set, so
+ * the floating-glyph cost stays bounded regardless of population (Wave 4 Tier 0). */
+const AFFECT_GLYPH_BUDGET = 24;
 
 /** Shared empty relation-line array (avoids per-frame allocation when not following). */
 const EMPTY_LINES: RenderOverlay['relationLines'] = [];
@@ -296,6 +303,8 @@ export class App {
         onClose: () => this.closeFicha(),
         onJumpBeing: (slot) => this.jumpToBeing(slot),
         onOpenRealm: (polityId) => this.openNation(polityId),
+        onOpenClan: (clanId) => this.openClan(clanId),
+        onOpenIdeology: (ideologyId) => this.openIdeology(ideologyId),
       },
       this.chronicleOpts,
       TICKS_PER_YEAR,
@@ -531,16 +540,33 @@ export class App {
     }
     this.lastGlyphEventId = maxId;
 
-    // Affect glyphs for the FOLLOWED being (fleeing ❗ / resting 💤) + a clash
-    // glyph toward a nearby rival. Bounded to the followed being so this stays
-    // cheap. We throttle by only emitting on a coarse cadence via the tick parity.
+    // Affect glyphs (fleeing ❗ / eating 🍴 / resting 💤 / courting ❦ …) on a coarse
+    // cadence. Wave 4 Tier 0 widens this from "the followed being only" to NEARBY
+    // CULLED-VISIBLE beings so the world reads as alive, bounded by the on-screen
+    // cull set + a hard cap so cost stays with what is drawn (ADR-0016 budget) and
+    // glyphs are skipped entirely at macro zoom (they do not read there).
+    const cam = this.currentCamera;
+    if (this.currentModel.tick % 20 === 0 && showsFloatingGlyphs(cam.zoom)) {
+      const vp = this.viewport();
+      const bounds = computeViewBounds(cam.centerX, cam.centerY, cam.zoom, vp.width, vp.height, 40);
+      let spawned = 0;
+      for (const e of this.currentModel.entities) {
+        if (spawned >= AFFECT_GLYPH_BUDGET) break;
+        if (e.kind !== DrawKind.Being) continue;
+        if (!isVisible(e.x, e.y, e.radius + 6, bounds)) continue;
+        const actionGlyph = glyphForAction(actionName(e.actionId));
+        if (actionGlyph === null) continue;
+        this.glyphs.spawn(actionGlyph, e.x, e.y, nowMs);
+        spawned++;
+      }
+    }
+
+    // Clash: toward the FOLLOWED being's nearest rival, if any (kept cheap, one
+    // lookup). The clash cue is reserved for your person so it stays meaningful.
     const slot = this.followedBeingSlot();
     if (slot >= 0 && this.currentModel.tick % 20 === 0) {
       const e = this.findEntity(slot);
       if (e !== null) {
-        const actionGlyph = glyphForAction(actionName(e.actionId));
-        if (actionGlyph !== null) this.glyphs.spawn(actionGlyph, e.x, e.y, nowMs);
-        // Clash: if any ranked relation is a rival, float a clash glyph midway.
         const panel = this.sim.subjectPanelOf(slot);
         if (panel !== null) {
           for (const r of panel.relationships) {
@@ -600,7 +626,15 @@ export class App {
     }
     const nation = panel.polityId >= 0 ? this.sim.nationPageOf(panel.polityId) : null;
     const dynasty = this.sim.dynastyOf(slot);
-    this.ficha.show({ panel, nation, dynasty });
+    // Wave 4: when the followed being IS the sticky protagonist (and not a manual
+    // pin), surface the pinned "siguiendo a X · N ticks · …" header. N ticks is
+    // the dwell since the protagonist was locked (protagonistSinceTick).
+    const m = this.currentModel;
+    const followingTicks =
+      !this.manualFollow && slot === m.protagonistSlot && m.protagonistSlot >= 0
+        ? Math.max(0, m.tick - m.protagonistSinceTick)
+        : -1;
+    this.ficha.show({ panel, nation, dynasty, followingTicks });
   }
 
   /** Resolve what is under the cursor and show a hover tooltip (esp. when paused). */
@@ -708,16 +742,25 @@ export class App {
   }
 
   /**
-   * Decide the effective follow subject (ADR-0015). If the user has NOT manually
-   * pinned one, the DEFAULT is the Director's FEATURED ARC — the hottest
-   * storyline — so the camera/chronicle auto-follow the drama. A manual click or
-   * a non-Todo mode pins a specific subject until released.
+   * Decide the effective follow subject (Wave 4 Tier 0). If the user has NOT
+   * manually pinned one, the DEFAULT is the sticky PROTAGONIST — the one life the
+   * Director keeps across cadences — so the camera latches onto a person and the
+   * macro FEATURED ARC becomes CONTEXT (the headline/chronicle) rather than
+   * yanking the camera to a civilization. We keep following the protagonist while
+   * it lives; only when there is no living protagonist do we fall back to the
+   * featured arc's macro subject / focus slot. A manual click still overrides.
    */
   private resolveFollowSubject(): void {
     if (this.manualFollow) return;
     const m = this.currentModel;
-    // Map the featured arc to a follow subject: realm/war scales → civilization;
-    // individual/clan/faith scales → the focused being (if any).
+    // Primary: lock onto the sticky protagonist (a living individual) and KEEP it
+    // across cadences, so a nation/war headline no longer steals the camera.
+    if (m.protagonistSlot >= 0) {
+      this.followSubject = { mode: 'individual', id: m.protagonistSlot };
+      return;
+    }
+    // Fallback (no protagonist yet): follow the featured arc as before so the view
+    // is never empty. Realm/war scales → civilization; else the focused being.
     const scale = m.featuredArcScale;
     if ((scale === 'nation' || scale === 'war') && m.featuredArcSubjectId >= 0) {
       this.followSubject = { mode: 'civilization', id: m.featuredArcSubjectId };

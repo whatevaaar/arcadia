@@ -89,6 +89,14 @@ export interface WorldConfig {
   /** The Director recomputes salience every this-many ticks (fixed phase 0). */
   readonly directorCadence: number;
 
+  // --- Sticky protagonist (Wave 4 Tier 0, presentation-only, UNHASHED) --------
+  /** A challenger must beat `protagonist.salience × this` to threaten the lock
+   * (so a modestly-more-interesting being never yanks the camera away). */
+  readonly protagonistSwitchMargin: number;
+  /** …and sustain that for this many consecutive director cadences before the
+   * camera actually moves on (a single blip never dethrones the protagonist). */
+  readonly protagonistMinDwellTicks: number;
+
   // --- Society / clans (Phase 2, ADR-0007/0009) -------------------------------
   /** Affinity graph update cadence (ticks); proximity/decay accrue here. */
   readonly affinityCadence: number;
@@ -420,6 +428,11 @@ export const DEFAULT_WORLD_CONFIG: WorldConfig = {
   reproductionMinHealth: 0.45,
 
   directorCadence: 15,
+
+  // Sticky protagonist (Wave 4): a challenger needs ~50% more salience, sustained
+  // for 4 director cadences (~60 ticks), before the camera leaves one life.
+  protagonistSwitchMargin: 1.5,
+  protagonistMinDwellTicks: 4,
 
   // --- Society / clans (tuned for a legible demo; see society.ts notes) -------
   // Affinity accrues on a 30-tick (~1 s) cadence and clans recompute every 150

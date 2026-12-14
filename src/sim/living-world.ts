@@ -47,6 +47,8 @@ import {
   selectFeaturedArc,
   pacingSuggestion,
   decidePressure,
+  stickyProtagonist,
+  EMPTY_PROTAGONIST,
 } from './director.js';
 import type {
   BeingSalienceInput,
@@ -55,6 +57,7 @@ import type {
   FeaturedArc,
   FeaturedArcInput,
   EnvironmentalPressure,
+  ProtagonistState,
 } from './director.js';
 import type { BeingBiography } from './biography.js';
 import { assembleSubjectPanel } from './subject-panel.js';
@@ -174,6 +177,11 @@ const TIER_KEYS: Record<SettlementTier, string> = {
 /** Shared empty macro-id array (avoids per-event allocation). */
 const EMPTY_IDS: readonly number[] = [];
 
+/** The floor a need must exceed to surface the dominant-need badge (projection-
+ * only legibility, ADR-0016). Below this nothing presses, so a content being shows
+ * no badge and the crowd stays calm. Mirrors the `deriveMood` pressing thresholds. */
+const NEED_BADGE_FLOOR = 0.55;
+
 export class LivingWorld implements SimLifecycle {
   private readonly world: World;
   private readonly masterRng: Rng;
@@ -257,6 +265,12 @@ export class LivingWorld implements SimLifecycle {
     hottestFervour: 0,
     ideologicalThread: 'none',
   };
+
+  /** The sticky PROTAGONIST (Wave 4 Tier 0): the one life the camera follows,
+   * kept across cadences with hysteresis so it does not spotlight-hop. This is
+   * PRESENTATION-ONLY state — it is NOT folded into `hash()` and is NEVER read by
+   * any sim system (ADR-0007: it is an observer concern, not a macro-agent). */
+  private protagonist: ProtagonistState = EMPTY_PROTAGONIST;
 
   /** Rolling windows for the drama metric (births/deaths in recent ticks). */
   private recentBirths = 0;
@@ -2809,13 +2823,20 @@ export class LivingWorld implements SimLifecycle {
       },
     );
 
-    // Record each being's salience for biography/render, and compute peak.
+    // Record each being's salience for biography/render, and compute peak + the
+    // clean (un-jittered) top-salience challenger for the sticky protagonist.
     let peak = 0;
+    let challengerSlot = -1;
+    let challengerSalience = -1;
     for (const input of inputs) {
       const s = salienceOf(input);
       const rec = this.records[input.slot];
       if (rec !== undefined) rec.salience = s;
       if (s > peak) peak = s;
+      if (s > challengerSalience) {
+        challengerSalience = s;
+        challengerSlot = input.slot;
+      }
     }
     // Recompute drama now that we know the real peak salience.
     const drama = directorStep([], worldDrama(peak), () => 0).drama;
@@ -2824,6 +2845,40 @@ export class LivingWorld implements SimLifecycle {
     // --- Full Director (Phase 4): featured arc + pacing + seeded pressure ----
     this.selectArcAndPace(peak, meanHealth, population);
     this.maybeInjectPressure(drama, population);
+
+    // --- Sticky protagonist (Wave 4 Tier 0): advance the UNHASHED one-life lock
+    // AFTER the arc so a macro headline never yanks the camera off your person.
+    this.advanceProtagonist(challengerSlot, Math.max(0, challengerSalience));
+  }
+
+  /**
+   * Advance the sticky PROTAGONIST with hysteresis (Wave 4 Tier 0). The one life
+   * the camera follows is kept across cadences unless it died or a challenger
+   * sustains a clearly higher salience — so macro events play out AROUND your
+   * person instead of spotlight-hopping. Presentation-only, UNHASHED, never an
+   * input to any sim system (ADR-0007). The current protagonist's own live
+   * salience (if it still lives) is the bar a challenger must clear.
+   */
+  private advanceProtagonist(challengerSlot: number, challengerSalience: number): void {
+    const prevSlot = this.protagonist.slot;
+    const prevAlive = prevSlot >= 0 && this.isLivingBeing(prevSlot);
+    const prevSalience = prevAlive ? (this.records[prevSlot]?.salience ?? 0) : 0;
+    this.protagonist = stickyProtagonist(
+      this.protagonist,
+      { slot: challengerSlot, salience: challengerSalience },
+      prevAlive,
+      prevSalience,
+      this.world.tick,
+      {
+        switchMargin: this.config.protagonistSwitchMargin,
+        minDwellTicks: this.config.protagonistMinDwellTicks,
+      },
+    );
+  }
+
+  /** Whether a slot is a currently-living being (not a resource or dead slot). */
+  private isLivingBeing(slot: number): boolean {
+    return slot >= 0 && this.world.isSlotAlive(slot) && this.records[slot] !== undefined;
   }
 
   /**
@@ -3182,12 +3237,24 @@ export class LivingWorld implements SimLifecycle {
       let actionIdx = -1;
       let archetypeIdx = -1;
       let aggression = 0;
+      let dominantNeed = -1;
       if (isBeing) {
         actionIdx = this.world.getFast('life', 'action', i) | 0;
         aggression = this.world.getFast('genes', 'aggression', i);
         const geneVec: Record<GeneKey, number> = {} as Record<GeneKey, number>;
         for (const g of GENE_KEYS) geneVec[g] = this.world.getFast('genes', g, i);
         archetypeIdx = archetypeId(classifyArchetype(geneVec));
+        // Dominant-need badge (projection-only, ADR-0016): argmax over the NEED_KEYS
+        // vector above a floor, LOWEST-INDEX tie-break. A pure read of existing need
+        // columns — nothing mutated, so the hashed world state is untouched.
+        let bestVal = NEED_BADGE_FLOOR;
+        for (let n = 0; n < NEED_KEYS.length; n++) {
+          const v = this.world.getFast('needs', NEED_KEYS[n] as NeedKey, i);
+          if (v > bestVal) {
+            bestVal = v;
+            dominantNeed = n;
+          }
+        }
       }
       entities.push({
         id: i,
@@ -3198,6 +3265,7 @@ export class LivingWorld implements SimLifecycle {
         kind,
         vitality,
         highlighted: i === this.director.focusSlot,
+        isProtagonist: isBeing && i === this.protagonist.slot,
         clanId,
         ideologyId,
         ideologyHue,
@@ -3212,6 +3280,7 @@ export class LivingWorld implements SimLifecycle {
         actionId: actionIdx,
         archetype: archetypeIdx,
         aggression,
+        dominantNeed,
       });
     });
 
@@ -3314,6 +3383,8 @@ export class LivingWorld implements SimLifecycle {
       dominantIdeologyHue: domHue,
       drama: this.director.drama,
       focusSlot: this.director.focusSlot,
+      protagonistSlot: this.protagonist.slot,
+      protagonistSinceTick: this.protagonist.sinceTick,
       featuredArcKey: this.featuredArc.key,
       featuredArcSubject: this.featuredArc.subjectName,
       featuredArcOther: this.featuredArc.otherName,
@@ -3401,6 +3472,10 @@ export class LivingWorld implements SimLifecycle {
       conviction,
       ideologyId,
       ideologyName: ideology?.name ?? '',
+      // The faith's dominant tenet keys (strongest-first), derived read-only from
+      // the ideology's mean belief — the same 0.18 extremity the ideology page uses
+      // (Wave 4 B). Projection-only; never hashed (ADR-0016).
+      faithTenetKeys: ideology !== undefined ? dogmaTenetKeys(ideology.meanBelief, 0.18) : [],
       isProphet: ideology !== undefined && ideology.prophetSlot === slot,
       polityId,
       polityName: polity?.name ?? '',

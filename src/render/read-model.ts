@@ -44,6 +44,10 @@ export interface RenderEntity {
   readonly vitality: number;
   /** Whether the Director is currently highlighting this entity. */
   readonly highlighted: boolean;
+  /** Whether this being is the sticky PROTAGONIST — the one life the camera
+   * follows across cadences (Wave 4 Tier 0). Drives a persistent ring + nameplate.
+   * Presentation-only projection of UNHASHED director state (never sim state). */
+  readonly isProtagonist: boolean;
   /** The being's clan id, or -1 if unaffiliated (Phase 2). */
   readonly clanId: number;
   /** The being's ideology id, or -1 if unaffiliated (Phase 3). */
@@ -78,6 +82,12 @@ export interface RenderEntity {
   /** The being's aggression gene [0,1], for a red flash on conflict/aggression
    * affect cues. 0 for a resource. Projection-only (not hashed). */
   readonly aggression: number;
+  /** The being's DOMINANT need index (argmax over the NEED_KEYS vector:
+   * hunger/rest/safety/reproduction/belonging/status), or -1 for a resource or
+   * when no need presses above a small floor. Drives the persistent need badge
+   * in the cozy renderer. Projection-only read of existing need columns (never
+   * hashed; ADR-0016). Deterministic lowest-index tie-break. */
+  readonly dominantNeed: number;
 }
 
 /** A derived ideology's render projection: a legend entry + mark (Phase 3). */
@@ -201,6 +211,11 @@ export interface WorldReadModel {
   readonly drama: number;
   /** The slot the Director is highlighting, or -1. */
   readonly focusSlot: number;
+  /** The sticky PROTAGONIST's slot (the one life the camera follows), or -1
+   * (Wave 4 Tier 0). Presentation-only projection of UNHASHED director state. */
+  readonly protagonistSlot: number;
+  /** The tick the current protagonist was first locked (for "for N ticks"). */
+  readonly protagonistSinceTick: number;
   /** The Director's featured-arc headline key (Phase 4, mapped to Spanish). */
   readonly featuredArcKey: string;
   /** The featured arc's primary name (person/realm/faith), or ''. */

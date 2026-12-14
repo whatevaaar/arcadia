@@ -51,7 +51,8 @@ import {
   BANNER_POLE,
 } from '../world-cosmetic/palette.js';
 import { archetypeKeyOf } from '../sim/archetype.js';
-import { archetypeIcon } from './glyphs.js';
+import { archetypeIcon, needIcon } from './glyphs.js';
+import { drawShield } from './heraldry.js';
 
 /** The utility-AI action index for 'flee' (ACTIONS order) — the tremble cue. */
 const FLEE_ACTION_ID = 4;
@@ -167,8 +168,8 @@ export class CozyPixelRenderer implements Renderer {
     // Ensure the body-sprite cache matches the current device scale.
     this.ensureBodyCache(camera.zoom * dpr);
 
-    // Realms UNDER beings: filled territory + inked banner border.
-    this.drawRealms(ctx, current, camera, originX, originY);
+    // Realms UNDER beings: filled territory + inked banner border + heraldic shield.
+    this.drawRealms(ctx, current, camera, originX, originY, band);
 
     // Resources: recognizable sources that deplete/regrow (culled; thinned at macro).
     if (band !== LodBand.Macro) {
@@ -540,6 +541,14 @@ export class CozyPixelRenderer implements Renderer {
       this.drawArchetypeBadge(ctx, sx + tremble, topY + drawSize, drawSize, e.archetype);
     }
 
+    // Dominant-need badge (Wave 4 Tier 0): a persistent "what this creature wants"
+    // pictograph in a small pill above the head, in the Detail band only (same
+    // gating spirit as the archetype badge). Reads the projected dominantNeed — a
+    // read-only derivation of existing need columns, never sim state (ADR-0016).
+    if (band === LodBand.Detail && e.dominantNeed >= 0 && drawSize >= 16) {
+      this.drawNeedBadge(ctx, sx + tremble, topY - drawSize * 0.18, drawSize, e.dominantNeed);
+    }
+
     // Faith emblem: a small mark above the head in the ideology hue (an emblem,
     // not just a ring — the mockup's "faith hat"). Keeps clan fill as the primary.
     if (e.ideologyHue >= 0 && this.colorMode !== 'ideology') {
@@ -560,8 +569,28 @@ export class CozyPixelRenderer implements Renderer {
       this.drawCrown(ctx, sx, topY + drawSize * 0.02, drawSize);
     }
 
-    // Director focus: a soft selection ring so the featured being pops.
-    if (e.highlighted) {
+    // Sticky PROTAGONIST (Wave 4 Tier 0): a persistent, warmer, pulsing double
+    // ring so the one life the camera follows is unmistakable across cadences —
+    // distinct from the transient Director highlight. Presentation-only.
+    if (e.isProtagonist) {
+      const pulse = 0.72 + 0.28 * (0.5 + 0.5 * Math.sin(nowMs * 0.005 + phase));
+      ctx.beginPath();
+      ctx.arc(sx, sy + bob, half + 5, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(255, 206, 110, ${pulse.toFixed(3)})`;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(sx, sy + bob, half + 2, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255, 236, 180, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      // A small anchoring pip above the head marks "this is your person".
+      ctx.fillStyle = `rgba(255, 206, 110, ${pulse.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(sx, topY - drawSize * 0.12, Math.max(1.5, drawSize * 0.07), 0, Math.PI * 2);
+      ctx.fill();
+    } else if (e.highlighted) {
+      // Director focus: a soft selection ring so the featured being pops.
       ctx.beginPath();
       ctx.arc(sx, sy + bob, half + 3, 0, Math.PI * 2);
       ctx.strokeStyle = 'rgba(92, 200, 255, 0.9)';
@@ -628,6 +657,56 @@ export class CozyPixelRenderer implements Renderer {
     ctx.globalAlpha = 1;
     ctx.textAlign = 'start';
     ctx.textBaseline = 'alphabetic';
+  }
+
+  /** A persistent dominant-need pictograph in a dark pill above the head, so a
+   * viewer reads "what this creature wants" at a glance (Detail band only). The
+   * pill gives contrast over any terrain; the icon is a universal pictograph. */
+  private drawNeedBadge(
+    ctx: CanvasRenderingContext2D,
+    sx: number,
+    topY: number,
+    size: number,
+    dominantNeed: number,
+  ): void {
+    const icon = needIcon(dominantNeed);
+    if (icon === '') return;
+    const fontPx = Math.max(9, size * 0.34);
+    const padX = fontPx * 0.4;
+    const padY = fontPx * 0.18;
+    ctx.font = `${fontPx.toFixed(0)}px 'Segoe UI Symbol', 'Segoe UI Emoji', system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const halfW = fontPx * 0.5 + padX;
+    const halfH = fontPx * 0.5 + padY;
+    const cy = topY - halfH;
+    // Pill/halo background for legibility over any terrain.
+    ctx.fillStyle = 'rgba(16, 12, 20, 0.62)';
+    this.roundRect(ctx, sx - halfW, cy - halfH, halfW * 2, halfH * 2, halfH);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 246, 232, 0.96)';
+    ctx.fillText(icon, sx, cy);
+    ctx.textAlign = 'start';
+    ctx.textBaseline = 'alphabetic';
+  }
+
+  /** Trace a rounded rectangle path (does not fill/stroke). */
+  private roundRect(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    r: number,
+  ): void {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
   }
 
   private drawCrown(ctx: CanvasRenderingContext2D, sx: number, topY: number, size: number): void {
@@ -759,6 +838,7 @@ export class CozyPixelRenderer implements Renderer {
     camera: Camera,
     originX: number,
     originY: number,
+    band: LodBand,
   ): void {
     for (const p of model.polities) {
       if (p.radius <= 0) continue;
@@ -788,6 +868,15 @@ export class CozyPixelRenderer implements Renderer {
       ctx.fillText(p.name.toUpperCase(), cx, cy - r - 4);
       ctx.textAlign = 'start';
       ctx.textBaseline = 'alphabetic';
+      // Heraldic shield beside the realm name (Wave 4 Tier 0): the deterministic
+      // Banner{hue,accentHue,sigil,division} already in the read-model, drawn via the
+      // shared pure heraldry helper so it matches the `datos` view. Skipped at Macro
+      // zoom so the overview stays clean; scaled mildly with zoom for legibility.
+      if (band !== LodBand.Macro) {
+        const w = Math.max(14, Math.min(26, 16 * camera.zoom));
+        const h = w * 1.25;
+        drawShield(ctx, cx - w / 2, cy - r - 6 - h, w, h, p);
+      }
     }
   }
 
