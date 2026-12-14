@@ -196,6 +196,20 @@ export const UI_STRINGS = {
   fichaTabLineage: 'linaje',
   fichaLiveTag: 'en vivo',
 
+  // --- Wave 4: sticky protagonist pinned header ("siguiendo a …") -----------
+  /** Prefix for the pinned "siguiendo a {nombre}" header on the protagonist. */
+  fichaFollowing: 'siguiendo a',
+  /** Suffix noun for the dwell time ("durante {N} ticks"). */
+  fichaFollowingFor: 'durante',
+  /** The unit word for the dwell time (the sim's tick). */
+  fichaTicks: 'ticks',
+  /** The badge noun for faith creed line (Wave 4 B). */
+  fichaCreed: 'credo',
+  /** "fundada en el año {N}" — realm founding (Wave 4 B). */
+  fichaFoundedYear: 'fundada en el año',
+  /** The realm doctrine label prefix (Wave 4 B). */
+  fichaDoctrine: 'doctrina',
+
   // --- Tanda 1: legend / symbol key ----------------------------------------
   legendTitle: 'leyenda',
   legendColors: 'colores',

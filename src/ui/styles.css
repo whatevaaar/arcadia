@@ -791,6 +791,39 @@ body {
   padding: 2px 8px;
 }
 
+/* Wave 4: pinned protagonist header ("siguiendo a X · N ticks · …"). */
+.arcadia-ficha-following {
+  margin-top: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+  color: #ffce6e;
+  background: color-mix(in srgb, #ffce6e 12%, transparent);
+  border: 1px solid color-mix(in srgb, #ffce6e 45%, transparent);
+  border-radius: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Wave 4: clan color swatch + faith creed one-liner on the ficha context lines. */
+.arcadia-ficha-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin-right: 6px;
+  vertical-align: baseline;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  flex: 0 0 auto;
+}
+
+.arcadia-ficha-creed {
+  font-size: 10px;
+  color: var(--muted);
+  font-style: italic;
+  margin-top: 1px;
+}
+
 .arcadia-ficha-tabs {
   display: flex;
   gap: 4px;

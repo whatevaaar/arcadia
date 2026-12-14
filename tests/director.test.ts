@@ -14,12 +14,15 @@ import {
   selectFeaturedArc,
   pacingSuggestion,
   decidePressure,
+  stickyProtagonist,
+  EMPTY_PROTAGONIST,
 } from '../src/sim/director.js';
 import type {
   BeingSalienceInput,
   WorldDramaInput,
   FeaturedArcInput,
   PressureConfig,
+  ProtagonistConfig,
 } from '../src/sim/director.js';
 
 function being(overrides: Partial<BeingSalienceInput>): BeingSalienceInput {
@@ -287,5 +290,95 @@ describe('seeded environmental pressure (Phase 4, deterministic)', () => {
     expect(decidePressure({ ticksSinceLast: 2000, dramaAverage: 0.1, load: 0.8 }, cfg, 0.9)).toBe(
       'none',
     );
+  });
+});
+
+// --- Wave 4 Tier 0: the sticky protagonist (presentation-only hysteresis) -----
+
+describe('sticky protagonist (Wave 4 Tier 0)', () => {
+  const cfg: ProtagonistConfig = { switchMargin: 1.5, minDwellTicks: 4 };
+
+  it('adopts a challenger immediately when nothing is locked', () => {
+    const next = stickyProtagonist(
+      EMPTY_PROTAGONIST,
+      { slot: 7, salience: 3 },
+      false, // prevAlive — irrelevant with an empty lock
+      0,
+      100,
+      cfg,
+    );
+    expect(next.slot).toBe(7);
+    expect(next.sinceTick).toBe(100);
+    expect(next.salience).toBe(3);
+  });
+
+  it('holds across a single higher-salience blip (no switch on one cadence)', () => {
+    const locked = { slot: 7, sinceTick: 100, salience: 2, challengeStreak: 0 };
+    // A challenger well above the margin, but only for ONE cadence.
+    const next = stickyProtagonist(locked, { slot: 9, salience: 10 }, true, 2, 115, cfg);
+    expect(next.slot).toBe(7); // held
+    expect(next.challengeStreak).toBe(1);
+  });
+
+  it('switches only after the challenger sustains the margin for minDwellTicks', () => {
+    let st = { slot: 7, sinceTick: 100, salience: 2, challengeStreak: 0 };
+    // The protagonist's live salience stays 2; the challenger stays at 10 (> 2×1.5=3).
+    for (let i = 0; i < 3; i++) {
+      st = stickyProtagonist(st, { slot: 9, salience: 10 }, true, 2, 115 + i, cfg);
+      expect(st.slot).toBe(7); // still held through 3 cadences
+    }
+    // The 4th sustained cadence crosses minDwellTicks → the switch happens.
+    st = stickyProtagonist(st, { slot: 9, salience: 10 }, true, 2, 120, cfg);
+    expect(st.slot).toBe(9);
+    expect(st.sinceTick).toBe(120);
+    expect(st.challengeStreak).toBe(0);
+  });
+
+  it('resets the streak when the challenge lapses (a blip never accumulates)', () => {
+    let st = { slot: 7, sinceTick: 100, salience: 2, challengeStreak: 0 };
+    st = stickyProtagonist(st, { slot: 9, salience: 10 }, true, 2, 115, cfg); // streak 1
+    expect(st.challengeStreak).toBe(1);
+    // Challenger drops back under the margin → streak resets.
+    st = stickyProtagonist(st, { slot: 9, salience: 2.5 }, true, 2, 116, cfg);
+    expect(st.slot).toBe(7);
+    expect(st.challengeStreak).toBe(0);
+  });
+
+  it('does not switch for a challenger below the switch margin', () => {
+    let st = { slot: 7, sinceTick: 100, salience: 2, challengeStreak: 0 };
+    // 2.9 is below 2×1.5 = 3, so even sustained it never dethrones.
+    for (let i = 0; i < 8; i++) {
+      st = stickyProtagonist(st, { slot: 9, salience: 2.9 }, true, 2, 115 + i, cfg);
+    }
+    expect(st.slot).toBe(7);
+  });
+
+  it('switches immediately when the protagonist dies', () => {
+    const locked = { slot: 7, sinceTick: 100, salience: 5, challengeStreak: 2 };
+    const next = stickyProtagonist(locked, { slot: 9, salience: 1 }, false, 0, 130, cfg);
+    expect(next.slot).toBe(9); // adopts whatever challenger exists, no margin gate
+    expect(next.sinceTick).toBe(130);
+  });
+
+  it('clears to empty when the protagonist dies and there is no challenger', () => {
+    const locked = { slot: 7, sinceTick: 100, salience: 5, challengeStreak: 0 };
+    const next = stickyProtagonist(locked, { slot: -1, salience: -1 }, false, 0, 130, cfg);
+    expect(next.slot).toBe(-1);
+  });
+
+  it('refreshes salience (and clears streak) when the top candidate is itself', () => {
+    const locked = { slot: 7, sinceTick: 100, salience: 2, challengeStreak: 1 };
+    const next = stickyProtagonist(locked, { slot: 7, salience: 4 }, true, 4, 140, cfg);
+    expect(next.slot).toBe(7);
+    expect(next.salience).toBe(4);
+    expect(next.challengeStreak).toBe(0);
+    expect(next.sinceTick).toBe(100); // the lock is not reset — same life
+  });
+
+  it('is deterministic over its inputs', () => {
+    const locked = { slot: 7, sinceTick: 100, salience: 2, challengeStreak: 1 };
+    const a = stickyProtagonist(locked, { slot: 9, salience: 10 }, true, 2, 115, cfg);
+    const b = stickyProtagonist(locked, { slot: 9, salience: 10 }, true, 2, 115, cfg);
+    expect(a).toEqual(b);
   });
 });

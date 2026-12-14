@@ -12,8 +12,16 @@ import arcadia from './tools/eslint-rules/no-ambient-nondeterminism.js';
 
 export default tseslint.config(
   {
-    // Not linted.
-    ignores: ['dist/**', 'coverage/**', 'node_modules/**', '.vite/**', 'tests/fixtures/**'],
+    // Not linted. `.claude/**` holds local agent scratch/worktrees (untracked and
+    // git-ignored); it must never be linted as if it were project source.
+    ignores: [
+      'dist/**',
+      'coverage/**',
+      'node_modules/**',
+      '.vite/**',
+      '.claude/**',
+      'tests/fixtures/**',
+    ],
   },
 
   js.configs.recommended,

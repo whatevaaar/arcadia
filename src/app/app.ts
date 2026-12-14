@@ -84,6 +84,8 @@ const EMPTY_MODEL: WorldReadModel = {
   dominantIdeologyHue: -1,
   drama: 0,
   focusSlot: -1,
+  protagonistSlot: -1,
+  protagonistSinceTick: 0,
   featuredArcKey: 'calm',
   featuredArcSubject: '',
   featuredArcOther: '',
@@ -600,7 +602,15 @@ export class App {
     }
     const nation = panel.polityId >= 0 ? this.sim.nationPageOf(panel.polityId) : null;
     const dynasty = this.sim.dynastyOf(slot);
-    this.ficha.show({ panel, nation, dynasty });
+    // Wave 4: when the followed being IS the sticky protagonist (and not a manual
+    // pin), surface the pinned "siguiendo a X · N ticks · …" header. N ticks is
+    // the dwell since the protagonist was locked (protagonistSinceTick).
+    const m = this.currentModel;
+    const followingTicks =
+      !this.manualFollow && slot === m.protagonistSlot && m.protagonistSlot >= 0
+        ? Math.max(0, m.tick - m.protagonistSinceTick)
+        : -1;
+    this.ficha.show({ panel, nation, dynasty, followingTicks });
   }
 
   /** Resolve what is under the cursor and show a hover tooltip (esp. when paused). */
@@ -708,16 +718,25 @@ export class App {
   }
 
   /**
-   * Decide the effective follow subject (ADR-0015). If the user has NOT manually
-   * pinned one, the DEFAULT is the Director's FEATURED ARC — the hottest
-   * storyline — so the camera/chronicle auto-follow the drama. A manual click or
-   * a non-Todo mode pins a specific subject until released.
+   * Decide the effective follow subject (Wave 4 Tier 0). If the user has NOT
+   * manually pinned one, the DEFAULT is the sticky PROTAGONIST — the one life the
+   * Director keeps across cadences — so the camera latches onto a person and the
+   * macro FEATURED ARC becomes CONTEXT (the headline/chronicle) rather than
+   * yanking the camera to a civilization. We keep following the protagonist while
+   * it lives; only when there is no living protagonist do we fall back to the
+   * featured arc's macro subject / focus slot. A manual click still overrides.
    */
   private resolveFollowSubject(): void {
     if (this.manualFollow) return;
     const m = this.currentModel;
-    // Map the featured arc to a follow subject: realm/war scales → civilization;
-    // individual/clan/faith scales → the focused being (if any).
+    // Primary: lock onto the sticky protagonist (a living individual) and KEEP it
+    // across cadences, so a nation/war headline no longer steals the camera.
+    if (m.protagonistSlot >= 0) {
+      this.followSubject = { mode: 'individual', id: m.protagonistSlot };
+      return;
+    }
+    // Fallback (no protagonist yet): follow the featured arc as before so the view
+    // is never empty. Realm/war scales → civilization; else the focused being.
     const scale = m.featuredArcScale;
     if ((scale === 'nation' || scale === 'war') && m.featuredArcSubjectId >= 0) {
       this.followSubject = { mode: 'civilization', id: m.featuredArcSubjectId };

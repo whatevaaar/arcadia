@@ -560,8 +560,28 @@ export class CozyPixelRenderer implements Renderer {
       this.drawCrown(ctx, sx, topY + drawSize * 0.02, drawSize);
     }
 
-    // Director focus: a soft selection ring so the featured being pops.
-    if (e.highlighted) {
+    // Sticky PROTAGONIST (Wave 4 Tier 0): a persistent, warmer, pulsing double
+    // ring so the one life the camera follows is unmistakable across cadences —
+    // distinct from the transient Director highlight. Presentation-only.
+    if (e.isProtagonist) {
+      const pulse = 0.72 + 0.28 * (0.5 + 0.5 * Math.sin(nowMs * 0.005 + phase));
+      ctx.beginPath();
+      ctx.arc(sx, sy + bob, half + 5, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(255, 206, 110, ${pulse.toFixed(3)})`;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(sx, sy + bob, half + 2, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255, 236, 180, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      // A small anchoring pip above the head marks "this is your person".
+      ctx.fillStyle = `rgba(255, 206, 110, ${pulse.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(sx, topY - drawSize * 0.12, Math.max(1.5, drawSize * 0.07), 0, Math.PI * 2);
+      ctx.fill();
+    } else if (e.highlighted) {
+      // Director focus: a soft selection ring so the featured being pops.
       ctx.beginPath();
       ctx.arc(sx, sy + bob, half + 3, 0, Math.PI * 2);
       ctx.strokeStyle = 'rgba(92, 200, 255, 0.9)';

@@ -52,6 +52,10 @@ export interface FichaData {
   readonly nation: NationPage | null;
   /** The subject's dynasty tree, for the Linaje tab. */
   readonly dynasty: Dynasty | null;
+  /** How many ticks we have been following this being AS THE STICKY PROTAGONIST
+   * (Wave 4 Tier 0), or -1 if this subject is not the protagonist. Drives the
+   * pinned "siguiendo a X · N ticks · …" header. Presentation-only. */
+  readonly followingTicks: number;
 }
 
 export class FichaPanel implements Disposable {
@@ -85,6 +89,11 @@ export class FichaPanel implements Disposable {
     }
     this.root.replaceChildren();
     this.root.appendChild(this.header(data.panel));
+    // Wave 4: the pinned "siguiendo a X · N ticks · edad · ánimo · arquetipo"
+    // header, shown only while this subject is the sticky protagonist.
+    if (data.followingTicks >= 0) {
+      this.root.appendChild(this.followingHeader(data.panel, data.followingTicks));
+    }
     this.root.appendChild(this.tabs(data));
     if (this.tab === 'individual') this.renderIndividual(data.panel);
     else if (this.tab === 'realm') this.renderRealm(data);
@@ -124,6 +133,23 @@ export class FichaPanel implements Disposable {
     close.addEventListener('click', () => this.callbacks.onClose());
     header.appendChild(close);
     return header;
+  }
+
+  /** The pinned protagonist header: "siguiendo a X · durante N ticks · edad ·
+   * ánimo · arquetipo" (Wave 4 Tier 0). All Spanish, derived from the panel. */
+  private followingHeader(p: SubjectPanel, followingTicks: number): HTMLDivElement {
+    const bar = document.createElement('div');
+    bar.className = 'arcadia-ficha-following';
+    const ageYears = Math.max(0, Math.floor(p.age / this.ticksPerYear));
+    const parts = [
+      `${UI_STRINGS.fichaFollowing} ${p.name}`,
+      `${UI_STRINGS.fichaFollowingFor} ${followingTicks} ${UI_STRINGS.fichaTicks}`,
+      years(ageYears),
+      moodLabel(p.mood),
+      archetypeLabel(p.archetype.key),
+    ];
+    bar.textContent = parts.join(' · ');
+    return bar;
   }
 
   private tabs(data: FichaData): HTMLDivElement {

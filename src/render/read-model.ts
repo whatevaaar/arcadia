@@ -44,6 +44,10 @@ export interface RenderEntity {
   readonly vitality: number;
   /** Whether the Director is currently highlighting this entity. */
   readonly highlighted: boolean;
+  /** Whether this being is the sticky PROTAGONIST — the one life the camera
+   * follows across cadences (Wave 4 Tier 0). Drives a persistent ring + nameplate.
+   * Presentation-only projection of UNHASHED director state (never sim state). */
+  readonly isProtagonist: boolean;
   /** The being's clan id, or -1 if unaffiliated (Phase 2). */
   readonly clanId: number;
   /** The being's ideology id, or -1 if unaffiliated (Phase 3). */
@@ -201,6 +205,11 @@ export interface WorldReadModel {
   readonly drama: number;
   /** The slot the Director is highlighting, or -1. */
   readonly focusSlot: number;
+  /** The sticky PROTAGONIST's slot (the one life the camera follows), or -1
+   * (Wave 4 Tier 0). Presentation-only projection of UNHASHED director state. */
+  readonly protagonistSlot: number;
+  /** The tick the current protagonist was first locked (for "for N ticks"). */
+  readonly protagonistSinceTick: number;
   /** The Director's featured-arc headline key (Phase 4, mapped to Spanish). */
   readonly featuredArcKey: string;
   /** The featured arc's primary name (person/realm/faith), or ''. */

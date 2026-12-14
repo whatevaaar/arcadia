@@ -18,26 +18,33 @@ instead of changing the hash.
 
 ## A. Persistent protagonist (do first)
 
-- [ ] A.1 Add pure `stickyProtagonist(prev, candidate, tick, cfg)` to
+- [x] A.1 Add pure `stickyProtagonist(prev, candidate, tick, cfg)` to
       `src/sim/director.ts` (new wrapper; do NOT touch `salienceOf` / `computeDrama`):
       keep `prev` unless it died or a challenger sustains `> prev.salience × switchMargin`
       for `minDwellTicks`.
-- [ ] A.2 Hold the UNHASHED protagonist state `{ slot, sinceTick, salience }` on the
+- [x] A.2 Hold the UNHASHED protagonist state `{ slot, sinceTick, salience }` on the
       director/app read-side, **excluded from `world.hash()`** and never fed to any sim
       system (ADR-0007). If it cannot be kept off the hash → mark **DEFERRED to Tier 1**.
-- [ ] A.3 In `src/app/app.ts` `resolveFollowSubject` (`:716`): when a living protagonist
+      (Done: `LivingWorld.protagonist` field, advanced only in `runDirector`, read only
+      by the projection; `hash()` untouched — proven by `wave4-hash-invariance.test.ts`.)
+- [x] A.3 In `src/app/app.ts` `resolveFollowSubject` (`:716`): when a living protagonist
       is locked and not manually pinned, default `followSubject` to it and keep it; let
       the `nation`/`war` featured arc drive only the headline/chronicle context, not the
       camera subject.
-- [ ] A.4 Surface: projection-only `isProtagonist` flag (or reuse `highlighted`) so the
-      renderer draws a persistent ring/nameplate on the protagonist.
-- [ ] A.5 Pinned header (ficha / top bar): "siguiendo a {name} · {N} ticks · {edad} ·
+- [x] A.4 Surface: projection-only `isProtagonist` flag (or reuse `highlighted`) so the
+      renderer draws a persistent ring/nameplate on the protagonist. (Added
+      `isProtagonist` per-entity + `protagonistSlot`/`protagonistSinceTick` to the
+      read-model; cozy renderer draws a persistent pulsing gold ring + head pip.)
+- [x] A.5 Pinned header (ficha / top bar): "siguiendo a {name} · {N} ticks · {edad} ·
       {ánimo} · {arquetipo}" from `subjectPanelOf` (uses `deriveMood`); Spanish strings in
-      `src/ui/strings.ts`.
-- [ ] A.6 Tests: extend `tests/director.test.ts` for `stickyProtagonist` (holds on blip;
+      `src/ui/strings.ts`. (Rendered as the pinned header at the top of the ficha.)
+- [x] A.6 Tests: extend `tests/director.test.ts` for `stickyProtagonist` (holds on blip;
       switches only after sustained margin; switches on death). Assert hash-invariance.
-- [ ] A.7 `npm run verify` + slow suite green, no baseline edit. Manual `npm run dev`
-      look: the camera now stays on one life.
+      (9 new director unit tests + `tests/wave4-hash-invariance.test.ts`.)
+- [x] A.7 `npm run verify` + slow suite green, no baseline edit. Manual `npm run dev`
+      look: the camera now stays on one life. (Gate run: typecheck + lint + fast suite
+      [288] + director [39] + wave4-hash-invariance [3] all green; see report. Format:check
+      has a PRE-EXISTING baseline failure across 168 unrelated files — not introduced here.)
 
 ## B. Surface identity MEANING in the ficha panel
 
