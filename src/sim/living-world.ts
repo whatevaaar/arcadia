@@ -320,6 +320,7 @@ export class LivingWorld implements SimLifecycle {
       aldeaMinPopulation: config.aldeaMinPopulation,
       ciudadMinAge: config.ciudadMinAge,
       ciudadMinPopulation: config.ciudadMinPopulation,
+      settlementPromoteJitter: config.settlementPromoteJitter,
       settlementHistoryCap: config.settlementHistoryCap,
       sackDurationTicks: config.sackDurationTicks,
     });
@@ -1421,7 +1422,10 @@ export class LivingWorld implements SimLifecycle {
     const population = this.countBeings();
     // Carrying-capacity throttle: success probability falls as we approach it.
     const load = population / c.carryingCapacity;
-    const successChance = clamp01(1.1 - load); // ~1 when empty, ~0 near capacity
+    // Wave 3: parameterised throttle (config knobs). ~1 when under-populated, ~0
+    // near/over capacity — a higher intercept lets a crashed world rebound faster
+    // (population breathes) while the slope keeps the ceiling firm (no explosion).
+    const successChance = clamp01(c.reproThrottleIntercept - c.reproThrottleSlope * load);
 
     for (const i of candidates) {
       if (paired.has(i)) continue;
