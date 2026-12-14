@@ -39,7 +39,7 @@ export const LIVE_FEED_GRAMMAR: Grammar = {
     'La escasez se llevó a {name}; #end#.',
   ],
   death_age: [
-    '{name} cerró los ojos por última vez, colmada de {age}.',
+    '{name} cerró los ojos por última vez, {g_colmada} de {age}.',
     'Tras {age}, {name} descansó al fin; #end#.',
     'La vejez reclamó a {name}; #end#.',
     '{name} partió serenamente a los {age}.',
@@ -47,8 +47,8 @@ export const LIVE_FEED_GRAMMAR: Grammar = {
   end: [
     'su historia pasa a la memoria de los suyos',
     'la pradera guarda su silencio',
-    'queda su rastro en quienes la siguen',
-    'el mundo sigue su curso sin ella',
+    'queda su rastro en quienes {g_siguen_obj} siguen',
+    'el mundo sigue su curso sin {g_pron}',
   ],
 
   // GRAVE register (high salience): a notable death weighs heavier in the feed.
@@ -56,17 +56,17 @@ export const LIVE_FEED_GRAMMAR: Grammar = {
   // seeded variant choice stays deterministic (same (seed, id) → same line).
   death_starvation_grave: [
     'El hambre, implacable, se cobró a {name} tras {age} de lucha; #knell#.',
-    'Nada pudo salvar a {name}: el hambre la venció a los {age}, y #knell#.',
-    'Cayó {name}, consumida por la escasez tras {age}; #knell#.',
+    'Nada pudo salvar a {name}: el hambre {g_la} venció a los {age}, y #knell#.',
+    'Cayó {name}, {g_consumida} por la escasez tras {age}; #knell#.',
   ],
   death_age_grave: [
-    'Se apaga una vida larga: {name} parte colmada de {age}, y #knell#.',
+    'Se apaga una vida larga: {name} parte {g_colmada} de {age}, y #knell#.',
     'Tras {age}, descansa al fin {name}; #knell#.',
-    'Cierra los ojos {name}, cargada de {age} y de memoria; #knell#.',
+    'Cierra los ojos {name}, {g_cargada} de {age} y de memoria; #knell#.',
   ],
   knell: [
     'la pradera entera parece contener el aliento',
-    'su nombre quedará grabado en quienes la siguen',
+    'su nombre quedará grabado en quienes {g_siguen_obj} siguen',
     'una era se cierra con su partida',
     'el silencio que deja pesa sobre los suyos',
   ],
@@ -74,14 +74,23 @@ export const LIVE_FEED_GRAMMAR: Grammar = {
   // Coming of age.
   coming_of_age: [
     '{name} alcanza la madurez y mira el horizonte con nuevos ojos.',
-    'Ya adulta, {name} se abre paso entre los suyos.',
+    'Ya {g_adulta}, {name} se abre paso entre los suyos.',
     '{name} deja atrás la juventud; #ahead#.',
     'Con {age} a cuestas, {name} entra en la edad adulta.',
   ],
   ahead: [
-    'el porvenir la aguarda',
-    'nuevas sendas se despliegan ante ella',
+    'el porvenir {g_la} aguarda',
+    'nuevas sendas se despliegan ante {g_pron}',
     'el deseo y la ambición despiertan en su pecho',
+  ],
+
+  // CONTINUITY variant (Wave 2): fired when the subject is young enough that the
+  // observer plausibly "saw them born" — a callback that ties the present line to
+  // a past fact. Routed to by the chronicler only when payload.bornTick is recent.
+  coming_of_age_seen: [
+    '{name}, a quien viste nacer, alcanza ya la madurez.',
+    'Aquel {name} recién nacido es hoy {g_adulta}; #ahead#.',
+    '{name}, que ayer abría los ojos al mundo, entra en la edad adulta.',
   ],
 
   // Pairing.
@@ -304,6 +313,15 @@ export const LIVE_FEED_GRAMMAR: Grammar = {
     'Aclaman a {name} como cabeza de {realm}.',
   ],
 
+  // NAMED-PROTAGONIST variants (Wave 2): fired when a macro event carries a named
+  // ruler/prophet + archetype epithet, so a war/founding reads with a person, not
+  // only a realm name. Routed to by the chronicler when payload.protagonist is set.
+  polity_founded_named: [
+    'Bajo el mando de {protagonist}, {epithet}, varios clanes se federan en un nuevo reino: {realm}.',
+    '{protagonist}, {epithet}, funde a los clanes afines y alza {realm}.',
+    'Nace {realm}, forjada por {protagonist}, {epithet}, de la alianza de clanes.',
+  ],
+
   // --- Phase 4: settlements / cities ---------------------------------------
   // {settlement} = place name, {tier} = tier word, {size} = population.
   settlement_founded: [
@@ -363,6 +381,14 @@ export const LIVE_FEED_GRAMMAR: Grammar = {
     '{realm} y {other} entran en guerra total; la pradera se tiñe de sangre.',
     'Suenan los tambores: {realm} marcha a la guerra contra {other}.',
     'Ya no hay tregua posible: {realm} y {other} libran la guerra.',
+  ],
+
+  // NAMED war declaration (Wave 2): names the aggressor's ruler + epithet, so the
+  // headline war beat has a face. Routed to when payload.protagonist is present.
+  war_declared_named: [
+    '{protagonist}, {epithet}, lleva a {realm} a la guerra abierta contra {other}.',
+    'Al mando de {protagonist}, {epithet}, {realm} declara la guerra a {other}.',
+    'Suenan los tambores de {realm}: {protagonist}, {epithet}, marcha contra {other}.',
   ],
 
   // GRAVE register for the headline-grade war beats (high salience/casualties):

@@ -616,8 +616,18 @@ export const DEFAULT_WORLD_CONFIG: WorldConfig = {
   // time has passed, it may inject a seeded drought (crowded world → scarcity →
   // conflict) or abundance (sparse world → growth). Deterministic + hashed.
   dramaWindowSamples: 8,
-  pressureMinGapTicks: 2400,
-  pressureStagnationDrama: 0.26,
+  // Wave 2 — RE-ARM seeded pressure. With Wave-2's event-driven drama metric the
+  // score sits low (~0.2–0.35) during calm stretches and spikes only on real
+  // crises, so the old 0.26 stagnation floor + 2400-tick gap left the stall-
+  // breaker effectively dead mid-game. We raise the floor toward ~0.4 (fires
+  // during merely-FLAT, crisis-free stretches) and shorten the gap to 1500 so a
+  // drought/abundance can actually break a stall. Pressure is seeded + hashed
+  // (ADR-0002/0006). Validated against the liveness/homeostasis suite: the
+  // 0.40/1500 pair perturbs population within the healthy band without extinction
+  // or explosion (a more aggressive 0.45 stressed the lower seeds, so we held at
+  // 0.40 — the bounds were NOT loosened).
+  pressureMinGapTicks: 1500,
+  pressureStagnationDrama: 0.4,
   pressureInjectChance: 0.6,
   pressureDurationTicks: 1500,
   droughtRegenFactor: 0.35,

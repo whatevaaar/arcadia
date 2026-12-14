@@ -13,8 +13,8 @@ import type { SimEvent } from '../sim/events.js';
 import { expandRule } from './grammar.js';
 import type { Bindings } from './grammar.js';
 import { LIVE_FEED_GRAMMAR } from './templates.js';
-import { years } from './morphology.js';
-import { doctrinePhrase } from '../ui/strings.js';
+import { years, genderBindings } from './morphology.js';
+import { doctrinePhrase, archetypeLabel } from '../ui/strings.js';
 
 /**
  * A salience-driven intensity TIER in {0,1,2} for an event (Wave 1). Presentation-
@@ -73,10 +73,24 @@ function clamp01(x: number): number {
  * register variant (a heavier Spanish phrasing) when one exists. */
 function rootRuleFor(event: SimEvent): string {
   const grave = intensityTier(event) >= 2;
+  const p = event.payload;
   if (event.kind === EventKind.Schism) {
-    const named = (event.payload.otherIdeologyName ?? '') !== '';
+    const named = (p.otherIdeologyName ?? '') !== '';
     const base = named ? 'schism' : 'schism_internal';
     return grave ? `${base}_grave` : base;
+  }
+  // Wave 2 — NAMED-PROTAGONIST variants: a macro founding/war with a named ruler
+  // reads with a face. These take priority over the grave register (the named
+  // variant already carries weight); only fire when the protagonist is present.
+  const hasProtagonist = (p.protagonist ?? '') !== '';
+  if (hasProtagonist && event.kind === EventKind.PolityFounded) return 'polity_founded_named';
+  if (hasProtagonist && event.kind === EventKind.WarDeclared) return 'war_declared_named';
+  // Wave 2 — CONTINUITY callback: a coming-of-age for a being we "saw born". The
+  // sim sets `bornTick` on the payload ONLY when the being's Birth event is still
+  // in the retained live window (the observer could literally scroll back to it),
+  // so the presence of the field is itself the deterministic "seen" signal.
+  if (event.kind === EventKind.ComingOfAge && p.bornTick !== undefined) {
+    return 'coming_of_age_seen';
   }
   if (grave && GRADED_KINDS.has(event.kind)) {
     return `${event.kind}_grave`; // e.g. 'war_declared' → 'war_declared_grave'
@@ -135,7 +149,14 @@ export function renderEvent(event: SimEvent, opts: ChronicleOptions): string {
     );
   }
   const bindings: Bindings = {
+    // Wave 2 — gender-agreement slots (la/el, colmada/colmado, …) for the subject.
+    ...genderBindings(event.payload.sex),
     name: event.payload.name ?? '',
+    // Wave 2 — named macro protagonist + its Spanish archetype epithet.
+    protagonist: event.payload.protagonist ?? '',
+    epithet: event.payload.protagonistEpithet
+      ? archetypeLabel(event.payload.protagonistEpithet)
+      : '',
     // {other} binds to the partner being (life), the second clan (clan), the
     // second faith (ideology), or the rival realm (polity/war), by event family.
     // This keeps the i18n boundary clean: the sim carries structured fields; the
@@ -166,6 +187,19 @@ export function renderEvent(event: SimEvent, opts: ChronicleOptions): string {
 /** Render a batch of events (oldest-first) to lines, newest-last. */
 export function renderEvents(events: readonly SimEvent[], opts: ChronicleOptions): string[] {
   return events.map((e) => renderEvent(e, opts));
+}
+
+/**
+ * Whether an event kind belongs in the LIVE firehose scroll (Wave 2, item A).
+ * PRESENTATION-ONLY: `pairing` is emitted on every reproduction attempt and was
+ * measured at 32–39% of all feed events, drowning wars/schisms/cities ~9:1. We
+ * HIDE it from the live "all" scroll to lift the dramatic signal above the
+ * routine noise — but it STAYS in the hashed event log, in biographies, and in a
+ * followed being's own thread (where a courtship is relevant, not noise). This is
+ * a display filter: it does NOT touch emission, so the world hash is unchanged.
+ */
+export function isFeedVisible(kind: EventKind): boolean {
+  return kind !== EventKind.Pairing;
 }
 
 /** Whether an event kind is dramatic enough to accentuate in the feed. */

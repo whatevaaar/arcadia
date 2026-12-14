@@ -70,6 +70,17 @@ export interface WorldDramaInput {
   readonly recentSchisms?: number;
   /** Clans that are religiously torn (members split across 2+ ideologies). */
   readonly tornClans?: number;
+  // --- Wave 2: EVENT-DRIVEN drama spikes (so one real crisis dominates) ------
+  /** War declarations in the trailing window (a fresh war is a crisis spike). */
+  readonly recentWarDeclarations?: number;
+  /** The hottest active war's phase (0 none … 3 open war): sustained-crisis. */
+  readonly warPhase?: number;
+  /** The hottest active war's casualties so far (blood on the ground). */
+  readonly warCasualties?: number;
+  /** Realms that fell (fractured/collapsed) in the trailing window. */
+  readonly recentRealmFalls?: number;
+  /** Cities that rose in the trailing window (a legible milestone spike). */
+  readonly recentCities?: number;
 }
 
 /** The Director's current focus + readouts (presentation only). */
@@ -155,60 +166,82 @@ export function salienceOf(b: BeingSalienceInput): number {
  * unaffected): a clan rising to dominance, a bitter feud, lone beings caught
  * between clans, and the churn of a great schism/merge. These lift the drama of
  * a world where societies — not just individuals — are in motion.
+ *
+ * WAVE 2 re-weight: the old formula was a flat weighted sum dominated by always-
+ * on terms (tension = load, fragility = |load − 0.6|), so `drama` was a flat line
+ * (measured stdev ~0.06) that never spiked on the actual dramatic beats. We now
+ * split drama into two parts and let the SPIKE dominate:
+ *   - a quiet BACKGROUND floor (the old always-on terms, scaled down), so a calm
+ *     world reads low (~0.2–0.35) instead of hovering at ~0.6; plus
+ *   - an EVENT SPIKE = the MAX of the event-driven crisis terms (a fresh war, an
+ *     open war bleeding, a realm falling, a great schism, a notable death, a city
+ *     rising). Taking the max means ONE real crisis lifts drama toward ~0.85–0.95
+ *     instead of being diluted across 14 terms. `drama` finally MOVES.
  */
 export function computeDrama(w: WorldDramaInput): number {
-  const churn = clamp01((w.recentBirths + w.recentDeaths) / 12);
   const load = w.carryingCapacity > 0 ? w.population / w.carryingCapacity : 0;
-  const tension = clamp01(load); // nearing capacity raises the stakes
+  const churn = clamp01((w.recentBirths + w.recentDeaths) / 12);
   const peril = clamp01(1 - w.meanHealth);
   const spotlight = clamp01(w.peakSalience / 5);
   // Fragility peaks when the population is very low (near extinction) OR very
   // high (overcrowded); comfortable mid-range is least fragile.
   const fragility = clamp01(Math.abs(load - 0.6) / 0.6);
-
-  // --- Social-scale terms (Phase 2). Each in ~[0,1], weighted modestly so the
-  // Phase-1 individual drama still dominates a lonely early world, but a
-  // clan-riven world reads as more dramatic.
-  // Dominance: a clan holding a large share of the world is a "rising power".
+  // Social/faith standing tensions (structural, not event spikes).
   const dominance = clamp01(((w.topClanShare ?? 0) - 0.3) / 0.5);
-  // Feud: the hottest rivalry, normalised (a rivalry of ~2 reads as maximal).
   const feud = clamp01((w.hottestFeudRivalry ?? 0) / 2);
-  // Pluralism: a few distinct clans is more dramatic than one blob or none.
   const clans = w.clanCount ?? 0;
   const pluralism = clamp01(clans / 4);
-  // Borderlings: beings between clans (cross-pressured, torn loyalties).
   const borderTension = clamp01((w.borderlings ?? 0) / 8);
-
-  // --- Faith-scale terms (Phase 3). A world where BELIEFS — not just blood —
-  // divide people reads as more dramatic. Each in ~[0,1], weighted modestly so
-  // the individual + clan drama still carries an early, faithless world.
-  // Zeal: a fervent faith (high mean conviction) is a powder keg.
   const zeal = clamp01(((w.hottestFervour ?? 0) - 0.4) / 0.5);
-  // Creed dominance: a faith sweeping the world is a "rising religion".
   const creedDominance = clamp01(((w.topIdeologyShare ?? 0) - 0.3) / 0.5);
-  // Schism: recent splits are the most dramatic faith events.
-  const schismHeat = clamp01((w.recentSchisms ?? 0) / 2);
-  // Faith pluralism: several competing creeds is more dramatic than one/none.
   const creeds = w.ideologyCount ?? 0;
   const creedPluralism = clamp01(creeds / 4);
-  // Torn clans: a clan split across faiths is the seed of ideological conflict.
   const tornTension = clamp01((w.tornClans ?? 0) / 3);
 
-  const raw =
-    0.18 * churn +
-    0.12 * tension +
-    0.12 * peril +
-    0.16 * spotlight +
-    0.08 * fragility +
-    0.08 * feud +
-    0.06 * dominance +
-    0.03 * pluralism +
-    0.03 * borderTension +
-    0.05 * schismHeat +
-    0.04 * zeal +
-    0.02 * creedDominance +
-    0.02 * creedPluralism +
-    0.01 * tornTension;
+  // --- The quiet BACKGROUND floor: the structural state-of-the-world terms,
+  // weighted to a modest ceiling (~0.45 when every structural tension is high),
+  // so a merely-busy-but-stable world does NOT masquerade as high drama.
+  const background = clamp01(
+    0.1 * spotlight +
+      0.08 * churn +
+      0.07 * peril +
+      0.05 * fragility +
+      0.05 * feud +
+      0.04 * dominance +
+      0.03 * zeal +
+      0.02 * creedDominance +
+      0.02 * pluralism +
+      0.02 * creedPluralism +
+      0.02 * borderTension +
+      0.02 * tornTension,
+  );
+
+  // --- The EVENT SPIKE: the single hottest dramatic beat happening right now.
+  // A fresh war declaration is the loudest; an open war bleeding sustains it; a
+  // realm falling, a schism, a notable death, a city rising each spike too. We
+  // take the MAX so one genuine crisis DOMINATES instead of averaging out.
+  const warPhase = w.warPhase ?? 0;
+  const warDecl = clamp01((w.recentWarDeclarations ?? 0) / 1); // any fresh war → ~1
+  const openWar =
+    warPhase >= 3 ? 0.8 + clamp01((w.warCasualties ?? 0) / 20) * 0.2 : warPhase === 2 ? 0.55 : 0;
+  const realmFall = clamp01((w.recentRealmFalls ?? 0) / 1);
+  const schismSpike = clamp01((w.recentSchisms ?? 0) / 1);
+  // A notable death: a high-salience protagonist dying amid turnover reads big.
+  const notableDeath = clamp01(((w.recentDeaths ?? 0) > 0 ? spotlight : 0) * 1.0);
+  const cityRise = 0.6 * clamp01((w.recentCities ?? 0) / 1);
+  const spike = Math.max(
+    0.95 * warDecl,
+    openWar,
+    0.85 * realmFall,
+    0.8 * schismSpike,
+    0.7 * notableDeath,
+    cityRise,
+  );
+
+  // Blend: the spike dominates when present; otherwise the quiet floor shows.
+  // `max` keeps a lone crisis loud even if the background is low; the additive
+  // tail lets a crisis-ON-crisis world edge a touch higher.
+  const raw = Math.max(spike, background) + 0.1 * Math.min(spike, background);
   return clamp01(raw);
 }
 

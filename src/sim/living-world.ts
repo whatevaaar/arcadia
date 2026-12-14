@@ -106,6 +106,8 @@ interface BeingRecord {
   cultureId: number;
   /** Director salience from the last cadence (for biography + render). */
   salience: number;
+  /** The sim tick this being was born (Wave 2: chronicle continuity callbacks). */
+  bornTick: number;
 }
 
 /** The number of distinct cultures seeded into a world. */
@@ -511,6 +513,7 @@ export class LivingWorld implements SimLifecycle {
       offspring: 0,
       cultureId,
       salience: 0,
+      bornTick: this.world.tick,
     };
     this.affinity.ensure(e.index);
     return e;
@@ -1164,9 +1167,17 @@ export class LivingWorld implements SimLifecycle {
       age[i] = now;
       if (before < c.maturityAge && now >= c.maturityAge) {
         const rec = this.records[i];
+        // Wave 2: thread sex for gender agreement, and set bornTick as a
+        // continuity callback ("que viste nacer") ONLY when the being's Birth is
+        // still retained in the live event window — i.e. the observer could still
+        // scroll to it. Deterministic: a ring scan over the event log, no RNG.
+        const birthStillShown = this.events.hasRecentBirth(i);
         this.events.emit(EventKind.ComingOfAge, this.world.tick, [i], {
           name: rec?.name ?? '',
           age: now,
+          sex: this.world.getFast('life', 'sex', i),
+          salience: rec?.salience ?? 0,
+          ...(birthStillShown && rec !== undefined ? { bornTick: rec.bornTick } : {}),
         });
       }
 
@@ -1532,6 +1543,10 @@ export class LivingWorld implements SimLifecycle {
       });
       this.events.emit(EventKind.Birth, this.world.tick, [child.index], {
         name: childRec?.name ?? '',
+        // Wave 2: carry sex (gender agreement for future birth variants) + the
+        // born tick (continuity ref), both from deterministic state (no RNG).
+        sex: this.world.getFast('life', 'sex', child.index),
+        bornTick: this.world.tick,
       });
     }
   }
@@ -1569,7 +1584,14 @@ export class LivingWorld implements SimLifecycle {
         starved ? EventKind.DeathStarvation : EventKind.DeathAge,
         this.world.tick,
         [slot],
-        { name: rec?.name ?? '', age: Math.floor(deathAge) },
+        {
+          name: rec?.name ?? '',
+          age: Math.floor(deathAge),
+          // Wave 2: thread sex for gender agreement and populate salience so the
+          // register escalation (Wave 1) is truly salience-driven, not proxy-only.
+          sex: this.world.getFast('life', 'sex', slot),
+          salience: rec?.salience ?? 0,
+        },
       );
       this.recentDeaths++;
 
@@ -2174,6 +2196,10 @@ export class LivingWorld implements SimLifecycle {
       const kind = POLITY_EVENT_KINDS[ev.kind];
       const subjects = ev.subjectSlot >= 0 ? [ev.subjectSlot] : [];
       const polityIds = ev.otherPolityId >= 0 ? [ev.polityId, ev.otherPolityId] : [ev.polityId];
+      // Wave 2: a founding names its ruler + archetype epithet (a face, not only a
+      // realm). Pure read over derived state; no RNG, so the hash is unchanged.
+      const protagonist =
+        ev.kind === 'founded' ? this.protagonistOfPolity(ev.polityId) : { name: '', epithet: '' };
       this.events.emit(
         kind,
         this.world.tick,
@@ -2183,6 +2209,9 @@ export class LivingWorld implements SimLifecycle {
           otherPolityName: ev.otherPolityName,
           name: ev.subjectName,
           size: ev.size,
+          ...(protagonist.name !== ''
+            ? { protagonist: protagonist.name, protagonistEpithet: protagonist.epithet }
+            : {}),
         },
         EMPTY_IDS,
         EMPTY_IDS,
@@ -2391,6 +2420,12 @@ export class LivingWorld implements SimLifecycle {
       const kind = WAR_EVENT_KINDS[ev.kind];
       const subjects = ev.subjectSlot >= 0 ? [ev.subjectSlot] : [];
       const polityIds = ev.otherPolityId >= 0 ? [ev.polityId, ev.otherPolityId] : [ev.polityId];
+      // Wave 2: a war DECLARATION names the aggressor realm's ruler + epithet, so
+      // the headline war beat has a face. Pure read; no RNG, hash unchanged.
+      const protagonist =
+        ev.kind === 'warDeclared'
+          ? this.protagonistOfPolity(ev.polityId)
+          : { name: '', epithet: '' };
       const payload: EventPayload = {
         polityName: ev.polityName,
         otherPolityName: ev.otherPolityName,
@@ -2398,6 +2433,9 @@ export class LivingWorld implements SimLifecycle {
         size: ev.size,
         // The war-end line names the outcome ('victory'/'exhaustion'/'peace').
         ...(ev.kind === 'warEnded' ? { outcome: ev.subjectName } : {}),
+        ...(protagonist.name !== ''
+          ? { protagonist: protagonist.name, protagonistEpithet: protagonist.epithet }
+          : {}),
       };
       this.events.emit(kind, this.world.tick, subjects, payload, EMPTY_IDS, EMPTY_IDS, polityIds);
     }
@@ -2578,6 +2616,27 @@ export class LivingWorld implements SimLifecycle {
     }
     const name = bestSlot >= 0 ? (this.records[bestSlot]?.name ?? '') : '';
     return { slot: bestSlot, name };
+  }
+
+  /**
+   * The named PROTAGONIST of a realm for a macro chronicle line (Wave 2): its
+   * most-salient member (the ruler) + their derived archetype epithet key, so a
+   * founding/war beat names a person, not only a realm. Pure read over derived
+   * state (salience + genes), no RNG. Returns empty name when the realm is empty.
+   */
+  private protagonistOfPolity(polityId: number): { name: string; epithet: string } {
+    const polity = this.polities.polityById(polityId);
+    if (polity === undefined) return { name: '', epithet: '' };
+    // Prefer the polity's recorded ruler slot; fall back to the most-salient
+    // member of its clans (ruler may be stale between recomputes).
+    const rulerSlot =
+      polity.rulerSlot >= 0 && this.records[polity.rulerSlot] !== undefined
+        ? polity.rulerSlot
+        : this.rulerOfClans(polity.memberClans).slot;
+    if (rulerSlot < 0 || this.records[rulerSlot] === undefined) return { name: '', epithet: '' };
+    const geneVec: Record<GeneKey, number> = {} as Record<GeneKey, number>;
+    for (const g of GENE_KEYS) geneVec[g] = this.world.getFast('genes', g, rulerSlot);
+    return { name: this.records[rulerSlot]?.name ?? '', epithet: classifyArchetype(geneVec) };
   }
 
   /** The capital settlement of a realm: densest/most-enduring settlement near the
@@ -2774,6 +2833,18 @@ export class LivingWorld implements SimLifecycle {
       splinters: ideoSignals.splinters,
     });
 
+    // Wave 2: the hottest active war (phase + casualties) feeds the event-driven
+    // drama spike so an open war keeps drama high while it bleeds.
+    let hotWarPhase = 0;
+    let hotWarCasualties = 0;
+    for (const r of this.wars.all) {
+      if (r.phase <= WarPhase.Peace) continue;
+      if (r.phase > hotWarPhase || (r.phase === hotWarPhase && r.casualties > hotWarCasualties)) {
+        hotWarPhase = r.phase;
+        hotWarCasualties = r.casualties;
+      }
+    }
+
     const worldDrama = (peak: number): WorldDramaInput => ({
       population,
       carryingCapacity: this.config.carryingCapacity,
@@ -2790,6 +2861,12 @@ export class LivingWorld implements SimLifecycle {
       hottestFervour: ideoSignals.hottestFervour,
       recentSchisms: this.recentSchisms,
       tornClans: ideoSignals.tornClans,
+      // --- Wave 2: event-driven spike inputs ---
+      recentWarDeclarations: this.recentWarDeclarations,
+      warPhase: hotWarPhase,
+      warCasualties: hotWarCasualties,
+      recentRealmFalls: this.recentRealmFalls,
+      recentCities: this.recentCities,
     });
 
     this.director = directorStep(
@@ -3076,6 +3153,11 @@ export class LivingWorld implements SimLifecycle {
   /** The current drama score (ADR-0006 readout). */
   get drama(): number {
     return this.director.drama;
+  }
+
+  /** The currently-active seeded environmental pressure (read-only diagnostic). */
+  get currentPressure(): EnvironmentalPressure {
+    return this.pressure;
   }
 
   /** The event log (read-only access for the chronicle). */

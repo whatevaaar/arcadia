@@ -113,6 +113,20 @@ export interface EventPayload {
   readonly milestone?: string;
   /** A salience hint computed at emission (Director uses it; chronicle too). */
   readonly salience?: number;
+  // --- Wave 2: gender agreement + callback/continuity -----------------------
+  /** The subject's numeric sex (0 = female, 1 = male), for Spanish gender
+   * agreement in the chronicle (death/coming-of-age/birth lines, ADR-0001). */
+  readonly sex?: number;
+  /** The tick the subject was born (a continuity ref: "que viste nacer…"). The
+   * chronicle fires a callback variant when the subject is young enough that the
+   * observer plausibly "saw them born". */
+  readonly bornTick?: number;
+  /** A named PROTAGONIST for a macro (war/polity/faith) event — the realm's
+   * ruler / faith's prophet — so macro lines name a person, not only a realm. */
+  readonly protagonist?: string;
+  /** The protagonist's archetype epithet key (English; mapped to Spanish by the
+   * grammar via ARCHETYPE_LABELS). Fires a "{protagonist}, {epithet}" variant. */
+  readonly protagonistEpithet?: string;
   // --- Phase 2: clan event fields -------------------------------------------
   /** The subject clan's display name (denormalised for stable rendering). */
   readonly clanName?: string;
@@ -213,6 +227,19 @@ export class EventLog {
   /** The most recent events, oldest-first (for the live feed / biography scan). */
   recent(): readonly SimEvent[] {
     return this.ring;
+  }
+
+  /**
+   * Whether a Birth event for `slot` is still retained in the live window (Wave
+   * 2: the chronicle fires a "que viste nacer" callback only when the observer
+   * could literally still scroll to the birth). Deterministic ring scan, no RNG.
+   */
+  hasRecentBirth(slot: number): boolean {
+    for (let i = this.ring.length - 1; i >= 0; i--) {
+      const e = this.ring[i] as SimEvent;
+      if (e.kind === EventKind.Birth && e.subjects.includes(slot)) return true;
+    }
+    return false;
   }
 
   /** The most recent events touching a given entity slot, newest-first. */

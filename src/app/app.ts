@@ -48,7 +48,7 @@ import { Tooltip } from '../ui/tooltip.js';
 import { searchEntities } from '../sim/search.js';
 import type { SearchHit } from '../sim/search.js';
 import { UI_STRINGS, featuredArcHeadline, archetypeLabel, roleLabel } from '../ui/strings.js';
-import { renderEvent, isDramatic } from '../narrative/chronicler.js';
+import { renderEvent, isDramatic, isFeedVisible } from '../narrative/chronicler.js';
 import type { ChronicleOptions } from '../narrative/chronicler.js';
 import { FIXED_DT, SIM_HZ } from '../engine/time.js';
 import type { SpeedStep } from '../engine/time.js';
@@ -865,9 +865,11 @@ export class App {
     });
 
     if (subject.mode === 'all') {
-      // Firehose: incremental append (cheap).
+      // Firehose: incremental append (cheap). Wave 2 — demote routine `pairing`
+      // from the live scroll (it drowned the dramatic beats ~9:1); it stays in the
+      // event log, biographies, and a followed being's own thread. Display-only.
       this.chronicle.setFollowing('');
-      this.chronicle.append(events.map(toLine));
+      this.chronicle.append(events.filter((e) => isFeedVisible(e.kind)).map(toLine));
       return;
     }
 
