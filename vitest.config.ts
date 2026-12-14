@@ -7,12 +7,21 @@
 
 import { defineConfig } from 'vitest/config';
 
+// Shared root config. The FAST/SLOW split lives in vitest.workspace.ts, whose two
+// projects `extends` this file and set their own `include`/`exclude`. Running
+// `vitest` with no `--project` runs both projects (the whole suite).
 export default defineConfig({
   test: {
     // Engine/sim determinism tests run in Node; no DOM needed for them.
     // The few tests that touch DOM (URL/seed parsing helpers) opt in explicitly.
     environment: 'node',
+    // Default include; each workspace project narrows this. Kept so a bare
+    // `vitest run --config vitest.config.ts` (no workspace) still finds tests.
     include: ['tests/**/*.test.ts'],
+    // Never pick up local throwaway probes (the `zzz-` prefix convention) or the
+    // usual build/vendor dirs. Throwaways are untracked and must not land in
+    // either suite — see tests/suite-split.ts.
+    exclude: ['**/node_modules/**', '**/dist/**', '**/.vite/**', '**/zzz-*.test.ts'],
     reporters: 'default',
   },
 });

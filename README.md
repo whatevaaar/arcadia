@@ -14,11 +14,32 @@ fully-simulated, individually-named beings at a stable **60fps**.
 This is a **story generator that uses a simulation as its event source**, not a simulation
 that happens to narrate: most of the effort lives in the **Director** and the **chronicle**.
 
+**▶ Live: https://arcadia-snowy.vercel.app** — open it, refresh for a new world, share the
+`?seed=` URL. Deployed as a static client-side bundle on Vercel (no backend; ADR-0001).
+
 ## Status
 
-**v1 is complete — all five phases (0–4) implemented and green.** Opening a fresh world
-reliably delivers a watchable, legible dramatic arc within a few minutes, narrated as a
-featured storyline.
+**v1 is complete — all five phases (0–4) implemented and green**, and the app is **live on
+Vercel** (link above). Opening a fresh world reliably delivers a watchable, legible dramatic
+arc within a few minutes, narrated as a featured storyline. The suite stands at **352 passing
+tests across 37 files** (split into a fast unit/property gate and a slow headless-sim
+regression suite — see [Run it](#run-it)).
+
+Since v1 shipped, four refinement rounds have landed on top of the five phases (all green,
+each with its own ADR):
+
+- **Visual round — cozy-pixel (ADR-0015):** a cozy-pixel renderer + a Mundo/other **view
+  switcher**, cosmetic deterministic terrain, and chronicle **follow modes**.
+- **Tanda 1 — legibility (ADR-0016):** camera **zoom/pan/LOD** + minimap/search, a live
+  **ficha** (subject) panel, event-glyph / archetype / clash iconography, legend + tooltips,
+  relationship lines, and pressure tint.
+- **Slice 2a — meaningful geography (ADR-0017):** terrain the **sim reads** for passability
+  (single source of truth) — **impassable water** + routing, a **home leash**,
+  **crowding → migration**, and **territorial avoidance** of rival ground.
+- **Slice 2b — belief→behavior coupling + nation doctrines (ADR-0018):** the keystone round —
+  the four belief **axes** + **conviction** drive individual conduct, nations grow **derived
+  doctrines**, war initiation is **gated by militance/doctrine**, and **innovation** events
+  emerge.
 
 - **Life (Phase 1):** named **beings** with heritable **genes**, dynamic **needs**, age,
   lifespan, health, bounded memory; a **2D world** of regenerating resources with a carrying
@@ -63,15 +84,26 @@ a Web Worker sim thread (not needed for the v1 perf budget), a WebGL/PixiJS rend
 ### Run it
 
 ```sh
-npm install      # install toolchain (Vite, TypeScript, ESLint, Prettier, Vitest)
-npm run dev      # start the dev server; open the printed localhost URL
-npm run verify   # format check + lint (incl. determinism rule) + typecheck + tests
-npm run test     # Vitest only
-npm run build    # typecheck + static production bundle
+npm install        # install toolchain (Vite, TypeScript, ESLint, Prettier, Vitest)
+npm run dev        # start the dev server; open the printed localhost URL
+npm run verify     # format check + lint (incl. determinism rule) + typecheck + FAST tests
+npm run test       # Vitest — the whole suite (fast + slow; ~10 min)
+npm run test:fast  # Vitest — unit/property suite only (< ~10s); the CI fast gate
+npm run test:slow  # Vitest — heavy headless-sim regressions only (~10 min)
+npm run build      # typecheck + static production bundle
 ```
 
+The suite is split so the common path stays fast: the **FAST** suite (pure unit/property
+tests) runs in a few seconds and gates every push/PR, while the **SLOW** suite (acceptance /
+regression tests that run multi-minute headless simulations) runs nightly and on demand. The
+split is a single source of truth in [`tests/suite-split.ts`](tests/suite-split.ts); see
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) for the CI wiring. `npm run verify`
+runs the FAST suite for a quick local check; run `npm test` (or `npm run test:slow`) before a
+release to exercise the determinism regressions.
+
 A world is identified by its seed in the URL (`?seed=`). Refresh for a new world; "copiar
-mundo" copies a shareable URL that reproduces the exact same world.
+mundo" copies a shareable URL that reproduces the exact same world. The **live build** is at
+<https://arcadia-snowy.vercel.app>.
 
 ## Architecture at a glance
 
