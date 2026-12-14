@@ -89,18 +89,72 @@ export function glyphForEvent(kind: EventKind): GlyphSpec | null {
 
 /**
  * The runtime-affect glyphs a renderer may spawn directly from a being's PROJECTED
- * action/mood (not from an event) — "❗" when fleeing, "zzz" when resting. These
- * are keyed by the action name string (ActionKind) so the renderer can poll them.
+ * action/mood (not from an event) — "!" when fleeing, "z" when resting, a fork for
+ * eating, a sprig for foraging, two faces for socialising, a heart for courting.
+ * Keyed by the action name string (ActionKind) so the renderer can poll them.
+ * Monochrome unicode pictographs are preferred over emoji: they stay crisp at the
+ * small floating sizes and take the glyph stroke/halo cleanly.
  */
 export function glyphForAction(action: string): GlyphSpec | null {
   switch (action) {
     case 'flee':
       return { char: '❗', hue: 0, ttlMs: 900, dramatic: false };
     case 'rest':
+      // "sleep" cue — the zzz pictograph, legible even tiny.
       return { char: '💤', hue: 210, ttlMs: 1100, dramatic: false };
+    case 'eat':
+      return { char: '🍴', hue: 35, ttlMs: 1000, dramatic: false };
+    case 'forage':
+      return { char: '🌿', hue: 120, ttlMs: 1000, dramatic: false };
+    case 'socialize':
+      return { char: '💬', hue: 200, ttlMs: 1100, dramatic: false };
+    case 'seekMate':
+    case 'reproduce':
+      // "mate"/courting cue — a soft heart, quieter than the reproduction EVENT.
+      return { char: '❦', hue: 335, ttlMs: 1100, dramatic: false };
     default:
       return null;
   }
+}
+
+/**
+ * Persistent dominant-need pictographs, indexed to match the sim's NEED_KEYS order
+ * (hunger, rest, safety, reproduction, belonging, status). The renderer draws the
+ * one for a being's {@link RenderEntity.dominantNeed} as a small, always-on badge in
+ * the Detail band — a legible "what does this creature want right now" at a glance.
+ * Monochrome unicode pictographs, universal (not localized, ADR-0001/0006).
+ */
+export const NEED_ICONS: readonly string[] = [
+  '🍖', // hunger   — a drumstick (wants food)
+  '🌙', // rest     — a crescent (wants sleep)
+  '🛡', // safety   — a shield (feels unsafe / wants safety)
+  '❦', //  reproduction — a heart flourish (wants a mate)
+  '👥', // belonging — two figures (wants company)
+  '⭑', //  status    — a star (wants standing)
+];
+
+/** The persistent need-badge pictograph for a dominant-need index, or '' if none. */
+export function needIcon(index: number): string {
+  return index >= 0 && index < NEED_ICONS.length ? (NEED_ICONS[index] as string) : '';
+}
+
+/**
+ * The index of the most-pressing need over a need vector (argmax), or -1 when no
+ * need rises above `floor` (so a content being shows no badge). Pure + deterministic
+ * with a LOWEST-INDEX tie-break (NEED_KEYS order), so the same inputs always pick the
+ * same badge. A read-only derivation — it never touches sim/hashed state (ADR-0016).
+ */
+export function dominantNeedIndex(needs: readonly number[], floor = 0.55): number {
+  let best = -1;
+  let bestVal = floor;
+  for (let i = 0; i < needs.length; i++) {
+    const v = needs[i] as number;
+    if (v > bestVal) {
+      bestVal = v;
+      best = i;
+    }
+  }
+  return best;
 }
 
 /** The persistent icon pictograph for each personality archetype (badge/ficha). */

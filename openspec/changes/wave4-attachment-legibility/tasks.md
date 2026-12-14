@@ -77,24 +77,33 @@ instead of changing the hash.
 
 ## C. Glyph legibility (render-only)
 
-- [ ] C.1 Extend `glyphForAction` (`src/render/glyphs.ts:95`) with
+- [x] C.1 Extend `glyphForAction` (`src/render/glyphs.ts:95`) with
       eat / forage / sleep / socialize / mate (monochrome unicode pictographs); keep
-      flee / rest.
-- [ ] C.2 Add projection-only `dominantNeed` to `RenderEntity`
-      (`src/render/read-model.ts:31-81`): argmax over existing need columns, derived
-      read-only in the projection pass (no hash change).
-- [ ] C.3 Draw a persistent dominant-need badge per visible being in the Detail band in
+      flee / rest. (Added eat→🍴, forage→🌿, socialize→💬, seekMate/reproduce→❦; rest=sleep.)
+- [x] C.2 Add projection-only `dominantNeed` to `RenderEntity`
+      (`src/render/read-model.ts`): argmax over existing need columns, derived
+      read-only in the projection pass (no hash change). (`dominantNeed` field + the
+      argmax in `LivingWorld`'s projection, floor `NEED_BADGE_FLOOR=0.55`, lowest-index
+      tie-break; pure `dominantNeedIndex`/`needIcon`/`NEED_ICONS` in `glyphs.ts`.)
+- [x] C.3 Draw a persistent dominant-need badge per visible being in the Detail band in
       `CozyPixelRenderer`, mirroring the archetype-badge gate at
-      `src/render/cozy-pixel-renderer.ts:539`.
-- [ ] C.4 Legibility in `src/render/glyph-layer.ts:122`: raise size floor (15 → ~18–20),
-      mild zoom scaling, thicker stroke + halo/pill background.
-- [ ] C.5 Widen the affect-glyph throttle (`src/app/app.ts:534-556`) from followed-only
-      to nearby culled-visible beings, coarse cadence, bounded by the cull set.
+      `src/render/cozy-pixel-renderer.ts:539`. (`drawNeedBadge` — pictograph in a dark
+      rounded pill above the head, gated `band === Detail && dominantNeed >= 0 && drawSize >= 16`.)
+- [x] C.4 Legibility in `src/render/glyph-layer.ts`: raise size floor (base 19/26),
+      mild clamped zoom scaling, thicker stroke (4) + a soft dark halo disc behind each glyph.
+- [x] C.5 Widen the affect-glyph throttle (`src/app/app.ts`) from followed-only
+      to nearby culled-visible beings, coarse cadence (tick % 20), bounded by the on-screen
+      cull set + a hard `AFFECT_GLYPH_BUDGET=24` cap; skipped at macro zoom. Clash cue kept
+      reserved for the followed being.
 - [ ] C.6 (Optional) surface the persistent badge at the Mid band too; keep floating
-      glyphs gated per `src/render/lod.ts:51-54`.
-- [ ] C.7 Tests: extend `tests/glyphs.test.ts` (new mappings total + deterministic);
-      unit-test the `dominantNeed` argmax (deterministic tie-break). Zero sim/hash.
-- [ ] C.8 `npm run verify` + slow suite green; manual `npm run dev` look at legibility.
+      glyphs gated per `src/render/lod.ts:51-54`. (Not taken — kept to the Detail band so the
+      mid-zoom crowd stays clean; floating glyphs remain gated at macro via `showsFloatingGlyphs`.)
+- [x] C.7 Tests: extend `tests/glyphs.test.ts` (new mappings total + deterministic);
+      unit-test the `dominantNeed` argmax (deterministic lowest-index tie-break). Zero sim/hash.
+      (9 new assertions in `tests/glyphs.test.ts`.)
+- [x] C.8 `npm run verify` (fast) green; slow hash-invariance green (no baseline edit).
+      (Gate: typecheck + lint [ADR-0002 determinism rule] + fast [305] + wave4-hash-invariance
+      [3] all green. Manual `npm run dev` look deferred to the Vercel preview judgment, Z.4.)
 
 ## D. Port realm heraldry into the active cozy renderer (render-only)
 

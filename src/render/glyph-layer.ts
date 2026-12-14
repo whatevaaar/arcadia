@@ -119,14 +119,26 @@ export class GlyphLayer {
       const alpha = t < 0.15 ? t / 0.15 : 1 - (t - 0.15) / 0.85; // ease in, fade out
       const sx = originX + g.worldX * camera.zoom + g.driftX;
       const sy = originY + g.worldY * camera.zoom + rise - 18;
-      const size = (g.dramatic ? 20 : 15) * (0.8 + 0.3 * (1 - t));
+      // Raised base floor (dramatic 26 / calm 19) so glyphs read without squinting,
+      // with a MILD zoom scale (clamped) so they grow a little when zoomed in but
+      // never balloon at macro, and a gentle breathe over the lifetime.
+      const zoomScale = Math.max(0.9, Math.min(1.4, 0.8 + camera.zoom * 0.25));
+      const base = g.dramatic ? 26 : 19;
+      const size = base * (0.85 + 0.25 * (1 - t)) * zoomScale;
       ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-      ctx.font = `${size.toFixed(0)}px 'Segoe UI Emoji', 'Apple Color Emoji', system-ui, sans-serif`;
-      // A soft dark stroke for legibility over any terrain.
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+      ctx.font = `${size.toFixed(0)}px 'Segoe UI Symbol', 'Segoe UI Emoji', system-ui, sans-serif`;
+      // A soft dark halo/pill behind the glyph so it stays legible over any terrain,
+      // plus a thicker dark stroke on the pictograph itself.
+      const halo = size * 0.62;
+      ctx.fillStyle = `rgba(14, 10, 18, ${(0.34 * ctx.globalAlpha).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, halo, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(0,0,0,0.6)';
       ctx.strokeText(g.char, sx, sy);
-      ctx.fillStyle = g.hue >= 0 ? `hsl(${g.hue.toFixed(0)}, 85%, 62%)` : '#ffffff';
+      ctx.fillStyle = g.hue >= 0 ? `hsl(${g.hue.toFixed(0)}, 85%, 66%)` : '#ffffff';
       ctx.fillText(g.char, sx, sy);
     }
     ctx.globalAlpha = 1;

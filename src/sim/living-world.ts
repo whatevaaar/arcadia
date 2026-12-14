@@ -177,6 +177,11 @@ const TIER_KEYS: Record<SettlementTier, string> = {
 /** Shared empty macro-id array (avoids per-event allocation). */
 const EMPTY_IDS: readonly number[] = [];
 
+/** The floor a need must exceed to surface the dominant-need badge (projection-
+ * only legibility, ADR-0016). Below this nothing presses, so a content being shows
+ * no badge and the crowd stays calm. Mirrors the `deriveMood` pressing thresholds. */
+const NEED_BADGE_FLOOR = 0.55;
+
 export class LivingWorld implements SimLifecycle {
   private readonly world: World;
   private readonly masterRng: Rng;
@@ -3232,12 +3237,24 @@ export class LivingWorld implements SimLifecycle {
       let actionIdx = -1;
       let archetypeIdx = -1;
       let aggression = 0;
+      let dominantNeed = -1;
       if (isBeing) {
         actionIdx = this.world.getFast('life', 'action', i) | 0;
         aggression = this.world.getFast('genes', 'aggression', i);
         const geneVec: Record<GeneKey, number> = {} as Record<GeneKey, number>;
         for (const g of GENE_KEYS) geneVec[g] = this.world.getFast('genes', g, i);
         archetypeIdx = archetypeId(classifyArchetype(geneVec));
+        // Dominant-need badge (projection-only, ADR-0016): argmax over the NEED_KEYS
+        // vector above a floor, LOWEST-INDEX tie-break. A pure read of existing need
+        // columns — nothing mutated, so the hashed world state is untouched.
+        let bestVal = NEED_BADGE_FLOOR;
+        for (let n = 0; n < NEED_KEYS.length; n++) {
+          const v = this.world.getFast('needs', NEED_KEYS[n] as NeedKey, i);
+          if (v > bestVal) {
+            bestVal = v;
+            dominantNeed = n;
+          }
+        }
       }
       entities.push({
         id: i,
@@ -3263,6 +3280,7 @@ export class LivingWorld implements SimLifecycle {
         actionId: actionIdx,
         archetype: archetypeIdx,
         aggression,
+        dominantNeed,
       });
     });
 

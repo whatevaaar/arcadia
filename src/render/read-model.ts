@@ -82,6 +82,12 @@ export interface RenderEntity {
   /** The being's aggression gene [0,1], for a red flash on conflict/aggression
    * affect cues. 0 for a resource. Projection-only (not hashed). */
   readonly aggression: number;
+  /** The being's DOMINANT need index (argmax over the NEED_KEYS vector:
+   * hunger/rest/safety/reproduction/belonging/status), or -1 for a resource or
+   * when no need presses above a small floor. Drives the persistent need badge
+   * in the cozy renderer. Projection-only read of existing need columns (never
+   * hashed; ADR-0016). Deterministic lowest-index tie-break. */
+  readonly dominantNeed: number;
 }
 
 /** A derived ideology's render projection: a legend entry + mark (Phase 3). */

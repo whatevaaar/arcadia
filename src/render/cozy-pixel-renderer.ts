@@ -51,7 +51,7 @@ import {
   BANNER_POLE,
 } from '../world-cosmetic/palette.js';
 import { archetypeKeyOf } from '../sim/archetype.js';
-import { archetypeIcon } from './glyphs.js';
+import { archetypeIcon, needIcon } from './glyphs.js';
 
 /** The utility-AI action index for 'flee' (ACTIONS order) — the tremble cue. */
 const FLEE_ACTION_ID = 4;
@@ -540,6 +540,14 @@ export class CozyPixelRenderer implements Renderer {
       this.drawArchetypeBadge(ctx, sx + tremble, topY + drawSize, drawSize, e.archetype);
     }
 
+    // Dominant-need badge (Wave 4 Tier 0): a persistent "what this creature wants"
+    // pictograph in a small pill above the head, in the Detail band only (same
+    // gating spirit as the archetype badge). Reads the projected dominantNeed — a
+    // read-only derivation of existing need columns, never sim state (ADR-0016).
+    if (band === LodBand.Detail && e.dominantNeed >= 0 && drawSize >= 16) {
+      this.drawNeedBadge(ctx, sx + tremble, topY - drawSize * 0.18, drawSize, e.dominantNeed);
+    }
+
     // Faith emblem: a small mark above the head in the ideology hue (an emblem,
     // not just a ring — the mockup's "faith hat"). Keeps clan fill as the primary.
     if (e.ideologyHue >= 0 && this.colorMode !== 'ideology') {
@@ -648,6 +656,56 @@ export class CozyPixelRenderer implements Renderer {
     ctx.globalAlpha = 1;
     ctx.textAlign = 'start';
     ctx.textBaseline = 'alphabetic';
+  }
+
+  /** A persistent dominant-need pictograph in a dark pill above the head, so a
+   * viewer reads "what this creature wants" at a glance (Detail band only). The
+   * pill gives contrast over any terrain; the icon is a universal pictograph. */
+  private drawNeedBadge(
+    ctx: CanvasRenderingContext2D,
+    sx: number,
+    topY: number,
+    size: number,
+    dominantNeed: number,
+  ): void {
+    const icon = needIcon(dominantNeed);
+    if (icon === '') return;
+    const fontPx = Math.max(9, size * 0.34);
+    const padX = fontPx * 0.4;
+    const padY = fontPx * 0.18;
+    ctx.font = `${fontPx.toFixed(0)}px 'Segoe UI Symbol', 'Segoe UI Emoji', system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const halfW = fontPx * 0.5 + padX;
+    const halfH = fontPx * 0.5 + padY;
+    const cy = topY - halfH;
+    // Pill/halo background for legibility over any terrain.
+    ctx.fillStyle = 'rgba(16, 12, 20, 0.62)';
+    this.roundRect(ctx, sx - halfW, cy - halfH, halfW * 2, halfH * 2, halfH);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 246, 232, 0.96)';
+    ctx.fillText(icon, sx, cy);
+    ctx.textAlign = 'start';
+    ctx.textBaseline = 'alphabetic';
+  }
+
+  /** Trace a rounded rectangle path (does not fill/stroke). */
+  private roundRect(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    r: number,
+  ): void {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
   }
 
   private drawCrown(ctx: CanvasRenderingContext2D, sx: number, topY: number, size: number): void {

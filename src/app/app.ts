@@ -22,6 +22,7 @@ import type { WorldReadModel } from '../render/read-model.js';
 import { DrawKind } from '../render/read-model.js';
 import { GlyphLayer } from '../render/glyph-layer.js';
 import { glyphForEvent, glyphForAction, CLASH_GLYPH } from '../render/glyphs.js';
+import { computeViewBounds, isVisible, showsFloatingGlyphs } from '../render/lod.js';
 import { targetTintAmount } from '../world-cosmetic/pressure-tint.js';
 import type { RenderView } from './view.js';
 import { DEFAULT_VIEW } from './view.js';
@@ -98,6 +99,10 @@ const EMPTY_MODEL: WorldReadModel = {
 /** Presentation scaling: how many ticks map to one displayed "año". The sim runs
  * at 30 Hz; we show ages in in-world years where ~1 year is a readable span. */
 const TICKS_PER_YEAR = SIM_HZ * 12; // 12 real seconds of sim per displayed year
+
+/** Max affect glyphs spawned per coarse cadence over the on-screen cull set, so
+ * the floating-glyph cost stays bounded regardless of population (Wave 4 Tier 0). */
+const AFFECT_GLYPH_BUDGET = 24;
 
 /** Shared empty relation-line array (avoids per-frame allocation when not following). */
 const EMPTY_LINES: RenderOverlay['relationLines'] = [];
@@ -535,16 +540,33 @@ export class App {
     }
     this.lastGlyphEventId = maxId;
 
-    // Affect glyphs for the FOLLOWED being (fleeing ❗ / resting 💤) + a clash
-    // glyph toward a nearby rival. Bounded to the followed being so this stays
-    // cheap. We throttle by only emitting on a coarse cadence via the tick parity.
+    // Affect glyphs (fleeing ❗ / eating 🍴 / resting 💤 / courting ❦ …) on a coarse
+    // cadence. Wave 4 Tier 0 widens this from "the followed being only" to NEARBY
+    // CULLED-VISIBLE beings so the world reads as alive, bounded by the on-screen
+    // cull set + a hard cap so cost stays with what is drawn (ADR-0016 budget) and
+    // glyphs are skipped entirely at macro zoom (they do not read there).
+    const cam = this.currentCamera;
+    if (this.currentModel.tick % 20 === 0 && showsFloatingGlyphs(cam.zoom)) {
+      const vp = this.viewport();
+      const bounds = computeViewBounds(cam.centerX, cam.centerY, cam.zoom, vp.width, vp.height, 40);
+      let spawned = 0;
+      for (const e of this.currentModel.entities) {
+        if (spawned >= AFFECT_GLYPH_BUDGET) break;
+        if (e.kind !== DrawKind.Being) continue;
+        if (!isVisible(e.x, e.y, e.radius + 6, bounds)) continue;
+        const actionGlyph = glyphForAction(actionName(e.actionId));
+        if (actionGlyph === null) continue;
+        this.glyphs.spawn(actionGlyph, e.x, e.y, nowMs);
+        spawned++;
+      }
+    }
+
+    // Clash: toward the FOLLOWED being's nearest rival, if any (kept cheap, one
+    // lookup). The clash cue is reserved for your person so it stays meaningful.
     const slot = this.followedBeingSlot();
     if (slot >= 0 && this.currentModel.tick % 20 === 0) {
       const e = this.findEntity(slot);
       if (e !== null) {
-        const actionGlyph = glyphForAction(actionName(e.actionId));
-        if (actionGlyph !== null) this.glyphs.spawn(actionGlyph, e.x, e.y, nowMs);
-        // Clash: if any ranked relation is a rival, float a clash glyph midway.
         const panel = this.sim.subjectPanelOf(slot);
         if (panel !== null) {
           for (const r of panel.relationships) {

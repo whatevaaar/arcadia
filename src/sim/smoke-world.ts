@@ -184,6 +184,7 @@ export class SmokeWorld implements SimLifecycle {
         actionId: -1,
         archetype: -1,
         aggression: 0,
+        dominantNeed: -1,
       });
     });
 
