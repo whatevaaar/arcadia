@@ -107,21 +107,27 @@ instead of changing the hash.
 
 ## D. Port realm heraldry into the active cozy renderer (render-only)
 
-- [ ] D.1 Create pure `src/render/heraldry.ts`: lift the `drawSigil` shape catalogue out
-      of `src/render/canvas2d-renderer.ts:297` (parameterized, **no RNG / no clock**);
-      point `Canvas2DRenderer.drawBanner/drawSigil` at the shared helper (no `datos`-view
-      regression).
-- [ ] D.2 Draw small per-realm shields in `CozyPixelRenderer.drawRealms`
-      (`src/render/cozy-pixel-renderer.ts:756-791`) from `RenderPolity`
-      `{hue,accentHue,sigil,division}` (`src/render/read-model.ts:94-105`), band/zoom
-      gated.
+- [x] D.1 Create pure `src/render/heraldry.ts`: lifted the `drawSigil` shape catalogue +
+      the composed shield + `starPath` out of `src/render/canvas2d-renderer.ts`
+      (parameterized `HeraldryParams`, **no RNG / no clock**); `Canvas2DRenderer.drawBanner`
+      now calls `drawShield` and the settlement star + capital star call the shared
+      `starPath` — no `datos`-view regression (single source of truth).
+- [x] D.2 Draw small per-realm shields in `CozyPixelRenderer.drawRealms` from `RenderPolity`
+      `{hue,accentHue,sigil,division}` via the shared `drawShield`, above the realm label,
+      gated `band !== Macro` and scaled mildly with zoom (clamped 14–26px).
 - [ ] D.3 (Optional) small crest in ficha / realm-drawer headers from the same helper.
-- [ ] D.4 (Stretch) deterministic `crestForClan(id)` in `src/sim/society.ts` mirroring
-      `bannerForPolity` (distinct hue offset, pure id-hash, no RNG/clock); consume in the
-      renderer.
-- [ ] D.5 Tests: pure-fn unit test for `heraldry.ts` (+ `crestForClan` if included):
-      same id → same params, deterministic. Zero sim/hash.
-- [ ] D.6 `npm run verify` + slow suite green; manual `npm run dev` look at the shields.
+      (NOT taken — kept to the map to avoid UI-panel plumbing/scope creep; the helper is
+      ready for a later header pass. No functional gap for the attachment judgment.)
+- [x] D.4 (Stretch) deterministic `crestForClan(id)` — implemented as a PURE id-hash in
+      `src/render/heraldry.ts` (render layer, not `src/sim`, to avoid any sim-module touch),
+      mirroring `bannerForPolity` with a distinct hue offset (211 vs 97), no RNG/clock.
+      Renderer consumption deferred with D.3 (optional); the pure fn ships + is unit-tested.
+- [x] D.5 Tests: pure-fn unit test for `heraldry.ts` (`tests/heraldry.test.ts`, 7 tests):
+      `crestForClan` same id → same params + in-range + distinct from the polity banner;
+      `drawShield`/`drawSigil` total over the catalogue (modular, negative-safe); `starPath`
+      path shape. Zero sim/hash.
+- [x] D.6 `npm run verify` (fast) green (typecheck + lint + fast [312]); slow suite run at
+      close-out (Z.1) to confirm no hash drift. Manual `npm run dev` look deferred to Z.4.
 
 ## Z. Close-out
 

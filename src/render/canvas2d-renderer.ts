@@ -24,6 +24,7 @@ import { lodBandForZoom, LodBand, computeViewBounds, isVisible } from './lod.js'
 import { drawRelationLines } from './relation-draw.js';
 import { pressureTint, tintToCss } from '../world-cosmetic/pressure-tint.js';
 import type { PressureKey } from '../world-cosmetic/pressure-tint.js';
+import { drawShield, starPath as traceStarPath } from './heraldry.js';
 
 const BACKGROUND = '#0a0e14'; // "scientific terrarium": dark background.
 const GRID_COLOR = 'rgba(255, 255, 255, 0.04)';
@@ -250,7 +251,8 @@ export class Canvas2DRenderer implements Renderer {
     }
   }
 
-  /** Draw a tiny heraldic banner (shield) for a realm at (x,y). */
+  /** Draw a tiny heraldic banner (shield) for a realm at (x,y), via the shared
+   * pure heraldry helper so the `datos` view and the cozy view agree. */
   private drawBanner(
     ctx: CanvasRenderingContext2D,
     x: number,
@@ -259,83 +261,10 @@ export class Canvas2DRenderer implements Renderer {
   ): void {
     const w = 16;
     const h = 20;
-    const left = x - w / 2;
-    const top = y - h;
-    // Shield outline + field.
-    ctx.beginPath();
-    ctx.moveTo(left, top);
-    ctx.lineTo(left + w, top);
-    ctx.lineTo(left + w, top + h * 0.6);
-    ctx.quadraticCurveTo(left + w, top + h, x, top + h);
-    ctx.quadraticCurveTo(left, top + h, left, top + h * 0.6);
-    ctx.closePath();
-    ctx.fillStyle = `hsl(${p.hue.toFixed(0)}, 55%, 42%)`;
-    ctx.fill();
-    // Division: a band/pale in the accent hue, chosen by the division index.
-    ctx.save();
-    ctx.clip();
-    ctx.fillStyle = `hsl(${p.accentHue.toFixed(0)}, 60%, 55%)`;
-    if (p.division === 0)
-      ctx.fillRect(left, top + h / 2, w, h); // per fess
-    else if (p.division === 1)
-      ctx.fillRect(x, top, w, h); // per pale
-    else if (p.division === 2) {
-      ctx.fillRect(left, top, w / 2, h / 2);
-      ctx.fillRect(x, top + h / 2, w / 2, h / 2);
-    } // quarterly
-    ctx.restore();
-    // Sigil charge: a small shape keyed to the sigil index.
-    const chargeColor = `hsl(${p.accentHue.toFixed(0)}, 85%, 78%)`;
-    this.drawSigil(ctx, x, top + h * 0.5, 4, p.sigil, chargeColor);
-    // Shield border.
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
+    drawShield(ctx, x - w / 2, y - h, w, h, p);
   }
 
-  /** Draw a small sigil charge (a stable shape per index) at (x,y). */
-  private drawSigil(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    r: number,
-    sigil: number,
-    color: string,
-  ): void {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    switch (sigil % 6) {
-      case 0: // circle
-        ctx.arc(x, y, r, 0, Math.PI * 2);
-        break;
-      case 1: // diamond
-        ctx.moveTo(x, y - r);
-        ctx.lineTo(x + r, y);
-        ctx.lineTo(x, y + r);
-        ctx.lineTo(x - r, y);
-        ctx.closePath();
-        break;
-      case 2: // square
-        ctx.rect(x - r, y - r, r * 2, r * 2);
-        break;
-      case 3: // triangle
-        ctx.moveTo(x, y - r);
-        ctx.lineTo(x + r, y + r);
-        ctx.lineTo(x - r, y + r);
-        ctx.closePath();
-        break;
-      case 4: // cross
-        ctx.rect(x - r / 3, y - r, (r * 2) / 3, r * 2);
-        ctx.rect(x - r, y - r / 3, r * 2, (r * 2) / 3);
-        break;
-      default: // star
-        this.starPath(ctx, x, y, r, 5);
-        break;
-    }
-    ctx.fill();
-  }
-
-  /** Draw a star marker (capital) at (x,y). */
+  /** Draw a star marker (capital) at (x,y) using the shared star-path helper. */
   private drawStar(
     ctx: CanvasRenderingContext2D,
     x: number,
@@ -344,32 +273,12 @@ export class Canvas2DRenderer implements Renderer {
     color: string,
   ): void {
     ctx.beginPath();
-    this.starPath(ctx, x, y, r, 5);
+    traceStarPath(ctx, x, y, r, 5);
     ctx.fillStyle = color;
     ctx.fill();
     ctx.strokeStyle = 'rgba(0,0,0,0.5)';
     ctx.lineWidth = 1;
     ctx.stroke();
-  }
-
-  /** Trace a star path (does not fill/stroke). */
-  private starPath(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    r: number,
-    points: number,
-  ): void {
-    const inner = r * 0.45;
-    for (let i = 0; i < points * 2; i++) {
-      const rad = i % 2 === 0 ? r : inner;
-      const a = (Math.PI / points) * i - Math.PI / 2;
-      const px = x + Math.cos(a) * rad;
-      const py = y + Math.sin(a) * rad;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.closePath();
   }
 
   /** Draw settlement/city markers (Phase 4): size + shape grow with tier. */
@@ -391,7 +300,7 @@ export class Canvas2DRenderer implements Renderer {
       ctx.lineWidth = 1;
       if (s.tier >= 2) {
         ctx.beginPath();
-        this.starPath(ctx, x, y, size, 5);
+        traceStarPath(ctx, x, y, size, 5);
         ctx.fill();
         ctx.stroke();
       } else if (s.tier === 1) {

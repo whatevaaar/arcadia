@@ -52,6 +52,7 @@ import {
 } from '../world-cosmetic/palette.js';
 import { archetypeKeyOf } from '../sim/archetype.js';
 import { archetypeIcon, needIcon } from './glyphs.js';
+import { drawShield } from './heraldry.js';
 
 /** The utility-AI action index for 'flee' (ACTIONS order) — the tremble cue. */
 const FLEE_ACTION_ID = 4;
@@ -167,8 +168,8 @@ export class CozyPixelRenderer implements Renderer {
     // Ensure the body-sprite cache matches the current device scale.
     this.ensureBodyCache(camera.zoom * dpr);
 
-    // Realms UNDER beings: filled territory + inked banner border.
-    this.drawRealms(ctx, current, camera, originX, originY);
+    // Realms UNDER beings: filled territory + inked banner border + heraldic shield.
+    this.drawRealms(ctx, current, camera, originX, originY, band);
 
     // Resources: recognizable sources that deplete/regrow (culled; thinned at macro).
     if (band !== LodBand.Macro) {
@@ -837,6 +838,7 @@ export class CozyPixelRenderer implements Renderer {
     camera: Camera,
     originX: number,
     originY: number,
+    band: LodBand,
   ): void {
     for (const p of model.polities) {
       if (p.radius <= 0) continue;
@@ -866,6 +868,15 @@ export class CozyPixelRenderer implements Renderer {
       ctx.fillText(p.name.toUpperCase(), cx, cy - r - 4);
       ctx.textAlign = 'start';
       ctx.textBaseline = 'alphabetic';
+      // Heraldic shield beside the realm name (Wave 4 Tier 0): the deterministic
+      // Banner{hue,accentHue,sigil,division} already in the read-model, drawn via the
+      // shared pure heraldry helper so it matches the `datos` view. Skipped at Macro
+      // zoom so the overview stays clean; scaled mildly with zoom for legibility.
+      if (band !== LodBand.Macro) {
+        const w = Math.max(14, Math.min(26, 16 * camera.zoom));
+        const h = w * 1.25;
+        drawShield(ctx, cx - w / 2, cy - r - 6 - h, w, h, p);
+      }
     }
   }
 
