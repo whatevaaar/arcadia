@@ -1,0 +1,110 @@
+# Tasks — Wave 4 Tier 0 (Attachment & Legibility)
+
+Ordered, checkable, vertically sliced where possible. **Sequence A → B → C → D**
+(A is lowest-risk). Each workstream is independently shippable and leaves `world.hash()`
+and the golden determinism/liveness baselines **unchanged** (no rebaseline). If any task
+is found to require hashed state, STOP, split it off, and label it **DEFERRED to Tier 1**
+instead of changing the hash.
+
+## 0. Setup & guardrails
+
+- [ ] 0.1 Confirm branch is `wave4-attachment-legibility` off latest `origin/main`
+      (not off `feat/sim-drama-and-legibility`).
+- [ ] 0.2 Baseline: run `npm run verify` (fast suite) + the slow determinism/liveness
+      suite (`npm run test:slow`) and record green BEFORE any change.
+- [ ] 0.3 Add/extend a hash-invariance test (`tests/tanda1-hash-invariance.test.ts` or a
+      sibling `tests/wave4-hash-invariance.test.ts`) asserting `world.hash()` is
+      unchanged before/after exercising all Wave 4 projections + protagonist state.
+
+## A. Persistent protagonist (do first)
+
+- [ ] A.1 Add pure `stickyProtagonist(prev, candidate, tick, cfg)` to
+      `src/sim/director.ts` (new wrapper; do NOT touch `salienceOf` / `computeDrama`):
+      keep `prev` unless it died or a challenger sustains `> prev.salience × switchMargin`
+      for `minDwellTicks`.
+- [ ] A.2 Hold the UNHASHED protagonist state `{ slot, sinceTick, salience }` on the
+      director/app read-side, **excluded from `world.hash()`** and never fed to any sim
+      system (ADR-0007). If it cannot be kept off the hash → mark **DEFERRED to Tier 1**.
+- [ ] A.3 In `src/app/app.ts` `resolveFollowSubject` (`:716`): when a living protagonist
+      is locked and not manually pinned, default `followSubject` to it and keep it; let
+      the `nation`/`war` featured arc drive only the headline/chronicle context, not the
+      camera subject.
+- [ ] A.4 Surface: projection-only `isProtagonist` flag (or reuse `highlighted`) so the
+      renderer draws a persistent ring/nameplate on the protagonist.
+- [ ] A.5 Pinned header (ficha / top bar): "siguiendo a {name} · {N} ticks · {edad} ·
+      {ánimo} · {arquetipo}" from `subjectPanelOf` (uses `deriveMood`); Spanish strings in
+      `src/ui/strings.ts`.
+- [ ] A.6 Tests: extend `tests/director.test.ts` for `stickyProtagonist` (holds on blip;
+      switches only after sustained margin; switches on death). Assert hash-invariance.
+- [ ] A.7 `npm run verify` + slow suite green, no baseline edit. Manual `npm run dev`
+      look: the camera now stays on one life.
+
+## B. Surface identity MEANING in the ficha panel
+
+- [ ] B.1 Clan: add projection-only `clanHue` via `hueForClan(id)`
+      (`src/sim/society.ts:623`) to the subject panel; render a color swatch on the clan
+      line (`src/ui/ficha-panel.ts:182-183`) + make it clickable → clan saga drawer
+      (`onOpenClan`).
+- [ ] B.2 Faith: thread the faith's `tenetKeys` read-only through
+      `src/sim/subject-panel.ts:120-175` into the panel's `beliefs`; append
+      `dogmaText(tenetKeys)` (`src/ui/strings.ts:370`) + `beliefTendency` (`:508`) under
+      the faith line (`ficha-panel.ts:184-185`); make it clickable → ideology drawer. If
+      `tenetKeys` is not reachable read-only without hashed state → creed line is
+      **DEFERRED to Tier 1**; ship swatch + clickability only.
+- [ ] B.3 Realm: append `NationPage.foundedTick` (Spanish "fundada en el año …") +
+      `doctrine` (`src/sim/nation-page.ts:49,:64`) to the realm line; optional epithet.
+- [ ] B.4 Centralize all new strings in `src/ui/strings.ts` (Spanish, correct
+      gender/number agreement).
+- [ ] B.5 Tests: unit-test the new pure Spanish composers; assert hash-invariance.
+- [ ] B.6 `npm run verify` + slow suite green, no baseline edit.
+
+## C. Glyph legibility (render-only)
+
+- [ ] C.1 Extend `glyphForAction` (`src/render/glyphs.ts:95`) with
+      eat / forage / sleep / socialize / mate (monochrome unicode pictographs); keep
+      flee / rest.
+- [ ] C.2 Add projection-only `dominantNeed` to `RenderEntity`
+      (`src/render/read-model.ts:31-81`): argmax over existing need columns, derived
+      read-only in the projection pass (no hash change).
+- [ ] C.3 Draw a persistent dominant-need badge per visible being in the Detail band in
+      `CozyPixelRenderer`, mirroring the archetype-badge gate at
+      `src/render/cozy-pixel-renderer.ts:539`.
+- [ ] C.4 Legibility in `src/render/glyph-layer.ts:122`: raise size floor (15 → ~18–20),
+      mild zoom scaling, thicker stroke + halo/pill background.
+- [ ] C.5 Widen the affect-glyph throttle (`src/app/app.ts:534-556`) from followed-only
+      to nearby culled-visible beings, coarse cadence, bounded by the cull set.
+- [ ] C.6 (Optional) surface the persistent badge at the Mid band too; keep floating
+      glyphs gated per `src/render/lod.ts:51-54`.
+- [ ] C.7 Tests: extend `tests/glyphs.test.ts` (new mappings total + deterministic);
+      unit-test the `dominantNeed` argmax (deterministic tie-break). Zero sim/hash.
+- [ ] C.8 `npm run verify` + slow suite green; manual `npm run dev` look at legibility.
+
+## D. Port realm heraldry into the active cozy renderer (render-only)
+
+- [ ] D.1 Create pure `src/render/heraldry.ts`: lift the `drawSigil` shape catalogue out
+      of `src/render/canvas2d-renderer.ts:297` (parameterized, **no RNG / no clock**);
+      point `Canvas2DRenderer.drawBanner/drawSigil` at the shared helper (no `datos`-view
+      regression).
+- [ ] D.2 Draw small per-realm shields in `CozyPixelRenderer.drawRealms`
+      (`src/render/cozy-pixel-renderer.ts:756-791`) from `RenderPolity`
+      `{hue,accentHue,sigil,division}` (`src/render/read-model.ts:94-105`), band/zoom
+      gated.
+- [ ] D.3 (Optional) small crest in ficha / realm-drawer headers from the same helper.
+- [ ] D.4 (Stretch) deterministic `crestForClan(id)` in `src/sim/society.ts` mirroring
+      `bannerForPolity` (distinct hue offset, pure id-hash, no RNG/clock); consume in the
+      renderer.
+- [ ] D.5 Tests: pure-fn unit test for `heraldry.ts` (+ `crestForClan` if included):
+      same id → same params, deterministic. Zero sim/hash.
+- [ ] D.6 `npm run verify` + slow suite green; manual `npm run dev` look at the shields.
+
+## Z. Close-out
+
+- [ ] Z.1 Final full run: `npm run verify` (fast) + `npm run test:slow` (determinism /
+      liveness) both green, and `world.hash()` regression unchanged — confirm **no golden
+      rebaseline** was needed.
+- [ ] Z.2 Lint (incl. the ADR-0002 determinism rule), typecheck, Prettier, `vite build`
+      all green.
+- [ ] Z.3 Record any item that had to be **DEFERRED to Tier 1** (with reason) for the
+      Tier 1 follow-up.
+- [ ] Z.4 Manual Vercel-preview / `npm run dev` judgment: is there now one endearing life
+      to follow, with legible identity and status? (The real acceptance signal.)
