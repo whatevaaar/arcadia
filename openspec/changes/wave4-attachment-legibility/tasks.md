@@ -58,7 +58,7 @@ instead of changing the hash.
       `dogmaText(tenetKeys)` (`src/ui/strings.ts:370`) + `beliefTendency` (`:508`) under
       the faith line (`ficha-panel.ts:184-185`); make it clickable → ideology drawer.
       (NOT deferred: `tenetKeys` reachable read-only via `dogmaTenetKeys(ideo.meanBelief,
-  0.18)` in `biographyOf` → `BeingBiography.faithTenetKeys` → panel `beliefs.tenetKeys`.
+0.18)` in `biographyOf` → `BeingBiography.faithTenetKeys` → panel `beliefs.tenetKeys`.
       Creed one-liner + tendency shipped; faith line wired to `onOpenIdeology`.)
 - [x] B.3 Realm: append `NationPage.foundedTick` (Spanish "fundada en el año …") +
       `doctrine` (`src/sim/nation-page.ts:49,:64`) to the realm line; optional epithet.
