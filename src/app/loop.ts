@@ -37,6 +37,16 @@ export class Loop {
   private running = false;
   private paused = false;
   private speed: SpeedStep = 1;
+  /**
+   * A PRESENTATION-ONLY pacing multiplier (ADR-0005/0006): the Director's
+   * ticks-per-frame hint, applied ON TOP of the user speed so dull stretches fly
+   * by and drama slows to 1×. It only scales how many identical fixed ticks run
+   * per frame — never FIXED_DT or the per-tick trajectory — so the hash at a given
+   * tick index is unchanged (the speed/pause invariance guarantee holds). The app
+   * sets it to 1 whenever the user has manually chosen a speed, so it never fights
+   * an explicit speed choice.
+   */
+  private pacingMultiplier = 1;
   private lastAlpha = 0;
 
   constructor(hooks: LoopHooks) {
@@ -80,6 +90,16 @@ export class Loop {
     return this.speed;
   }
 
+  /**
+   * Set the Director's presentation-only pacing multiplier (ticks-per-frame hint).
+   * Clamped to [1, 8]. Applied multiplicatively with the user speed; the app is
+   * responsible for passing 1 whenever a manual speed should take precedence.
+   */
+  setPacing(multiplier: number): void {
+    const m = Number.isFinite(multiplier) ? multiplier : 1;
+    this.pacingMultiplier = m < 1 ? 1 : m > 8 ? 8 : m;
+  }
+
   /** Advance exactly one tick regardless of pause (dev inspection, ADR-0005). */
   stepOnce(): void {
     this.hooks.tick();
@@ -99,7 +119,12 @@ export class Loop {
       this.accumulatorMs = 0;
       this.hooks.render(this.lastAlpha);
     } else {
-      const step = accumulate(this.accumulatorMs, elapsed, this.speed);
+      // Effective pace = user speed × the Director's pacing hint. Both only scale
+      // the NUMBER of identical fixed ticks run this frame (ADR-0005); the sim
+      // trajectory and FIXED_DT are untouched, so a given tick index hashes the
+      // same regardless of pacing (presentation-only fast-forward/slow).
+      const effectiveSpeed = this.speed * this.pacingMultiplier;
+      const step = accumulate(this.accumulatorMs, elapsed, effectiveSpeed);
       for (let i = 0; i < step.ticks; i++) {
         this.hooks.tick();
         ticksRun++;

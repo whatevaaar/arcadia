@@ -16,13 +16,70 @@ import { LIVE_FEED_GRAMMAR } from './templates.js';
 import { years } from './morphology.js';
 import { doctrinePhrase } from '../ui/strings.js';
 
+/**
+ * A salience-driven intensity TIER in {0,1,2} for an event (Wave 1). Presentation-
+ * only and deterministic: a pure function of the event. The feed grades its
+ * register by this tier — the gravest beats (a notable death, a schism, a war
+ * declaration/conquest/sack) get a heavier Spanish variant. The tier is seeded by
+ * the kind's inherent weight, raised by any `salience` the payload carries and by
+ * the legible proxies already on the payload (age at death, casualties/size), so
+ * the heaviest beats escalate even before the sim populates `salience`.
+ */
+export function intensityTier(event: SimEvent): 0 | 1 | 2 {
+  if (!GRADED_KINDS.has(event.kind)) return 0;
+  const p = event.payload;
+  // Normalised signal in ~[0,1]: the explicit salience hint if present, plus the
+  // event-family proxies that read as "this one mattered".
+  let signal = clamp01((p.salience ?? 0) / 5);
+  if (event.kind === EventKind.DeathAge || event.kind === EventKind.DeathStarvation) {
+    // A long life (high age at death) reads as a weightier passing.
+    signal = Math.max(signal, clamp01((p.age ?? 0) / 9000));
+  }
+  if (
+    event.kind === EventKind.WarDeclared ||
+    event.kind === EventKind.Conquest ||
+    event.kind === EventKind.SettlementSacked
+  ) {
+    // Casualties/size ride on the war payload; more blood → graver register.
+    signal = Math.max(signal, clamp01((p.size ?? 0) / 12));
+  }
+  if (event.kind === EventKind.Schism) {
+    // A schism is inherently an upheaval: it floors into the mid tier.
+    signal = Math.max(signal, 0.5);
+  }
+  if (signal >= 0.66) return 2;
+  if (signal >= 0.33) return 1;
+  return 0;
+}
+
+/** The event kinds that have a register-graded (grave) variant family. */
+const GRADED_KINDS = new Set<EventKind>([
+  EventKind.DeathAge,
+  EventKind.DeathStarvation,
+  EventKind.Schism,
+  EventKind.WarDeclared,
+  EventKind.Conquest,
+  EventKind.SettlementSacked,
+]);
+
+function clamp01(x: number): number {
+  return x < 0 ? 0 : x > 1 ? 1 : x;
+}
+
 /** Map an event to its grammar root rule name. Most kinds map 1:1 to a rule by
  * their enum value; a schism picks a parent→child vs internal-only phrasing based
  * on whether a sect name is present (so the line always reads with the right
- * number of faith names). */
+ * number of faith names). Wave 1: a high-salience beat routes to the GRAVE
+ * register variant (a heavier Spanish phrasing) when one exists. */
 function rootRuleFor(event: SimEvent): string {
+  const grave = intensityTier(event) >= 2;
   if (event.kind === EventKind.Schism) {
-    return (event.payload.otherIdeologyName ?? '') !== '' ? 'schism' : 'schism_internal';
+    const named = (event.payload.otherIdeologyName ?? '') !== '';
+    const base = named ? 'schism' : 'schism_internal';
+    return grave ? `${base}_grave` : base;
+  }
+  if (grave && GRADED_KINDS.has(event.kind)) {
+    return `${event.kind}_grave`; // e.g. 'war_declared' → 'war_declared_grave'
   }
   return event.kind; // enum values match the grammar root rule names by construction.
 }

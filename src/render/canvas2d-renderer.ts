@@ -24,6 +24,7 @@ import { lodBandForZoom, LodBand, computeViewBounds, isVisible } from './lod.js'
 import { drawRelationLines } from './relation-draw.js';
 import { pressureTint, tintToCss } from '../world-cosmetic/pressure-tint.js';
 import type { PressureKey } from '../world-cosmetic/pressure-tint.js';
+import { dramaReaction } from '../world-cosmetic/drama-reaction.js';
 
 const BACKGROUND = '#0a0e14'; // "scientific terrarium": dark background.
 const GRID_COLOR = 'rgba(255, 255, 255, 0.04)';
@@ -212,6 +213,36 @@ export class Canvas2DRenderer implements Renderer {
       const nowMs = performance.now();
       overlay.glyphs.draw(ctx, camera, originX, originY, nowMs);
     }
+
+    // Pass 5: drama-reactive edge-vignette (war red / warm glow). Projection-only,
+    // eased by the app's dramaAmount; the analytical Datos view gets the same mood
+    // cue through the shared seam (no shake here — Datos stays steady).
+    if (overlay !== undefined && overlay.dramaAmount > 0.001) {
+      this.drawDramaVignette(ctx, width, height, overlay);
+    }
+  }
+
+  /** Composite a drama-reactive edge-vignette over the whole viewport (war/warm). */
+  private drawDramaVignette(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    overlay: RenderOverlay,
+  ): void {
+    const react = dramaReaction(overlay.featuredArcKey);
+    if (react.mood === 'none') return;
+    const alpha = react.peakAlpha * overlay.dramaAmount * overlay.drama;
+    if (alpha <= 0.002) return;
+    const { r, g, b } = react.vignette;
+    const cx = width / 2;
+    const cy = height / 2;
+    const inner = Math.min(width, height) * 0.32;
+    const outer = Math.hypot(width, height) * 0.62;
+    const grad = ctx.createRadialGradient(cx, cy, inner, cx, cy, outer);
+    grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0)`);
+    grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
   }
 
   /** Draw polity borders + banner + capital marker (Phase 4). A realm is a bold

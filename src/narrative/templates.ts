@@ -51,6 +51,26 @@ export const LIVE_FEED_GRAMMAR: Grammar = {
     'el mundo sigue su curso sin ella',
   ],
 
+  // GRAVE register (high salience): a notable death weighs heavier in the feed.
+  // Routed to by the chronicler when the event's intensity tier is highest; the
+  // seeded variant choice stays deterministic (same (seed, id) → same line).
+  death_starvation_grave: [
+    'El hambre, implacable, se cobró a {name} tras {age} de lucha; #knell#.',
+    'Nada pudo salvar a {name}: el hambre la venció a los {age}, y #knell#.',
+    'Cayó {name}, consumida por la escasez tras {age}; #knell#.',
+  ],
+  death_age_grave: [
+    'Se apaga una vida larga: {name} parte colmada de {age}, y #knell#.',
+    'Tras {age}, descansa al fin {name}; #knell#.',
+    'Cierra los ojos {name}, cargada de {age} y de memoria; #knell#.',
+  ],
+  knell: [
+    'la pradera entera parece contener el aliento',
+    'su nombre quedará grabado en quienes la siguen',
+    'una era se cierra con su partida',
+    'el silencio que deja pesa sobre los suyos',
+  ],
+
   // Coming of age.
   coming_of_age: [
     '{name} alcanza la madurez y mira el horizonte con nuevos ojos.',
@@ -185,6 +205,18 @@ export const LIVE_FEED_GRAMMAR: Grammar = {
     'La herejía fermenta en {ideology}: los fieles ya no creen lo mismo.',
     'Se agrietan las certezas de {ideology}; el cisma se avecina.',
     'Las dudas carcomen {ideology} desde dentro.',
+  ],
+
+  // GRAVE schism (high salience): a faith tearing apart reads as an upheaval.
+  schism_grave: [
+    'Un cisma devastador desgarra {ideology}: de sus ruinas se alza {other}.',
+    'Se parte en dos la fe de {ideology}; nace {other} y nada volverá a ser igual.',
+    'La herejía estalla sin remedio en {ideology}: surge {other} y los fieles se enfrentan.',
+  ],
+  schism_internal_grave: [
+    'Una herejía profunda carcome {ideology}; su doctrina se desmorona desde dentro.',
+    'Se quiebran sin remedio las certezas de {ideology}: el cisma es inevitable.',
+    'Arde la discordia en el corazón de {ideology}; la fe amenaza con partirse.',
   ],
 
   ideology_spreads: [
@@ -331,6 +363,24 @@ export const LIVE_FEED_GRAMMAR: Grammar = {
     '{realm} y {other} entran en guerra total; la pradera se tiñe de sangre.',
     'Suenan los tambores: {realm} marcha a la guerra contra {other}.',
     'Ya no hay tregua posible: {realm} y {other} libran la guerra.',
+  ],
+
+  // GRAVE register for the headline-grade war beats (high salience/casualties):
+  // the chronicler routes here when a declaration/conquest/sack is at its heaviest.
+  war_declared_grave: [
+    'Se desata la guerra total entre {realm} y {other}: la pradera se tiñe de sangre.',
+    'No hay vuelta atrás: {realm} y {other} se lanzan a una guerra sin cuartel.',
+    'Estalla la guerra entre {realm} y {other}, y el horror se abate sobre ambos pueblos.',
+  ],
+  conquest_grave: [
+    'A sangre y fuego, {realm} arrasa las tierras de {other} y no deja piedra en pie.',
+    'Las huestes de {realm} asolan sin piedad un asiento de {other}: solo quedan cenizas.',
+    'Cae devastada ante {realm} una plaza de {other}; la ruina lo cubre todo.',
+  ],
+  settlement_sacked_grave: [
+    'Arde hasta los cimientos {settlement}, saqueada sin clemencia en la guerra.',
+    'Cae {settlement} entre llamas y espanto: el saqueo no perdona a nadie.',
+    'Es arrasada {settlement}; el fuego devora cuanto fue hogar.',
   ],
 
   war_hero: [
