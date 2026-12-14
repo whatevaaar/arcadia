@@ -2,7 +2,7 @@
 
 This is the technical "how", grounded in concrete file refs so a dev can navigate
 directly. **Everything here is presentation-only.** No `src/sim/**` / `src/engine/**`
-*mechanic* changes; no `world.hash()` change; no golden-hash rebaseline. New data is
+_mechanic_ changes; no `world.hash()` change; no golden-hash rebaseline. New data is
 projection-only read-model fields + render/ui code + pure derivations (id-hash / lookup
 tables, **no RNG / no clock**). This extends the ADR-0016 projection lane.
 
@@ -45,7 +45,7 @@ treat them as navigation hints, not exact anchors.
 
 1. **Sticky protagonist state (UNHASHED).** Add a small pure hysteresis wrapper in
    `src/sim/director.ts` — a NEW function, e.g. `stickyProtagonist(prev, candidate,
-   tick, cfg)` — that takes the previous protagonist `{ slot, sinceTick, salience }`
+tick, cfg)` — that takes the previous protagonist `{ slot, sinceTick, salience }`
    and the fresh `directorStep` winner, and returns the next protagonist:
    - KEEP `prev` unless (a) `prev.slot` is dead/absent, or (b) the challenger's salience
      has sustained above `prev.salience × switchMargin` (e.g. `1.5`) for at least
@@ -65,7 +65,7 @@ treat them as navigation hints, not exact anchors.
    user hasn't pinned manually (`manualFollow`), default `followSubject` to that
    protagonist and **keep it**; let the featured `nation`/`war` arc drive the
    **headline / chronicle context** but **stop it overwriting the camera subject**. Macro
-   events thus play out *around* your person.
+   events thus play out _around_ your person.
 
 3. **Surface.** Projection-only: expose the protagonist slot so the renderer can draw a
    persistent ring/nameplate on it (reuse the existing `highlighted` affordance on
@@ -136,7 +136,7 @@ new hashed state.
 - `src/app/app.ts:534-556` spawns affect glyphs **only for the followed being** and only
   on `tick % 20 === 0` (`:538`).
 - `src/render/glyph-layer.ts:122` sizes glyphs `(dramatic ? 20 : 15) * (0.8 + 0.3 *
-  (1 - t))` → ~12–15px, fading fast.
+(1 - t))` → ~12–15px, fading fast.
 - `src/render/lod.ts:51-54` `showsFloatingGlyphs` hides glyphs at the Macro band.
 
 ### Change (all in `src/render/**` + one projection field)

@@ -39,7 +39,7 @@ before any deeper (Tier 1/2) sim work is committed.
 This change is **presentation-only / zero-hash / no golden-rebaseline**:
 
 - **Nothing here may alter `world.hash()` / hashed sim state.** No `src/sim/**` or
-  `src/engine/**` *mechanic* changes. The determinism/liveness regression suites (the
+  `src/engine/**` _mechanic_ changes. The determinism/liveness regression suites (the
   slow headless-sim tests) must pass **unchanged** — there is **no golden-hash
   rebaseline** in this change.
 - All new data is **projection-only** read-model fields (read-only derivations of
@@ -131,7 +131,7 @@ See `design.md` for the grounded technical approach (with concrete file refs) an
   (+ the projection pass), `src/sim/subject-panel.ts` (thread `tenetKeys` through the
   projection — read-only), `src/sim/society.ts` / `src/sim/polity.ts` (export existing
   pure helpers only; no mechanic change).
-- **Not affected:** any `src/sim/**` / `src/engine/**` *mechanic*; `world.hash()`; the
+- **Not affected:** any `src/sim/**` / `src/engine/**` _mechanic_; `world.hash()`; the
   golden determinism/liveness baselines (NO rebaseline).
 
 ## Out of scope / follow-ups (Tier 1 / Tier 2)
@@ -139,7 +139,7 @@ See `design.md` for the grounded technical approach (with concrete file refs) an
 Deeper changes that would touch hashed sim state are explicitly **out of scope** here
 and tracked as later tiers:
 
-- **Tier 1** — sim-state changes that make a protagonist *mechanically* durable
+- **Tier 1** — sim-state changes that make a protagonist _mechanically_ durable
   (e.g. storing a protagonist/affinity bias in hashed state, giving beings
   distinguishing persistent traits that alter behavior, richer need modeling). These
   require a deliberate golden-hash rebaseline.
