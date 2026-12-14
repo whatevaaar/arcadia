@@ -9,7 +9,7 @@ import { describe, it, expect } from 'vitest';
 import { Rng } from '../src/engine/prng.js';
 import { expand, expandRule } from '../src/narrative/grammar.js';
 import type { Grammar } from '../src/narrative/grammar.js';
-import { renderEvent, renderEvents } from '../src/narrative/chronicler.js';
+import { renderEvent, renderEvents, intensityTier } from '../src/narrative/chronicler.js';
 import { EventKind } from '../src/sim/events.js';
 import type { SimEvent } from '../src/sim/events.js';
 import { pluralize, years, definiteArticle, genderOf } from '../src/narrative/morphology.js';
@@ -164,5 +164,59 @@ describe('chronicler', () => {
     const innovation = renderEvent(ev(EventKind.Innovation, 32, { name: 'Vael' }), opts);
     expect(innovation).toContain('Vael');
     expect(innovation.length).toBeGreaterThan(0);
+  });
+});
+
+describe('salience-driven prose register (Wave 1)', () => {
+  const opts = { ticksPerYear: 360, worldSalt: 'world-1' };
+
+  function ev(kind: EventKind, id: number, payload: SimEvent['payload']): SimEvent {
+    return {
+      id,
+      kind,
+      tick: 100,
+      subjects: [1],
+      payload,
+      clanIds: [],
+      ideologyIds: [],
+      polityIds: [],
+      settlementIds: [],
+    };
+  }
+
+  it('escalates the intensity tier with salience / casualties / age', () => {
+    // A quiet death reads low; a long-lived death reads grave.
+    expect(intensityTier(ev(EventKind.DeathAge, 1, { name: 'A', age: 500 }))).toBe(0);
+    expect(intensityTier(ev(EventKind.DeathAge, 2, { name: 'A', age: 8000 }))).toBe(2);
+    // A war declaration with heavy casualties reads grave.
+    expect(
+      intensityTier(ev(EventKind.WarDeclared, 3, { polityName: 'X', otherPolityName: 'Y' })),
+    ).toBe(0);
+    expect(
+      intensityTier(
+        ev(EventKind.WarDeclared, 4, { polityName: 'X', otherPolityName: 'Y', size: 20 }),
+      ),
+    ).toBe(2);
+    // A non-graded kind is always tier 0.
+    expect(intensityTier(ev(EventKind.Birth, 5, { name: 'A' }))).toBe(0);
+  });
+
+  it('is deterministic and still names the subjects in the grave register', () => {
+    const e = ev(EventKind.WarDeclared, 7, {
+      polityName: 'Vael',
+      otherPolityName: 'Orin',
+      size: 20,
+    });
+    const a = renderEvent(e, opts);
+    const b = renderEvent(e, opts);
+    expect(a).toBe(b);
+    expect(a).toContain('Vael');
+    expect(a).toContain('Orin');
+  });
+
+  it('a grave, long-lived death still names the subject and its age', () => {
+    const line = renderEvent(ev(EventKind.DeathAge, 9, { name: 'Suth', age: 8000 }), opts);
+    expect(line).toContain('Suth');
+    expect(line.length).toBeGreaterThan(0);
   });
 });

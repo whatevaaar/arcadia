@@ -2,6 +2,7 @@ dist/
 coverage/
 node_modules/
 .vite/
+.claude/
 LICENSE
 package-lock.json
 

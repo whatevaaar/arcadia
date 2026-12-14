@@ -16,6 +16,9 @@ const CONFIG: SettlementConfig = {
   aldeaMinPopulation: 10,
   ciudadMinAge: 4,
   ciudadMinPopulation: 16,
+  // The base tiering tests pin the DETERMINISTIC ladder, so jitter is 0 here; the
+  // Wave-3 jitter is exercised in its own describe block below.
+  settlementPromoteJitter: 0,
   settlementHistoryCap: 16,
   sackDurationTicks: 100,
 };
@@ -115,5 +118,59 @@ describe('settlement tiering (Phase 4)', () => {
       return parts.join('|');
     };
     expect(run()).toBe(run());
+  });
+});
+
+describe('Wave 3 — seeded promotion jitter varies city timing', () => {
+  // With a non-zero jitter the promotion-age floor is nudged per settlement by a
+  // stable, seeded amount, so otherwise-identical blobs reach ciudad at DIFFERENT
+  // recomputes depending on their id/seed — city timing becomes emergent, not a
+  // fixed deterministic tick (the Wave-3 de-boring goal for settlements).
+  const JITTER_CONFIG: SettlementConfig = { ...CONFIG, settlementPromoteJitter: 4 };
+
+  /** The recompute age at which a steadily-growing single blob first reaches
+   * ciudad, given a settlement seed stream. Grows population every recompute so
+   * the population floor is never the binding constraint — only the age floor. */
+  function ciudadAge(seed: string): number {
+    const reg = new SettlementRegistry(JITTER_CONFIG);
+    for (let t = 0; t <= 40; t++) {
+      const in_ = {
+        clusters: [cluster(100, 100, 18)],
+        rng: Rng.fromSeed(`${seed}:${t}`),
+        nameSettlement: (id: number) => `Place${id}`,
+        tick: t * 200,
+      };
+      reg.recompute(in_);
+      if (reg.all[0]?.tier === SettlementTier.Ciudad) return t;
+    }
+    return Infinity;
+  }
+
+  it('is still deterministic (same seed -> same timing)', () => {
+    expect(ciudadAge('jit-x')).toBe(ciudadAge('jit-x'));
+  });
+
+  it('the jitter never lets a city rise before the base ciudad age floor', () => {
+    // age floor is ciudadMinAge (4) + jitter (0..4); never earlier than 4.
+    for (const seed of ['a', 'b', 'c', 'd', 'e']) {
+      expect(ciudadAge(seed)).toBeGreaterThanOrEqual(JITTER_CONFIG.ciudadMinAge);
+    }
+  });
+
+  it('the jitter is bounded (never later than ciudadMinAge + max jitter)', () => {
+    for (const seed of ['a', 'b', 'c', 'd', 'e']) {
+      expect(ciudadAge(seed)).toBeLessThanOrEqual(
+        JITTER_CONFIG.ciudadMinAge + JITTER_CONFIG.settlementPromoteJitter,
+      );
+    }
+  });
+
+  it('different seeds can yield DIFFERENT city timing (emergent, not pinned)', () => {
+    const timings = new Set<number>();
+    for (const seed of ['s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9']) {
+      timings.add(ciudadAge(seed));
+    }
+    // At least two distinct first-ciudad ages across seeds — city timing varies.
+    expect(timings.size).toBeGreaterThanOrEqual(2);
   });
 });

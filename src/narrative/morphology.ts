@@ -49,3 +49,38 @@ export function capitalize(text: string): string {
   if (text.length === 0) return text;
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
+
+/**
+ * The gender-agreement slot bindings the chronicle grammar reads for a subject
+ * (Wave 2). Spanish death/coming-of-age/birth lines were hardcoded feminine
+ * ("colmada", "sin ella", "adulta", "la aguarda"); these slots let the templates
+ * agree with the subject's sex via {@link genderOf}. The keys are terse,
+ * stable, and prefixed `g_` so they never collide with the data slots
+ * ({name}, {age}, …). This is the ONLY place the Spanish forms live (ADR-0001).
+ *
+ * Pure, deterministic (a lookup on gender) — no RNG, no sim state.
+ */
+export function genderBindings(sex: number | undefined): Record<string, string> {
+  // Default to feminine when sex is absent, preserving the legacy wording for any
+  // event whose payload predates the `sex` field (keeps old lines valid Spanish).
+  const g: Gender = sex === undefined ? 'f' : genderOf(sex);
+  return {
+    // Subject pronoun ("ella"/"él") and object-ish "ella"/"él" after a preposition.
+    g_pron: agree('ella', 'él', g),
+    // "colmada"/"colmado" — filled (with years/memory).
+    g_colmada: agree('colmada', 'colmado', g),
+    // "adulta"/"adulto".
+    g_adulta: agree('adulta', 'adulto', g),
+    // "cargada"/"cargado".
+    g_cargada: agree('cargada', 'cargado', g),
+    // "consumida"/"consumido".
+    g_consumida: agree('consumida', 'consumido', g),
+    // "vencida"/"vencido".
+    g_vencida: agree('vencida', 'vencido', g),
+    // "serena"/"sereno" style — "serenamente" is invariant, so we agree the few
+    // adjectives that actually inflect; the article for the subject as object.
+    g_la: agree('la', 'lo', g),
+    // Possessive-ish follower phrasing: "quienes la siguen" / "quienes lo siguen".
+    g_siguen_obj: agree('la', 'lo', g),
+  };
+}

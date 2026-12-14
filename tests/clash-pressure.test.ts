@@ -17,6 +17,13 @@ import {
   tintToCss,
   MAX_TINT_ALPHA,
 } from '../src/world-cosmetic/pressure-tint.js';
+import {
+  dramaMoodFor,
+  dramaReaction,
+  targetDramaAmount,
+  WAR_PEAK_ALPHA,
+  WARM_PEAK_ALPHA,
+} from '../src/world-cosmetic/drama-reaction.js';
 
 describe('meanAbsDistance', () => {
   it('is 0 for identical vectors and 1 for opposite ones', () => {
@@ -113,5 +120,47 @@ describe('pressureTint (drought browns / abundance greens)', () => {
 
   it('tintToCss produces a valid rgba string', () => {
     expect(tintToCss(pressureTint('drought'))).toMatch(/^rgba\(\d+, \d+, \d+, [\d.]+\)$/);
+  });
+});
+
+describe('dramaReaction (war red vignette+shake / warm glow)', () => {
+  it('maps war arcs to the war mood and non-drama arcs to none', () => {
+    expect(dramaMoodFor('warRaging')).toBe('war');
+    expect(dramaMoodFor('warBrewing')).toBe('war');
+    expect(dramaMoodFor('cityRising')).toBe('warm');
+    expect(dramaMoodFor('realmRising')).toBe('warm');
+    expect(dramaMoodFor('calm')).toBe('none');
+    expect(dramaMoodFor('greatSchism')).toBe('none');
+  });
+
+  it('a war reaction is a red vignette that shakes; warm is a glow with no shake', () => {
+    const war = dramaReaction('warRaging');
+    expect(war.mood).toBe('war');
+    expect(war.vignette.r).toBeGreaterThan(war.vignette.g); // red dominant
+    expect(war.shakeAmplitude).toBeGreaterThan(0);
+    expect(war.peakAlpha).toBeCloseTo(WAR_PEAK_ALPHA, 6);
+
+    const warm = dramaReaction('cityRising');
+    expect(warm.mood).toBe('warm');
+    expect(warm.vignette.r).toBeGreaterThan(warm.vignette.b); // warm/golden
+    expect(warm.shakeAmplitude).toBe(0);
+    expect(warm.peakAlpha).toBeCloseTo(WARM_PEAK_ALPHA, 6);
+  });
+
+  it('a calm arc produces a transparent, still reaction', () => {
+    const calm = dramaReaction('calm');
+    expect(calm.mood).toBe('none');
+    expect(calm.peakAlpha).toBe(0);
+    expect(calm.shakeAmplitude).toBe(0);
+  });
+
+  it('targetDramaAmount is 1 for a drama arc, 0 for a calm one', () => {
+    expect(targetDramaAmount('warRaging')).toBe(1);
+    expect(targetDramaAmount('cityRising')).toBe(1);
+    expect(targetDramaAmount('calm')).toBe(0);
+  });
+
+  it('is deterministic (pure function of the key)', () => {
+    expect(dramaReaction('warRaging')).toEqual(dramaReaction('warRaging'));
   });
 });

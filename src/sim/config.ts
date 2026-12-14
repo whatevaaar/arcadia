@@ -84,6 +84,14 @@ export interface WorldConfig {
   readonly reproductionCooldown: number;
   /** Minimum health required to attempt reproduction. */
   readonly reproductionMinHealth: number;
+  /** Wave 3: carrying-capacity reproduction throttle is
+   * `successChance = clamp01(intercept − slope × load)` where `load = pop/cap`.
+   * The intercept sets how freely an under-populated world breeds; the slope sets
+   * how hard the brake bites as it fills. Tuned so population BREATHES (bigger but
+   * bounded swings — faster rebound after a crisis, a touch more overshoot) while
+   * the slope still slams success to ~0 before load runs away (no explosion). */
+  readonly reproThrottleIntercept: number;
+  readonly reproThrottleSlope: number;
 
   // --- Scheduling (sub-cadences, ADR-0005) ------------------------------------
   /** The Director recomputes salience every this-many ticks (fixed phase 0). */
@@ -263,6 +271,10 @@ export interface WorldConfig {
   /** Persistence (recomputes) + population to promote aldea -> ciudad. */
   readonly ciudadMinAge: number;
   readonly ciudadMinPopulation: number;
+  /** Wave 3: max EXTRA recomputes of seeded, per-settlement jitter added to the
+   * promotion-age floor, so cities rise at DIFFERENT, emergent moments across
+   * seeds instead of all landing on the same deterministic tick. 0 = no jitter. */
+  readonly settlementPromoteJitter: number;
   /** Max population-history samples per settlement. */
   readonly settlementHistoryCap: number;
   /** How long (ticks) a "sacked" mark lingers on a settlement. */
@@ -418,6 +430,16 @@ export const DEFAULT_WORLD_CONFIG: WorldConfig = {
   reproductionHungerCost: 0.2,
   reproductionCooldown: 700,
   reproductionMinHealth: 0.45,
+  // Wave 3 (de-boring, CAUTIOUS): the old throttle `1.1 − load` pinned population
+  // into a tight band (measured CV ~11–15%) so nothing felt at stake. We soften it
+  // slightly: a higher intercept (1.1 → 1.25) lets an under-populated world rebound
+  // faster after a crisis (war/drought), so the population BREATHES — it dips
+  // harder in a crisis then climbs back, instead of sitting flat. The slope (1.1)
+  // keeps the brake biting near capacity (success hits ~0 at load ≈ 1.14), so the
+  // ceiling is unchanged — no explosion. Validated on the multi-seed liveness
+  // sweep: wider swings, still bounded well inside the floor/ceiling.
+  reproThrottleIntercept: 1.25,
+  reproThrottleSlope: 1.1,
 
   directorCadence: 15,
 
@@ -562,18 +584,29 @@ export const DEFAULT_WORLD_CONFIG: WorldConfig = {
   polityHistoryCap: 64,
 
   // --- Civilization: settlements / cities (Phase 4) ---------------------------
-  // Settlements recompute every 300 ticks (~10 s). A density blob needs a cluster
+  // Settlements recompute every 200 ticks (~6.7 s). A density blob needs a cluster
   // of beings in a coarse cell neighbourhood; it promotes to an aldea then a
   // ciudad by persistence + population. Tuned so camps appear within a minute, a
   // few aldeas form, and at least one ciudad is reached within a multi-minute run.
-  settlementCadence: 300,
+  //
+  // Wave 3 (de-boring): the old pairing (cadence 300 × ciudadMinAge 10) PINNED the
+  // first ciudad to EXACTLY tick 3000 on every seed — a deterministic floor, not
+  // an emergent moment. We lower the cadence (300 → 200) and the ciudad age floor
+  // (10 → 6) so cities can crystallise earlier, and add a SEEDED per-settlement
+  // promotion jitter (settlementPromoteJitter) so the FIRST city rises at a
+  // different, emergent tick across seeds (city-timing variety is a "safe" drama
+  // lever — it does not raise extinction risk). Earliest possible ciudad is now
+  // age (aldeaMinAge 4 + ciudadMinAge 6) = 10 recomputes × 200 = ~2000 ticks, but
+  // the jitter (0..4 per tier) spreads the real first-city tick well beyond that.
+  settlementCadence: 200,
   settlementCellSize: 110,
   settlementMinDensity: 8,
   settlementMatchRadius: 150,
   aldeaMinAge: 4,
   aldeaMinPopulation: 13,
-  ciudadMinAge: 10,
+  ciudadMinAge: 6,
   ciudadMinPopulation: 20,
+  settlementPromoteJitter: 4,
   settlementHistoryCap: 64,
   sackDurationTicks: 900,
 
@@ -593,22 +626,45 @@ export const DEFAULT_WORLD_CONFIG: WorldConfig = {
   // gain keeps wars escalating to open war across seeds (incl. civ-emerge) without
   // lowering the war threshold or destabilising homeostasis.
   warTensionGain: 0.85,
-  warTensionRetain: 0.92,
+  // Wave 3 (de-boring): wars were quiet — tension lingered (retain 0.92) so a pair
+  // drifted up and down without a crisp climax, and most declared wars fizzled by
+  // EXHAUSTION rather than a decisive VICTORY/conquest. We make escalation crisper
+  // and give wars a sharper arc: a lower tension retain (0.92 → 0.85) means tension
+  // builds and releases faster (a war flares up, then cools decisively instead of
+  // simmering); a lower victory ratio (1.7 → 1.5) lets a real effort imbalance
+  // (driven by casualties below) resolve as a VICTORY — a winner, a loser, real
+  // consequence — more often than a drawn-out mutual exhaustion. The exhaustion
+  // ceiling is left at 16 so a stalemate still ends in a readable span.
+  warTensionRetain: 0.85,
   borderTensionThreshold: 0.5,
   raidThreshold: 1.1,
   warThreshold: 1.8,
   warMinPhaseTicks: 300,
   warEffortPerCadence: 1,
   // Declared wars resolve (victory/exhaustion) within a readable span.
+  // Wave 3: the victory effort-ratio is lowered (1.7 → 1.5) so a war with a clearly
+  // stronger side tips into a decisive VICTORY rather than a drab stalemate. (The
+  // war's TANGIBLE decisiveness in this sim — casualties and conquest/sacking — is
+  // driven mainly by warCasualtyRate + warSackChance below, which the multi-seed
+  // sweep showed scale war impact strongly; the effort ceiling is left at its tuned
+  // 16 because a war's end is often triggered by realm-churn, making it near-neutral.)
   warExhaustionEffort: 16,
-  warVictoryRatio: 1.7,
+  warVictoryRatio: 1.5,
   warPeaceThreshold: 0.45,
   // Generous neighbour range so even a sparse world of 2-3 realms finds a war
   // (the realms contest across most of the map), reliably within a few minutes.
   polityNeighbourDistance: 680,
-  warCasualtyRate: 0.03,
+  // Wave 3: wars bled too little to matter (0.03). We raise the per-tick strike
+  // chance so an open war actually thins the front ranks — a war now FEELS like a
+  // climax, and the asymmetric casualties drive the effort imbalance that resolves
+  // a war by VICTORY. Still modest + belief/aggression-gated (a pacifist realm
+  // bleeds far less), and validated against the multi-seed liveness sweep to stay
+  // well clear of the extinction floor (a war dents the population, never wipes it).
+  warCasualtyRate: 0.055,
   warHeroSalienceThreshold: 3.4,
-  warSackChance: 0.35,
+  // Wave 3: a decisive war should leave a mark on the map — more conquest/sacking
+  // (0.35 → 0.5) so "a war erupts, a city falls, the realm recovers" reads clearly.
+  warSackChance: 0.5,
 
   // --- Full Director: pacing + seeded environmental pressure ------------------
   // The Director watches a trailing window of ~8 director-cadence drama samples;
@@ -616,8 +672,18 @@ export const DEFAULT_WORLD_CONFIG: WorldConfig = {
   // time has passed, it may inject a seeded drought (crowded world → scarcity →
   // conflict) or abundance (sparse world → growth). Deterministic + hashed.
   dramaWindowSamples: 8,
-  pressureMinGapTicks: 2400,
-  pressureStagnationDrama: 0.26,
+  // Wave 2 — RE-ARM seeded pressure. With Wave-2's event-driven drama metric the
+  // score sits low (~0.2–0.35) during calm stretches and spikes only on real
+  // crises, so the old 0.26 stagnation floor + 2400-tick gap left the stall-
+  // breaker effectively dead mid-game. We raise the floor toward ~0.4 (fires
+  // during merely-FLAT, crisis-free stretches) and shorten the gap to 1500 so a
+  // drought/abundance can actually break a stall. Pressure is seeded + hashed
+  // (ADR-0002/0006). Validated against the liveness/homeostasis suite: the
+  // 0.40/1500 pair perturbs population within the healthy band without extinction
+  // or explosion (a more aggressive 0.45 stressed the lower seeds, so we held at
+  // 0.40 — the bounds were NOT loosened).
+  pressureMinGapTicks: 1500,
+  pressureStagnationDrama: 0.4,
   pressureInjectChance: 0.6,
   pressureDurationTicks: 1500,
   droughtRegenFactor: 0.35,

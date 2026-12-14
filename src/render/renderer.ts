@@ -27,6 +27,15 @@ export interface RenderOverlay {
   readonly pressure: string;
   /** The eased pressure-tint amount in [0,1] (render clock), for a gradual shift. */
   readonly pressureAmount: number;
+  // --- Wave 1: drama-reactive render (ADR-0016, projection-only) -------------
+  /** The Director's drama score in [0,1]: scales the edge-vignette intensity. */
+  readonly drama: number;
+  /** The Director's featured-arc key (e.g. 'warRaging', 'cityRising'): chooses the
+   * reaction mood — a red war vignette + shake vs a warm coronation/city glow. */
+  readonly featuredArcKey: string;
+  /** The eased drama-reaction amount in [0,1] (render clock), for a gradual shift.
+   * Like pressureAmount, the renderer eases toward this on its own clock. */
+  readonly dramaAmount: number;
 }
 
 /** The pixel size of the drawing surface. */

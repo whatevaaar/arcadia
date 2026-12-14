@@ -23,6 +23,7 @@ import { DrawKind } from '../render/read-model.js';
 import { GlyphLayer } from '../render/glyph-layer.js';
 import { glyphForEvent, glyphForAction, CLASH_GLYPH } from '../render/glyphs.js';
 import { targetTintAmount } from '../world-cosmetic/pressure-tint.js';
+import { targetDramaAmount } from '../world-cosmetic/drama-reaction.js';
 import type { RenderView } from './view.js';
 import { DEFAULT_VIEW } from './view.js';
 import { CameraController, fitZoom } from './camera-controller.js';
@@ -47,7 +48,7 @@ import { Tooltip } from '../ui/tooltip.js';
 import { searchEntities } from '../sim/search.js';
 import type { SearchHit } from '../sim/search.js';
 import { UI_STRINGS, featuredArcHeadline, archetypeLabel, roleLabel } from '../ui/strings.js';
-import { renderEvent, isDramatic } from '../narrative/chronicler.js';
+import { renderEvent, isDramatic, isFeedVisible } from '../narrative/chronicler.js';
 import type { ChronicleOptions } from '../narrative/chronicler.js';
 import { FIXED_DT, SIM_HZ } from '../engine/time.js';
 import type { SpeedStep } from '../engine/time.js';
@@ -97,6 +98,22 @@ const EMPTY_MODEL: WorldReadModel = {
  * at 30 Hz; we show ages in in-world years where ~1 year is a readable span. */
 const TICKS_PER_YEAR = SIM_HZ * 12; // 12 real seconds of sim per displayed year
 
+/**
+ * Minimum real-clock dwell (ms) before the sticky featured thread may switch to a
+ * DIFFERENT arc (Wave 1, presentation-only). The Director reselects every cadence;
+ * this keeps the camera/headline on one storyline long enough for tension to
+ * build instead of spotlight-hopping. A clearly hotter arc still preempts it.
+ */
+const FEATURED_DWELL_MS = 9000;
+
+/**
+ * How long (real-clock ms) a freshly opened world auto-frames the Director's
+ * featured protagonist at Detail zoom before releasing to the normal fit-world
+ * view (Wave 1, presentation-only) — so the session opens INSIDE a story, not on
+ * a field of 3px dots. Released early the moment the user takes manual control.
+ */
+const INTRO_FRAME_MS = 10000;
+
 /** Shared empty relation-line array (avoids per-frame allocation when not following). */
 const EMPTY_LINES: RenderOverlay['relationLines'] = [];
 
@@ -141,6 +158,8 @@ export class App {
   private lastGlyphEventId = -1;
   /** Eased pressure-tint amount [0,1] (render clock), for a gradual shift. */
   private pressureAmount = 0;
+  /** Eased drama-reaction amount [0,1] (render clock): the war/warm vignette + shake. */
+  private dramaAmount = 0;
   /** Whether to draw relationship lines for the followed being (toggle). */
   private showRelationLines = true;
   /** The last screen mouse position (for hover tooltips). */
@@ -186,6 +205,28 @@ export class App {
 
   private prevModel: WorldReadModel = EMPTY_MODEL;
   private currentModel: WorldReadModel = EMPTY_MODEL;
+
+  // --- Wave 1: featured-arc continuity + camera dwell (presentation-only) -----
+  /**
+   * The APP-LAYER sticky featured thread (NOT hashed sim state, ADR-0016). The
+   * Director rebuilds a stateless argmax every cadence, which makes the headline/
+   * camera spotlight-hop between unrelated subjects. We carry the last featured
+   * (key + subject) here and prefer re-selecting the SAME thread, enforcing a
+   * minimum dwell, so tension accumulates. Re-pointing the camera only happens on
+   * an ACTUAL arc change. Purely presentation: it lives outside the hashed world.
+   */
+  private featuredKey = 'calm';
+  private featuredSubjectId = -1;
+  private featuredScale = 'individual';
+  /** The committed thread's display names (for a non-flickering sticky headline). */
+  private featuredSubjectName = '';
+  private featuredOtherName = '';
+  /** Real-clock ms when the current featured thread was committed (dwell timer). */
+  private featuredSinceMs = 0;
+  /** Real-clock ms when the current world was opened (open-on-protagonist intro). */
+  private worldOpenedAtMs = 0;
+  /** True while the opening "frame the protagonist" intro is still running. */
+  private introActive = false;
 
   private readonly onResize = (): void => this.resize();
   private readonly onCanvasClick: (ev: MouseEvent) => void;
@@ -328,6 +369,10 @@ export class App {
     this.container.addEventListener('pointercancel', this.onPointerUp);
     this.container.addEventListener('pointerleave', this.onPointerLeave);
 
+    // Open the very first world INSIDE a story too: start the protagonist intro.
+    this.worldOpenedAtMs = performance.now();
+    this.introActive = true;
+
     this.refreshControls();
   }
 
@@ -444,6 +489,16 @@ export class App {
     this.glyphs.clear();
     this.lastGlyphEventId = -1;
     this.pressureAmount = 0;
+    this.dramaAmount = 0;
+    // Reset the sticky featured thread + start the open-on-protagonist intro.
+    this.featuredKey = 'calm';
+    this.featuredSubjectId = -1;
+    this.featuredScale = 'individual';
+    this.featuredSubjectName = '';
+    this.featuredOtherName = '';
+    this.featuredSinceMs = 0;
+    this.worldOpenedAtMs = performance.now();
+    this.introActive = true;
     this.chronicle.clear();
     this.biography.hide();
     this.saga.hide();
@@ -494,11 +549,18 @@ export class App {
     // Ease the pressure-tint amount toward its target (render clock).
     const target = targetTintAmount(this.currentModel.pressure as 'none' | 'drought' | 'abundance');
     this.pressureAmount += (target - this.pressureAmount) * 0.05;
+    // Ease the drama-reaction amount toward its target the same way (render clock):
+    // a war/city/realm arc fades its edge-vignette (+ shake) in and out gently.
+    const dramaTarget = targetDramaAmount(this.currentModel.featuredArcKey);
+    this.dramaAmount += (dramaTarget - this.dramaAmount) * 0.06;
     return {
       glyphs: this.glyphs,
       relationLines,
       pressure: this.currentModel.pressure,
       pressureAmount: this.pressureAmount,
+      drama: this.currentModel.drama,
+      featuredArcKey: this.currentModel.featuredArcKey,
+      dramaAmount: this.dramaAmount,
     };
   }
 
@@ -526,7 +588,12 @@ export class App {
       if (spec === null) continue;
       // Anchor to the event's primary subject if it is a living being on screen.
       const subject = e.subjects.length > 0 ? (e.subjects[e.subjects.length - 1] as number) : -1;
-      const pos = this.beingPos(subject);
+      let pos = this.beingPos(subject);
+      // Macro events (war_declared, conquest/sack, union, coronation, city-rising)
+      // emit EMPTY being-subjects, so beingPos(-1) is null and the ⚔🔥♔ glyphs were
+      // silently dropped. Fall back to the settlement/polity centroid carried on
+      // the event's macro-id channels so the most dramatic beats still land on-map.
+      if (pos === null) pos = this.macroEventPos(e);
       if (pos !== null) this.glyphs.spawn(spec, pos.x, pos.y, nowMs);
     }
     this.lastGlyphEventId = maxId;
@@ -565,6 +632,7 @@ export class App {
   }
 
   private afterFrame(): void {
+    this.applyPacing();
     this.resolveFollowSubject();
     this.pumpChronicle();
     this.refreshBiography();
@@ -707,22 +775,79 @@ export class App {
     this.camera2.jumpTo({ centerX: worldX, centerY: worldY, zoom: Math.max(cam.zoom, 1) });
   }
 
+  /** Narrative-priority rank of an arc scale (hotter = larger), for preemption. */
+  private static readonly SCALE_RANK: Readonly<Record<string, number>> = {
+    war: 4,
+    nation: 3,
+    faith: 2,
+    individual: 1,
+    clan: 0,
+  };
+
+  /**
+   * Update the APP-LAYER sticky featured thread (Wave 1, presentation-only). The
+   * Director reselects a stateless argmax every cadence; we keep the camera +
+   * headline on one storyline unless (a) it is the SAME thread (just refresh
+   * names), (b) the minimum dwell elapsed, or (c) a clearly HOTTER arc (higher
+   * scale rank) demands attention. Returns true when the committed arc actually
+   * CHANGED this frame (so the camera is re-pointed only then). Never touches sim
+   * state — all fields live on the app, outside the hashed world.
+   */
+  private updateFeaturedThread(nowMs: number): boolean {
+    const m = this.currentModel;
+    const sameThread =
+      m.featuredArcKey === this.featuredKey &&
+      m.featuredArcSubjectId === this.featuredSubjectId &&
+      m.featuredArcScale === this.featuredScale;
+    if (sameThread) return false;
+
+    const dwellElapsed = nowMs - this.featuredSinceMs >= FEATURED_DWELL_MS;
+    const newRank = App.SCALE_RANK[m.featuredArcScale] ?? 0;
+    const curRank = App.SCALE_RANK[this.featuredScale] ?? 0;
+    const hotterArc = newRank > curRank;
+    // A calm fallback never preempts a live thread before its dwell is up (a brief
+    // lull between beats should not yank the camera back to the whole-world view).
+    const newIsCalm = m.featuredArcKey === 'calm';
+    const firstCommit = this.featuredSinceMs === 0;
+
+    if (firstCommit || dwellElapsed || hotterArc || (!newIsCalm && curRank === 0)) {
+      this.featuredKey = m.featuredArcKey;
+      this.featuredSubjectId = m.featuredArcSubjectId;
+      this.featuredScale = m.featuredArcScale;
+      this.featuredSubjectName = m.featuredArcSubject;
+      this.featuredOtherName = m.featuredArcOther;
+      this.featuredSinceMs = nowMs;
+      return true;
+    }
+    // Same committed thread, newer projection: keep names fresh without a switch.
+    if (
+      m.featuredArcKey === this.featuredKey &&
+      m.featuredArcSubjectId === this.featuredSubjectId
+    ) {
+      this.featuredSubjectName = m.featuredArcSubject;
+      this.featuredOtherName = m.featuredArcOther;
+    }
+    return false;
+  }
+
   /**
    * Decide the effective follow subject (ADR-0015). If the user has NOT manually
    * pinned one, the DEFAULT is the Director's FEATURED ARC — the hottest
    * storyline — so the camera/chronicle auto-follow the drama. A manual click or
-   * a non-Todo mode pins a specific subject until released.
+   * a non-Todo mode pins a specific subject until released. Wave 1: the subject is
+   * the STICKY featured thread (dwell-smoothed), so the camera stops hopping.
    */
   private resolveFollowSubject(): void {
+    // Advance the sticky featured thread every frame (presentation-only).
+    this.updateFeaturedThread(performance.now());
     if (this.manualFollow) return;
-    const m = this.currentModel;
-    // Map the featured arc to a follow subject: realm/war scales → civilization;
-    // individual/clan/faith scales → the focused being (if any).
-    const scale = m.featuredArcScale;
-    if ((scale === 'nation' || scale === 'war') && m.featuredArcSubjectId >= 0) {
-      this.followSubject = { mode: 'civilization', id: m.featuredArcSubjectId };
-    } else if (m.focusSlot >= 0) {
-      this.followSubject = { mode: 'individual', id: m.focusSlot };
+    // Map the sticky featured thread to a follow subject: realm/war scales →
+    // civilization; individual/clan/faith scales → the focused being (if any).
+    const scale = this.featuredScale;
+    if ((scale === 'nation' || scale === 'war') && this.featuredSubjectId >= 0) {
+      this.followSubject = { mode: 'civilization', id: this.featuredSubjectId };
+    } else if (this.currentModel.focusSlot >= 0) {
+      this.followSubject = { mode: 'individual', id: this.currentModel.focusSlot };
     } else {
       this.followSubject = FOLLOW_ALL;
     }
@@ -740,9 +865,11 @@ export class App {
     });
 
     if (subject.mode === 'all') {
-      // Firehose: incremental append (cheap).
+      // Firehose: incremental append (cheap). Wave 2 — demote routine `pairing`
+      // from the live scroll (it drowned the dramatic beats ~9:1); it stays in the
+      // event log, biographies, and a followed being's own thread. Display-only.
       this.chronicle.setFollowing('');
-      this.chronicle.append(events.map(toLine));
+      this.chronicle.append(events.filter((e) => isFeedVisible(e.kind)).map(toLine));
       return;
     }
 
@@ -811,7 +938,13 @@ export class App {
       speed: this.speed,
       drama: m.drama,
       colorMode: this.colorMode,
-      headline: featuredArcHeadline(m.featuredArcKey, m.featuredArcSubject, m.featuredArcOther),
+      // The headline follows the STICKY featured thread (dwell-smoothed), so it
+      // reads as one unfolding storyline instead of flickering every cadence.
+      headline: featuredArcHeadline(
+        this.featuredKey,
+        this.featuredSubjectName,
+        this.featuredOtherName,
+      ),
       pressure: m.pressure,
       view: this.view,
       followMode: this.followModePref,
@@ -923,8 +1056,24 @@ export class App {
   private setSpeed(speed: SpeedStep): void {
     this.speed = speed;
     this.loop.setSpeed(speed);
+    // Choosing a speed is a manual override: the Director's pacing should not
+    // fight it. applyPacing() reinstates auto-pacing only while speed is 1×.
+    if (speed !== 1) this.loop.setPacing(1);
     if (this.loop.isPaused()) this.loop.setPaused(false);
     this.refreshControls();
+  }
+
+  /**
+   * Feed the Director's PRESENTATION-ONLY pacing hint into the loop (ADR-0005/
+   * 0006): it fast-forwards dull stretches and slows to 1× on drama by scaling how
+   * many identical fixed ticks run per frame — never the sim trajectory. It only
+   * applies while the user is at the baseline 1× speed; any manual speed choice
+   * (2×/4×/8×) takes precedence (pacing pinned to 1), so the speed/pause hash-
+   * invariance guarantee is preserved and a manual choice is never overridden.
+   */
+  private applyPacing(): void {
+    const pacing = this.speed === 1 ? this.currentModel.pacing : 1;
+    this.loop.setPacing(pacing);
   }
 
   // --- Selection / biography -------------------------------------------------
@@ -1069,6 +1218,25 @@ export class App {
     const h = this.currentModel.worldHeight || 1;
     const fit = fitZoom(w, h, vp.width, vp.height);
 
+    // Open-on-protagonist intro (Wave 1, presentation-only): for the first ~10s of
+    // a fresh world, auto-frame the Director's featured protagonist at DETAIL zoom
+    // (so beings have eyes/animation/glyphs instead of being 3px macro dots). The
+    // intro ends on timeout OR the instant the user takes manual camera control.
+    if (this.introActive) {
+      if (this.camera2.isManual) {
+        this.introActive = false;
+      } else if (performance.now() - this.worldOpenedAtMs >= INTRO_FRAME_MS) {
+        this.introActive = false;
+      } else {
+        const introTarget = this.introFrameTarget(fit);
+        if (introTarget !== null) {
+          this.camera2.setFollowTarget(introTarget);
+          this.currentCamera = this.camera2.step();
+          return this.currentCamera;
+        }
+      }
+    }
+
     let target: CameraTarget = { centerX: w / 2, centerY: h / 2, zoom: fit };
     const subject = this.followSubject;
     const slot = cameraTargetSlot(subject);
@@ -1095,10 +1263,54 @@ export class App {
     return this.currentCamera;
   }
 
+  /**
+   * The camera target for the open-on-protagonist intro: frame the Director's
+   * featured being at DETAIL zoom (above DETAIL_MIN_ZOOM) so it reads as a living
+   * creature. Prefers the focus slot; falls back to any living being so a fresh
+   * world always opens on someone. Returns null when there is no being to frame
+   * yet (the caller then uses the normal fit-world view). Presentation-only.
+   */
+  private introFrameTarget(fit: number): CameraTarget | null {
+    let pos = this.currentModel.focusSlot >= 0 ? this.beingPos(this.currentModel.focusSlot) : null;
+    if (pos === null) {
+      for (const e of this.currentModel.entities) {
+        if (e.kind === DrawKind.Being) {
+          pos = { x: e.x, y: e.y };
+          break;
+        }
+      }
+    }
+    if (pos === null) return null;
+    // A close, legible frame: well above DETAIL_MIN_ZOOM so eyes/glyphs show, and
+    // clamped into the same band the manual follow uses.
+    const zoom = Math.min(Math.max(fit * 3.6, 1.8), 3.4);
+    return { centerX: pos.x, centerY: pos.y, zoom };
+  }
+
   /** The interpolated screen-agnostic world position of a being slot, or null. */
   private beingPos(slot: number): { x: number; y: number } | null {
     for (const e of this.currentModel.entities) {
       if (e.id === slot && e.kind === DrawKind.Being) return { x: e.x, y: e.y };
+    }
+    return null;
+  }
+
+  /**
+   * The world anchor for a MACRO event with no being-subject (war/conquest/sack/
+   * union/coronation/city): the settlement location if the event names one, else
+   * the involved polity's territory centroid. Both come from the read-model
+   * (projection-only). Returns null if neither resolves. Render-time only.
+   */
+  private macroEventPos(e: SimEvent): { x: number; y: number } | null {
+    if (e.settlementIds.length > 0) {
+      const sid = e.settlementIds[0] as number;
+      const s = this.currentModel.settlements.find((q) => q.id === sid);
+      if (s !== undefined) return { x: s.x, y: s.y };
+    }
+    if (e.polityIds.length > 0) {
+      const pid = e.polityIds[0] as number;
+      const p = this.currentModel.polities.find((q) => q.id === pid && q.radius > 0);
+      if (p !== undefined) return { x: p.centroidX, y: p.centroidY };
     }
     return null;
   }

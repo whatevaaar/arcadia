@@ -36,6 +36,7 @@ import { lodBandForZoom, LodBand, computeViewBounds, isVisible } from './lod.js'
 import { drawRelationLines } from './relation-draw.js';
 import { pressureTint, tintToCss } from '../world-cosmetic/pressure-tint.js';
 import type { PressureKey } from '../world-cosmetic/pressure-tint.js';
+import { dramaReaction } from '../world-cosmetic/drama-reaction.js';
 import { buildTerrain } from '../world-cosmetic/terrain.js';
 import type { TerrainMap } from '../world-cosmetic/terrain.js';
 import { Biome } from '../world-cosmetic/terrain.js';
@@ -141,8 +142,23 @@ export class CozyPixelRenderer implements Renderer {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.imageSmoothingEnabled = false;
 
-    const originX = width / 2 - camera.centerX * camera.zoom;
-    const originY = height / 2 - camera.centerY * camera.zoom;
+    // Drama-reactive screen-shake (render-only): a raging war jitters the whole
+    // frame by a few px on the renderer's own clock. Scaled by (eased amount ×
+    // drama) so it ramps in/out gently and never while calm. Applied to the scene
+    // origin so everything shakes together; the vignette (below) is drawn unshaken.
+    let shakeX = 0;
+    let shakeY = 0;
+    if (overlay !== undefined && overlay.dramaAmount > 0.001) {
+      const react = dramaReaction(overlay.featuredArcKey);
+      const amp = react.shakeAmplitude * overlay.dramaAmount * overlay.drama;
+      if (amp > 0) {
+        shakeX = Math.sin(nowMs * 0.045) * amp;
+        shakeY = Math.cos(nowMs * 0.057) * amp;
+      }
+    }
+
+    const originX = width / 2 - camera.centerX * camera.zoom + shakeX;
+    const originY = height / 2 - camera.centerY * camera.zoom + shakeY;
     const band = lodBandForZoom(camera.zoom);
     // Cull to the visible world rect (+ a margin so labels/glyphs do not pop).
     const bounds = computeViewBounds(
@@ -208,6 +224,38 @@ export class CozyPixelRenderer implements Renderer {
     if (overlay !== undefined) {
       overlay.glyphs.draw(ctx, camera, originX, originY, nowMs);
     }
+
+    // Drama-reactive edge-vignette OVER everything (unshaken, full-viewport): a red
+    // wash while a war rages, a warm golden glow for a city/realm rising. Eased +
+    // scaled by drama on the render clock — presentation only (ADR-0016).
+    if (overlay !== undefined && overlay.dramaAmount > 0.001) {
+      this.drawDramaVignette(ctx, width, height, overlay);
+    }
+  }
+
+  /** Composite a drama-reactive edge-vignette over the whole viewport (war/warm). */
+  private drawDramaVignette(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    overlay: RenderOverlay,
+  ): void {
+    const react = dramaReaction(overlay.featuredArcKey);
+    if (react.mood === 'none') return;
+    const alpha = react.peakAlpha * overlay.dramaAmount * overlay.drama;
+    if (alpha <= 0.002) return;
+    const { r, g, b } = react.vignette;
+    // A radial gradient transparent at the centre → coloured at the edges, so the
+    // middle of the map stays readable and only the frame edge takes the mood.
+    const cx = width / 2;
+    const cy = height / 2;
+    const inner = Math.min(width, height) * 0.32;
+    const outer = Math.hypot(width, height) * 0.62;
+    const grad = ctx.createRadialGradient(cx, cy, inner, cx, cy, outer);
+    grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0)`);
+    grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
   }
 
   /** Macro LOD: draw beings as small aggregated dots (clan hue), fast + legible. */

@@ -52,6 +52,10 @@ export interface Settlement {
   peakPopulation: number;
   /** Whether the settlement has been sacked recently (set by war; decays). */
   sackedUntilTick: number;
+  /** Wave 3: a stable, seeded per-settlement jitter (extra recomputes) added to
+   * each promotion-age floor, so cities rise at emergent, seed-varied moments
+   * instead of all on the same deterministic tick. Fixed at founding. */
+  readonly promoteJitter: number;
   /** Population history samples (tick, population) for the settlement-page curve. */
   readonly populationHistory: { tick: number; population: number }[];
 }
@@ -107,6 +111,9 @@ export interface SettlementConfig {
   /** Min persistence (recomputes) + population to promote aldea -> ciudad. */
   readonly ciudadMinAge: number;
   readonly ciudadMinPopulation: number;
+  /** Wave 3: max extra recomputes of seeded, per-settlement jitter added to the
+   * promotion-age floor (so first cities rise at varied, emergent moments). */
+  readonly settlementPromoteJitter: number;
   /** Max population-history samples retained per settlement. */
   readonly settlementHistoryCap: number;
   /** How long (ticks) a "sacked" mark lingers after a sacking. */
@@ -183,6 +190,7 @@ export class SettlementRegistry {
           cultureId: prev.cultureId,
           peakPopulation: Math.max(prev.peakPopulation, cluster.members.length),
           sackedUntilTick: prev.sackedUntilTick,
+          promoteJitter: prev.promoteJitter,
           populationHistory: prev.populationHistory,
         };
         this.maybePromote(grown, cluster.representative, inputs.tick, events);
@@ -191,6 +199,13 @@ export class SettlementRegistry {
       } else {
         // A brand-new camp.
         const id = this.nextId++;
+        // Wave 3: a stable, seeded per-settlement promotion jitter so cities rise
+        // at emergent, seed-varied moments. Forked by id so it is independent of
+        // founding tick + call order (ADR-0002), and fixed for this identity's life.
+        const jitter =
+          this.config.settlementPromoteJitter > 0
+            ? inputs.rng.fork(`promote:${id}`).nextInt(0, this.config.settlementPromoteJitter + 1)
+            : 0;
         const settlement: Settlement = {
           id,
           name: inputs.nameSettlement(id, cluster.cultureId),
@@ -203,6 +218,7 @@ export class SettlementRegistry {
           cultureId: cluster.cultureId,
           peakPopulation: cluster.members.length,
           sackedUntilTick: 0,
+          promoteJitter: jitter,
           populationHistory: [],
         };
         survivingIds.add(id);
@@ -317,7 +333,9 @@ export class SettlementRegistry {
 
   // --- Internals -------------------------------------------------------------
 
-  /** Promote a settlement's tier if it meets the size + longevity thresholds. */
+  /** Promote a settlement's tier if it meets the size + longevity thresholds.
+   * Wave 3: each age floor is nudged by the settlement's seeded promoteJitter so
+   * first cities crystallise at emergent, seed-varied moments (not a fixed tick). */
   private maybePromote(
     s: Settlement,
     representative: number,
@@ -326,7 +344,7 @@ export class SettlementRegistry {
   ): void {
     if (
       s.tier === SettlementTier.Camp &&
-      s.age >= this.config.aldeaMinAge &&
+      s.age >= this.config.aldeaMinAge + s.promoteJitter &&
       s.population >= this.config.aldeaMinPopulation
     ) {
       s.tier = SettlementTier.Aldea;
@@ -341,7 +359,7 @@ export class SettlementRegistry {
     }
     if (
       s.tier === SettlementTier.Aldea &&
-      s.age >= this.config.ciudadMinAge &&
+      s.age >= this.config.ciudadMinAge + s.promoteJitter &&
       s.population >= this.config.ciudadMinPopulation
     ) {
       s.tier = SettlementTier.Ciudad;
