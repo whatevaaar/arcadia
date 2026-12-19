@@ -77,3 +77,37 @@ it('shows charter changes, prosperity, crisis and individual memorials from fact
   expect(settlementLook(s, v).abandoned).toBe(true);
   expect(worldDigest(s)).toBe(before);
 });
+
+it('prioritizes non-overlapping map labels and does not move authoritative subjects', async () => {
+  const { placeMapLabel } = await import('../src/render/genesis-renderer.js');
+  const village = { x: 450, y: 336, w: 90, h: 18 };
+  const occupied = [village];
+  for (let i = 0; i < 12; i++) {
+    const label = placeMapLabel({ x: 480, y: 320 }, 52, occupied);
+    if (label) occupied.push(label);
+  }
+  expect(occupied.length).toBeGreaterThan(2);
+  for (let i = 0; i < occupied.length; i++) {
+    const a = occupied[i]!;
+    for (const b of occupied.slice(0, i))
+      expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y).toBe(
+        true,
+      );
+  }
+});
+it('settlement in mourning is distinguishable from a living prosperous village and recovers over time', async () => {
+  const { die } = await import('../src/sim/genesis/world.js');
+  const { villageCondition } = await import('../src/sim/genesis/society.js');
+  const { settlementLook } = await import('../src/render/genesis-settlement-art.js');
+  const s = createWorld('mourning-map', 4);
+  const v = s.economy.villages[0]!;
+  s.tick = DAY_TICKS;
+  die(s, s.beings[0]!, 'age');
+  expect(villageCondition(s, v)).toBe('Aldea en duelo');
+  expect(settlementLook(s, v).mourning).toBe(true);
+  die(s, s.beings[1]!, 'age');
+  expect(villageCondition(s, v)).toBe('Aldea diezmada');
+  s.tick += DAY_TICKS * 6;
+  expect(settlementLook(s, v).mourning).toBe(false);
+  expect(villageCondition(s, v)).toBe('Campamento');
+});

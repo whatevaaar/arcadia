@@ -76,6 +76,19 @@ export function townStage(v: Village): string {
       ? 'Asentamiento'
       : 'Campamento';
 }
+export function recentVillageLosses(s: GenesisState, v: Village): number {
+  return s.beings.filter(
+    (b) => b.home === v.id && b.died !== null && s.tick - b.died < DAY_TICKS * 6,
+  ).length;
+}
+export function villageCondition(s: GenesisState, v: Village): string {
+  const living = s.beings.filter((b) => alive(b) && b.home === v.id).length;
+  const loss = recentVillageLosses(s, v);
+  if (!living) return 'Deshabitada';
+  if (loss > 0 && loss >= living / 2) return 'Aldea diezmada';
+  if (loss > 0) return 'Aldea en duelo';
+  return townStage(v);
+}
 const CREED_POLICY = {
   'open-hand': 'mutual-aid',
   keepers: 'reserve',

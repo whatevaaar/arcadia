@@ -13,6 +13,8 @@ export function drawScene(c: CanvasRenderingContext2D, event: HistoryEvent): voi
   const strain = ['pressure', 'forecast', 'injury', 'sacrifice'].includes(event.kind);
   const journey = ['departure', 'settled', 'migration', 'separation'].includes(event.kind);
   const aid = ['help', 'sacrifice', 'refusal', 'observer-ration'].includes(event.kind);
+  const work = event.kind === 'construction' || event.kind === 'foundation';
+  const birth = event.kind === 'birth';
   const memory = event.kind === 'faith' && event.detail === 'remembrance';
   const p = (x: number, y: number, w: number, h: number, color: string) => px(c, x, y, w, h, color);
   p(0, 0, 240, 112, loss ? '#384150' : conflict ? '#95705c' : strain ? '#9b8861' : '#a9bba2');
@@ -24,7 +26,37 @@ export function drawScene(c: CanvasRenderingContext2D, event: HistoryEvent): voi
     p(x + 4, 7, 12, 20, loss ? '#72777a' : '#7d9575');
   }
   p(0, 90, 240, 22, loss ? '#434c54' : '#65755f');
-  if (journey) {
+  if (work) {
+    // Each work has a recognizable subject instead of an unrelated campfire.
+    if (event.detail === 'farm') {
+      p(91, 54, 116, 36, '#92744d');
+      for (let col = 0; col < 7; col++) {
+        p(96 + col * 15, 56, 7, 30, '#5e4a36');
+        if (event.kind === 'construction') p(96 + col * 15, 61, 7, 16, '#8da65e');
+      }
+    } else {
+      p(106, 33, 91, 54, '#9e805a');
+      p(100, 29, 104, 10, '#5a4e41');
+      p(131, 15, 42, 14, '#78614d');
+      p(111, 39, 5, 48, '#5a4e41');
+      p(186, 39, 5, 48, '#5a4e41');
+      if (event.kind === 'construction') {
+        p(140, 55, 24, 32, '#4d473b');
+        p(118, 45, 15, 12, '#e0bb7b');
+        p(170, 45, 12, 12, '#e0bb7b');
+      }
+    }
+  } else if (birth) {
+    p(88, 32, 76, 50, '#c3a27c');
+    p(83, 27, 86, 12, '#785d4a');
+    p(93, 44, 18, 18, '#e8d6a1');
+    p(111, 69, 37, 15, '#88654b');
+    p(114, 67, 31, 10, '#e3dbc0');
+  } else if (event.kind === 'pressure') {
+    p(91, 64, 58, 22, '#55483a');
+    p(96, 68, 48, 14, '#997f61');
+    p(103, 72, 34, 6, '#6c513a');
+  } else if (journey) {
     p(0, 77, 240, 6, '#a59b7a');
     p(0, 83, 240, 2, '#b8aa86');
   } else if (loss || memory) {
@@ -54,8 +86,13 @@ export function drawScene(c: CanvasRenderingContext2D, event: HistoryEvent): voi
     firstPose = 'offer';
     secondPose = 'calm';
   }
-  const x = target || loss || memory ? 27 : 84;
-  drawBeing(c, actor, x, 18, 3, 0, firstPose);
+  const x = birth ? 73 : target || loss || memory || work || event.kind === 'pressure' ? 22 : 84;
+  if (event.kind === 'death') {
+    // Empty ground and one extinguished candle: the deceased is no longer standing.
+    p(107, 51, 21, 5, '#d9c4a1');
+    p(94, 75, 4, 5, '#a6927b');
+    p(95, 71, 2, 4, '#64716d');
+  } else drawBeing(c, actor, x, birth ? 24 : 18, 3, 0, firstPose);
   if (target && !loss) drawBeing(c, target, 147, 18, 3, 0, secondPose);
   if (aid) {
     // The ration, rather than an abstract heart/cross, is the object of the decision.
@@ -63,9 +100,6 @@ export function drawScene(c: CanvasRenderingContext2D, event: HistoryEvent): voi
     p(foodX, 81, 15, 8, '#513f34');
     p(foodX + 1, 79, 13, 7, '#e9bc72');
     p(foodX + 6, 77, 4, 3, '#769a5b');
-  } else if (event.kind === 'birth') {
-    p(102, 78, 36, 7, '#8c6349');
-    p(105, 71, 30, 9, '#ecd8ac');
   } else if (event.kind === 'law') {
     p(173, 24, 4, 52, '#584c3b');
     p(

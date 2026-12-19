@@ -1,7 +1,7 @@
 import { alive, distanceSquared } from '../sim/genesis/model.js';
 import type { GenesisState, Point } from '../sim/genesis/model.js';
 import type { Village } from '../sim/genesis/economy.js';
-import { policyOf } from '../sim/genesis/society.js';
+import { policyOf, recentVillageLosses } from '../sim/genesis/society.js';
 import { px } from './genesis-art.js';
 
 const STYLES = {
@@ -24,6 +24,7 @@ export function settlementLook(s: GenesisState, v: Village) {
     policy: policyOf(v),
     completed,
     dead,
+    mourning: recentVillageLosses(s, v) > 0,
     crisis,
     abandoned: residents.length === 0 || v.abandoned !== null,
     population: residents.length,
@@ -63,6 +64,18 @@ export function paintSettlementGround(
   for (const b of v.buildings) {
     if (b.status !== 'complete' || b.kind === 'hearth' || b.kind === 'farm') continue;
     px(c, b.x - 31, b.y + 18, 62, 7, look.crisis ? '#947b66' : look.path);
+  }
+  if (look.mourning && !look.abandoned) {
+    // Low black pennants and memorial candles mark a lived loss, not generic poverty.
+    for (const dx of [-48, 48]) {
+      p(dx, -25, 3, 39, '#58504b');
+      p(dx + 3, -10, 15, 10, '#5a5064');
+      p(dx + 3, -10, 15, 2, '#b6a2b9');
+    }
+    for (let i = 0; i < Math.min(look.dead, 6); i++) {
+      p(-25 + i * 9, 27, 5, 7, '#d4c2a0');
+      p(-24 + i * 9, 24, 3, 3, '#f5c96c');
+    }
   }
   if (look.crisis) {
     // Empty baskets / dry furrows are not extra resources: they signal depleted stores.

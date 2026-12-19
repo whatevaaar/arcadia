@@ -17,6 +17,47 @@ import {
 } from './genesis-art.js';
 export { palette, drawPortrait };
 
+export interface MapLabel {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+export function placeMapLabel(
+  pos: Point,
+  w: number,
+  occupied: readonly MapLabel[],
+): MapLabel | undefined {
+  for (const [dx, dy] of [
+    [0, 18],
+    [0, 34],
+    [-w / 2 - 12, 12],
+    [w / 2 + 12, 12],
+    [0, -41],
+    [-w - 16, 18],
+    [w + 16, 18],
+  ] as const) {
+    const label = { x: pos.x - w / 2 + dx, y: pos.y + dy, w, h: 13 };
+    if (
+      label.x < 0 ||
+      label.y < 0 ||
+      label.x + w > WORLD_SIZE.x ||
+      label.y + label.h > WORLD_SIZE.y
+    )
+      continue;
+    if (
+      occupied.every(
+        (o) =>
+          label.x + w + 2 <= o.x ||
+          o.x + o.w + 2 <= label.x ||
+          label.y + label.h + 2 <= o.y ||
+          o.y + o.h + 2 <= label.y,
+      )
+    )
+      return label;
+  }
+  return undefined;
+}
 export class GenesisRenderer {
   private readonly ctx: CanvasRenderingContext2D;
   private terrain: HTMLCanvasElement | null = null;
@@ -140,6 +181,7 @@ export class GenesisRenderer {
       c.stroke();
       c.setLineDash([]);
     }
+    const labels: MapLabel[] = [];
     for (const village of state.economy.villages) {
       const look = settlementLook(state, village);
       paintSettlementGround(c, state, village);
@@ -164,8 +206,21 @@ export class GenesisRenderer {
       c.textAlign = 'center';
       c.fillStyle = '#252c2a';
       const label =
-        village.name + (look.abandoned ? ' · deshabitada' : look.crisis ? ' · escasez' : '');
+        village.name +
+        (look.abandoned
+          ? ' · deshabitada'
+          : look.mourning
+            ? ' · duelo'
+            : look.crisis
+              ? ' · escasez'
+              : '');
       const labelWidth = c.measureText(label).width;
+      labels.push({
+        x: village.x - labelWidth / 2 - 6,
+        y: village.y - 52,
+        w: labelWidth + 12,
+        h: 18,
+      });
       pix(
         c,
         village.x - labelWidth / 2 - 6,
@@ -219,13 +274,6 @@ export class GenesisRenderer {
         c.strokeRect(point.x - 9, point.y - 15, 18, 27);
       }
     }
-    const labels: { x: number; y: number; w: number }[] = [];
-    if (subject) {
-      const pos = this.positions.get(subject.id) ?? subject;
-      c.font = 'bold 12px system-ui';
-      const w = c.measureText(subject.name).width + 8;
-      labels.push({ x: pos.x - w / 2, y: pos.y + 18, w });
-    }
     for (const b of [...state.beings]
       .filter(alive)
       .sort(
@@ -270,21 +318,37 @@ export class GenesisRenderer {
         pix(c, pos.x - 11, pos.y + 13, 22, 3, '#5c3d36');
         pix(c, pos.x - 11, pos.y + 13, (22 * b.health) / 100, 3, '#e68261');
       }
+    }
+    const byPriority = state.beings
+      .filter(alive)
+      .sort(
+        (a, b) =>
+          Number(b.id === selected) - Number(a.id === selected) ||
+          Number(b.health < 45) - Number(a.health < 45) ||
+          a.id - b.id,
+      );
+    for (const b of byPriority) {
+      const pos = this.positions.get(b.id) ?? b;
+      const selectedBeing = b.id === selected;
       const important = selectedBeing || b.health < 45;
       if (!important && this.zoom < 1.55) continue;
       c.font = selectedBeing ? 'bold 12px system-ui' : '10px system-ui';
       const w = c.measureText(b.name).width + 8;
-      const label = { x: pos.x - w / 2, y: pos.y + 18, w };
-      if (
-        !selectedBeing &&
-        labels.some((l) => Math.abs(l.y - label.y) < 13 && l.x < label.x + w && label.x < l.x + l.w)
-      )
-        continue;
+      const label = placeMapLabel(pos, w, labels);
+      if (!label) continue;
       labels.push(label);
-      pix(c, label.x, label.y, w, 13, selectedBeing ? '#f7e3ae' : '#f1e6d2');
+      if (label.y !== pos.y + 18 || label.x !== pos.x - w / 2) {
+        c.strokeStyle = '#ead8a5';
+        c.lineWidth = 1;
+        c.beginPath();
+        c.moveTo(pos.x, pos.y + 15);
+        c.lineTo(label.x + label.w / 2, label.y + 6);
+        c.stroke();
+      }
+      pix(c, label.x, label.y, w, label.h, selectedBeing ? '#f7e3ae' : '#f1e6d2');
       c.fillStyle = '#2f3130';
       c.textAlign = 'center';
-      c.fillText(b.name, pos.x, label.y + 10);
+      c.fillText(b.name, label.x + w / 2, label.y + 10);
       if (important && b.intention) {
         const glyph =
           b.health < 45

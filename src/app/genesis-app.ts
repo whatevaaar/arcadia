@@ -6,7 +6,7 @@ import {
   buildingOrder,
   policyVotes,
   roleOf,
-  townStage,
+  villageCondition,
 } from '../sim/genesis/society.js';
 import { lifeStage, STAGE, caregiver } from '../sim/genesis/family.js';
 import {
@@ -559,7 +559,7 @@ export class GenesisApp {
         panel.dataset.risk = risk.status;
         panel.append(
           el('strong', '', v.name),
-          el('small', '', townStage(v) + ' · ' + POLICIES[policyOf(v)]),
+          el('small', '', villageCondition(this.state, v) + ' · ' + POLICIES[policyOf(v)]),
           ...(v.charter
             ? [
                 this.button('Norma: ' + POLICY_EFFECT[policyOf(v)], () => {
