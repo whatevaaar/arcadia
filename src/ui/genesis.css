@@ -1,3 +1,16 @@
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #18251e;
+}
+#app {
+  width: 100%;
+  height: 100dvh;
+}
 .genesis {
   --g-bg: #18251e;
   --g-border: #35473b;
@@ -59,8 +72,7 @@
   flex-wrap: wrap;
   margin-left: auto;
 }
-.g-button,
-.g-legacy {
+.g-button {
   color: var(--g-cream);
   border: 1px solid #50604c;
   border-radius: 4px;
@@ -294,8 +306,7 @@
   .g-controls {
     gap: 4px;
   }
-  .g-button,
-  .g-legacy {
+  .g-button {
     padding: 5px 7px;
   }
   .g-clock {
