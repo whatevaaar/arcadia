@@ -1,0 +1,19 @@
+import { alive, DAY_TICKS, bound } from './model.js';
+import type { GenesisState } from './model.js';
+import { die } from './world.js';
+
+/** World time advances independently of observer activity. */
+export function stepWorld(state: GenesisState): void {
+  state.tick++;
+  for (const b of state.beings.filter(alive)) {
+    if (state.tick % DAY_TICKS === 0) b.age++;
+    if (state.tick % 30 === 0) {
+      b.hunger = bound(b.hunger + 2);
+      if (b.hunger >= 100) {
+        b.health = bound(b.health - 3);
+        if (b.health === 0) die(state, b, 'starvation');
+      }
+    }
+    if (b.age >= 110) die(state, b, 'age');
+  }
+}
