@@ -48,6 +48,8 @@ export interface Being extends Point {
   energy: number;
   health: number;
   mood: number;
+  social: number;
+  lastSocial: number;
   food: number;
   memories: Memory[];
   relationships: Relationship[];

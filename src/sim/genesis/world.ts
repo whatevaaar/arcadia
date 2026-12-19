@@ -81,6 +81,8 @@ export function birth(state: GenesisState, point: Point, parents: readonly Being
     energy: rng.nextInt(55, 95),
     health: 100,
     mood: 65,
+    social: rng.nextInt(40, 75),
+    lastSocial: -240,
     food: 2,
     memories: [],
     relationships: [],
@@ -204,6 +206,10 @@ export function loadWorld(raw: string): GenesisState {
     )
   ) {
     throw new Error('Corrupt historical references');
+  }
+  for (const b of state.beings) {
+    b.social ??= 50;
+    b.lastSocial ??= -240;
   }
   return state;
 }
