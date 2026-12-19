@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { layoutBeings, landscape } from '../src/render/genesis-art.js';
 import { createWorld, worldDigest } from '../src/sim/genesis/world.js';
 import { distanceSquared, DAY_TICKS } from '../src/sim/genesis/model.js';
@@ -127,4 +127,115 @@ it('keeps depopulation visually distinguishable from a prosperous village after 
   expect(look.crisis).toBe(false);
   expect(look.mourning).toBe(false);
   expect(look.recovering).toBe(true);
+});
+
+it('all map passes are read-only and exercise canvas drawing against a deterministic world', async () => {
+  const { GenesisRenderer } = await import('../src/render/genesis-renderer.js');
+  const draw = vi.fn();
+  const ctx = new Proxy(
+    { measureText: (text: string) => ({ width: text.length * 6 }) },
+    {
+      get(target, prop) {
+        return Reflect.get(target, prop) ?? draw;
+      },
+    },
+  );
+  const makeCanvas = () => ({
+    width: 0,
+    height: 0,
+    getContext: () => ctx,
+    getBoundingClientRect: () => ({ width: 960, height: 640, left: 0, top: 0 }),
+  });
+  vi.stubGlobal('window', { devicePixelRatio: 1 });
+  vi.stubGlobal('document', { createElement: makeCanvas });
+  try {
+    const state = createWorld('render-readonly', 8);
+    const before = worldDigest(state);
+    const renderer = new GenesisRenderer(makeCanvas() as unknown as HTMLCanvasElement);
+    renderer.setZoom(2);
+    renderer.render(state, 1, true);
+    renderer.render(state, 2, false, state.economy.villages[0]);
+    expect(draw.mock.calls.length).toBeGreaterThan(100);
+    expect(worldDigest(state)).toBe(before);
+    expect(renderer.getZoom()).toBe(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('draws distinct historical scenes for the event families and details', async () => {
+  const { drawScene } = await import('../src/render/genesis-scenes.js');
+  const { record } = await import('../src/sim/genesis/history.js');
+  const s = createWorld('scene-matrix', 2);
+  const base = record(s, 'help', s.beings[0]!, s.beings[1]!, 'food');
+  const calls: unknown[] = [];
+  const context = {
+    fillStyle: '',
+    fillRect(...args: number[]) {
+      calls.push([this.fillStyle, ...args]);
+    },
+  } as unknown as CanvasRenderingContext2D;
+  const cases = [
+    ['birth', 'child'],
+    ['death', 'age'],
+    ['mourning', 'memory'],
+    ['argument', 'values'],
+    ['pressure', 'food'],
+    ['forecast', 'frost'],
+    ['departure', 'travel'],
+    ['settled', 'migration'],
+    ['help', 'food'],
+    ['refusal', 'last-ration'],
+    ['observer-ration', 'food'],
+    ['reconciliation', 'repair'],
+    ['foundation', 'farm'],
+    ['construction', 'farm'],
+    ['foundation', 'hall'],
+    ['construction', 'hall'],
+    ['faith', 'remembrance'],
+    ['law', 'reserve'],
+    ['law', 'memory'],
+    ['law', 'commons'],
+  ] as const;
+  const signatures = cases.map(([kind, detail]) => {
+    calls.length = 0;
+    drawScene(context, { ...base, kind, detail });
+    expect(calls.length).toBeGreaterThan(20);
+    return JSON.stringify(calls);
+  });
+  expect(new Set(signatures).size).toBeGreaterThan(10);
+});
+
+it('renders every building kind, ruin, construction and winter palette', async () => {
+  const { paintBuilding } = await import('../src/render/genesis-art.js');
+  const s = createWorld('buildings', 8);
+  const village = s.economy.villages[0]!;
+  const building = village.buildings[0]!;
+  const calls: unknown[] = [];
+  const context = {
+    fillStyle: '',
+    fillRect(...args: number[]) {
+      calls.push([this.fillStyle, ...args]);
+    },
+  } as unknown as CanvasRenderingContext2D;
+  const kinds = ['hearth', 'farm', 'granary', 'shelter', 'hall', 'workshop'] as const;
+  const signatures = kinds.map((kind) => {
+    calls.length = 0;
+    paintBuilding(context, s, village, { ...building, kind });
+    return JSON.stringify(calls);
+  });
+  expect(new Set(signatures).size).toBe(kinds.length);
+  s.tick = DAY_TICKS * 21;
+  for (const kind of kinds)
+    for (const status of ['complete', 'planned', 'ruined'] as const) {
+      calls.length = 0;
+      paintBuilding(
+        context,
+        s,
+        village,
+        { ...building, kind, status, labor: 2, required: 4 },
+        { roof: '#ffeecc', trim: '#ddddcc', crisis: true, abandoned: true, recovering: true },
+      );
+      expect(calls.length).toBeGreaterThan(3);
+    }
 });
