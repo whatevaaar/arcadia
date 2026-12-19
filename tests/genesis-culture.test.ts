@@ -73,3 +73,24 @@ describe('culture from lived history', () => {
     expect(s.history.at(-1)?.causes).toContain(e.id);
   });
 });
+
+it('a schism requires repeated observable dissent, then creates a different rule', () => {
+  const s = createWorld('schism', 3),
+    a = s.beings[0]!,
+    b = s.beings[1]!,
+    c = s.beings[2]!;
+  for (const p of [a, b, c]) Object.assign(p, { x: 480, y: 320, trait: 'steadfast', hunger: 65 });
+  const event = record(s, 'construction', a, null, 'granary');
+  const i = foundInstitution(s, a, 'keepers', event)!;
+  s.economy.villages[0]!.food = 2;
+  onStoreWithdrawal(s, b);
+  onStoreWithdrawal(s, c);
+  expect(s.culture.institutions).toHaveLength(1);
+  onStoreWithdrawal(s, b);
+  onStoreWithdrawal(s, c);
+  const reform = s.culture.institutions.find((f) => f.parent === i.id)!;
+  expect(reform.creed).toBe('open-hand');
+  expect(reform.membership).toEqual([b.id, c.id]);
+  expect(i.membership).toEqual([a.id]);
+  expect(s.history.at(-1)?.kind).toBe('schism');
+});

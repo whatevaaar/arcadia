@@ -48,9 +48,18 @@ it('48 days across six worlds create unequal outcomes and actual food crises', a
     const s = createWorld(seed);
     for (let i = 0; i < 28800; i++) stepWorld(s);
     expect(s.director.threads.some((t) => t.kind === 'hunger')).toBe(true);
-    return s.beings.filter((b) => b.died === null).length;
+    return {
+      founders: s.beings.filter((b) => b.died === null && b.parents.length === 0).length,
+      population: s.beings.filter((b) => b.died === null).length,
+      villages: s.economy.villages.length,
+      trade: s.civilization.agreements.filter((a) => a.status === 'fulfilled').length,
+    };
   });
-  expect(new Set(results).size).toBeGreaterThan(2);
-  expect(Math.min(...results)).toBeGreaterThan(0);
-  expect(Math.max(...results)).toBeLessThan(16);
+  const founders = results.map((r) => r.founders);
+  expect(new Set(founders).size).toBeGreaterThan(2);
+  expect(Math.min(...founders)).toBeGreaterThan(0);
+  expect(Math.min(...founders)).toBeLessThan(12);
+  expect(Math.max(...founders)).toBe(16);
+  expect(new Set(results.map((r) => r.villages)).size).toBeGreaterThan(1);
+  expect(results.some((r) => r.population > 16 && r.trade > 0)).toBe(true);
 });

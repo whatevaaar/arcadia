@@ -1,3 +1,4 @@
+import type { Civilization } from './civilization.js';
 import type { Culture } from './culture.js';
 import type { Director } from './stories.js';
 import type { Economy } from './economy.js';
@@ -20,7 +21,9 @@ export type Action =
   | 'chop'
   | 'deposit'
   | 'build'
-  | 'ritual';
+  | 'ritual'
+  | 'migrate'
+  | 'trade';
 export type Cause = 'age' | 'starvation' | 'injury';
 export type EventKind =
   | 'birth'
@@ -41,7 +44,16 @@ export type EventKind =
   | 'taboo'
   | 'apostasy'
   | 'succession'
-  | 'conversion';
+  | 'goal'
+  | 'schism'
+  | 'conversion'
+  | 'departure'
+  | 'settled'
+  | 'migration'
+  | 'agreement'
+  | 'trade'
+  | 'breach'
+  | 'council';
 export interface Point {
   x: number;
   y: number;
@@ -85,6 +97,9 @@ export interface Being extends Point {
   social: number;
   lastSocial: number;
   lastRitual: number;
+  lastBirth: number;
+  harvestSkill: number;
+  explored: number[];
   food: number;
   wood: number;
   home: number;
@@ -113,6 +128,7 @@ export interface GenesisState {
   economy: Economy;
   director: Director;
   culture: Culture;
+  civilization: Civilization;
 }
 export const alive = (being: Being): boolean => being.died === null;
 export const bound = (value: number, min = 0, max = 100): number =>

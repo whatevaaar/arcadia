@@ -12,6 +12,7 @@ export interface Institution {
   founder: number;
   leader: number | null;
   origin: number;
+  parent?: number;
   membership: number[];
   formed: number;
   lastRitual: number;
@@ -162,7 +163,37 @@ export function onStoreWithdrawal(s: GenesisState, b: Being): void {
     r.resentment = bound(r.resentment + 20);
     r.trust = bound(r.trust - 15);
   }
-  if (c.dissent.includes(b.id) && b.trait === 'bold') {
+  const violations = s.history.filter(
+    (e) => e.kind === 'taboo' && e.actor === b.id && e.causes.includes(c.origin),
+  );
+  const dissenters = s.beings.filter(
+    (p) =>
+      alive(p) &&
+      c.membership.includes(p.id) &&
+      c.dissent.includes(p.id) &&
+      s.history.filter((e) => e.kind === 'taboo' && e.actor === p.id && e.causes.includes(c.origin))
+        .length >= 2,
+  );
+  if (dissenters.length >= 2 && !s.culture.institutions.some((i) => i.parent === c.id)) {
+    const origin = record(s, 'schism', b, null, c.creed, [e.id, c.origin]);
+    const reform: Institution = {
+      id: s.culture.nextId++,
+      name: 'Mano Disidente',
+      creed: 'open-hand',
+      village: c.village,
+      founder: b.id,
+      leader: b.id,
+      origin: origin.id,
+      parent: c.id,
+      membership: dissenters.map((p) => p.id),
+      formed: s.tick,
+      lastRitual: s.tick,
+      dissent: [],
+      marker: { x: c.marker.x + 14, y: c.marker.y + 18 },
+    };
+    c.membership = c.membership.filter((id) => !reform.membership.includes(id));
+    s.culture.institutions.push(reform);
+  } else if (violations.length >= 2 && b.trait === 'bold') {
     c.membership = c.membership.filter((id) => id !== b.id);
     record(s, 'apostasy', b, null, c.creed, [e.id]);
   }

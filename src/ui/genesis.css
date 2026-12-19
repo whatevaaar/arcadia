@@ -352,3 +352,35 @@
 .g-thread small {
   color: #d8c095;
 }
+.g-village {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  max-height: 132px;
+  flex-shrink: 0;
+}
+.g-village-panel {
+  min-width: 230px;
+  flex: 1;
+  border-right: 1px solid #c0b494;
+  gap: 6px;
+  align-content: flex-start;
+}
+.g-village-panel .g-button {
+  background: #e9e1c8;
+  color: #2f4338;
+  border-color: #a6a087;
+  padding: 3px 5px;
+  font-size: 10px !important;
+}
+.g-village-panel .g-button:hover {
+  background: #c6c6a6;
+}
+.g-timeline {
+  padding: 8px;
+  color: #ead6a7;
+  font-size: 12px;
+}
+.g-timeline summary {
+  cursor: pointer;
+}
