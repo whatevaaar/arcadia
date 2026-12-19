@@ -267,6 +267,9 @@ export function loadWorld(raw: string): GenesisState {
   state.civilization ??= newCivilization();
   for (const b of state.beings) {
     b.person ??= makePersonhood(state.seed, b.id, b);
+    b.person.guard ??= 25;
+    if (!Number.isFinite(b.person.guard) || b.person.guard < 0 || b.person.guard > 100)
+      throw new Error('Invalid disposition');
     b.wood ??= 0;
     b.home ??= 1;
     b.lastRitual ??= 0;

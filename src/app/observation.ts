@@ -38,6 +38,9 @@ export function sceneMoments(
               'goal',
               'help',
               'argument',
+              'refusal',
+              'reconciliation',
+              'change',
               'departure',
             ].includes(e.kind))),
     )

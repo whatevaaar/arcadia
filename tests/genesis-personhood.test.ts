@@ -79,3 +79,38 @@ it('spring frost is forecast before a genuine resource loss, with a mild alterna
   advanceEconomy(s);
   expect(berry.amount).toBe(amount - 3);
 });
+
+it('a fearful person refuses a costly promise, leaves a causal grievance, and can repair it only once', () => {
+  const s = createWorld('refusal', 2);
+  const [a, b] = s.beings;
+  Object.assign(a!, { x: 100, y: 100, food: 1, hunger: 64, energy: 80 });
+  Object.assign(b!, { x: 110, y: 100, hunger: 90, food: 0, mood: 60, energy: 90 });
+  relationship(a!, b!.id).affection = 35;
+  relationship(b!, a!.id).affection = 65;
+  a!.person.guard = 80;
+  b!.person.guard = 10;
+  s.tick = 120;
+  advancePersonhood(s, a!);
+  const decision = chooseIntention(s, a!);
+  expect(decision.kind).toBe('refuse');
+  completeIntention(s, a!, decision);
+  expect(a!.food).toBe(1);
+  expect(b!.hunger).toBe(90);
+  const refusal = s.history.find((e) => e.kind === 'refusal')!;
+  expect(refusal.causes).toContain(a!.person.promise);
+  expect(b!.person.guard).toBe(28);
+  s.tick += DAY_TICKS;
+  b!.hunger = 5;
+  a!.hunger = 5;
+  const repair = {
+    kind: 'reconcile' as const,
+    target: a!.id,
+    point: a!,
+    remaining: 0,
+    reason: 'repair',
+  };
+  completeIntention(s, b!, repair);
+  expect(s.history.find((e) => e.kind === 'reconciliation')?.causes).toContain(refusal.id);
+  completeIntention(s, b!, repair);
+  expect(s.history.filter((e) => e.kind === 'reconciliation')).toHaveLength(1);
+});

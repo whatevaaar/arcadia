@@ -1,9 +1,15 @@
 // Individual intentions survive multiple ticks. The action target, duration and
 // reason are authoritative data; the renderer does not invent personality.
-import { personalIntention, personalCompletion, constrainMood } from './personhood.js';
+import {
+  personalIntention,
+  personalCompletion,
+  constrainMood,
+  grievance,
+  learn,
+} from './personhood.js';
 import { Rng } from '../../engine/prng.js';
 import { sqrt } from '../../engine/sim-math.js';
-import { alive, bound, distanceSquared } from './model.js';
+import { alive, bound, distanceSquared, DAY_TICKS } from './model.js';
 import type { Action, Being, GenesisState, Intention, Point } from './model.js';
 import { relationship, WORLD_SIZE } from './world.js';
 import { completeTravel, travelIntention } from './civilization.js';
@@ -33,7 +39,8 @@ export function chooseIntention(state: GenesisState, b: Being): Intention {
   const rng = Rng.fromSeed(`${state.seed}/intention/${state.tick}/${b.id}`);
   const others = state.beings.filter((a) => alive(a) && a.id !== b.id);
   const personal = personalIntention(state, b, others);
-  if (personal?.reason === 'promise' || personal?.reason === 'sacrifice') return personal;
+  if (personal && ['promise', 'sacrifice', 'protect-self'].includes(personal.reason))
+    return personal;
   if (b.hunger >= 58) return foodIntention(state, b);
   if (b.energy <= 21) return make('rest', b, 130, 'tired');
   const child = nearest(
@@ -59,9 +66,19 @@ export function chooseIntention(state: GenesisState, b: Being): Intention {
   }
   const rival = nearest(
     b,
-    others.filter((a) => (b.relationships.find((r) => r.other === a.id)?.resentment ?? 0) > 18),
+    others.filter(
+      (a) =>
+        (b.relationships.find((r) => r.other === a.id)?.resentment ?? 0) > 18 &&
+        grievance(state, b, a) !== undefined,
+    ),
   );
-  if (ready && rival && b.trait === 'bold') return make('argue', rival, 65, 'grudge', rival);
+  if (ready && rival) {
+    const r = b.relationships.find((r) => r.other === rival.id)!;
+    if (r.affection > 30 && b.person.guard < 60 && b.mood > 40)
+      return make('reconcile', rival, 85, 'repair', rival);
+    if (b.trait === 'bold' || b.person.guard >= 60)
+      return make('argue', rival, 65, 'grudge', rival);
+  }
   const friend = [...others].sort((a, c) => {
     const interest = (o: Being) => {
       const rel = b.relationships.find((r) => r.other === o.id);
@@ -139,7 +156,33 @@ export function completeIntention(state: GenesisState, b: Being, intent: Intenti
   const rel = relationship(b, target.id),
     back = relationship(target, b.id);
   const context = [...new Set([...latestEvent(state, b.id), ...latestEvent(state, target.id)])];
-  if (intent.kind === 'share' && b.food > 0 && target.hunger > 35) {
+  if (intent.kind === 'refuse') {
+    if (
+      b.food !== 1 ||
+      b.hunger < 48 ||
+      target.hunger < 75 ||
+      (b.person.lastDilemma >= 0 && state.tick - b.person.lastDilemma < DAY_TICKS * 3)
+    )
+      return;
+    const e = record(
+      state,
+      'refusal',
+      b,
+      target,
+      'last-ration',
+      [
+        ...relevantHungerCause(state, target),
+        ...(b.person.promise === null ? [] : [b.person.promise]),
+      ],
+      context,
+    );
+    b.person.lastDilemma = state.tick;
+    back.trust = bound(back.trust - 15);
+    back.resentment = bound(back.resentment + 25);
+    target.mood = bound(target.mood - 12);
+    target.memories.push({ event: e.id, about: b.id, feeling: -35 });
+    learn(state, target, 18, e.id);
+  } else if (intent.kind === 'share' && b.food > 0 && target.hunger > 35) {
     const costly =
       b.food === 1 && b.hunger >= 48 && (intent.reason === 'sacrifice' || intent.reason === 'oath');
     b.food--;
@@ -162,19 +205,35 @@ export function completeIntention(state: GenesisState, b: Being, intent: Intenti
     }
     target.memories.push({ event: e.id, about: b.id, feeling: 35 });
     b.memories.push({ event: e.id, about: target.id, feeling: 12 });
+    if (back.trust <= 70) learn(state, target, -5, e.id);
   } else if (intent.kind === 'comfort') {
     target.mood = bound(target.mood + 22);
     back.trust = bound(back.trust + 14);
     rel.affection = bound(rel.affection + 10);
     const e = record(state, 'help', b, target, 'comfort', [], context);
     target.memories.push({ event: e.id, about: b.id, feeling: 25 });
+  } else if (intent.kind === 'reconcile') {
+    const cause = grievance(state, b, target);
+    if (cause === undefined || b.energy < 15) return;
+    b.energy = bound(b.energy - 10);
+    rel.resentment = bound(rel.resentment - 25);
+    back.resentment = bound(back.resentment - 15);
+    rel.trust = bound(rel.trust + 12);
+    back.trust = bound(back.trust + 8);
+    const e = record(state, 'reconciliation', b, target, 'repair', [cause], context);
+    learn(state, b, -12, e.id);
+    learn(state, target, -6, e.id);
   } else if (intent.kind === 'argue') {
-    rel.resentment = bound(rel.resentment + 12);
+    const cause = grievance(state, b, target);
+    if (cause === undefined) return;
+    rel.resentment = bound(rel.resentment - 12);
     back.resentment = bound(back.resentment + 18);
     back.trust = bound(back.trust - 8);
     target.mood = bound(target.mood - 16);
-    const e = record(state, 'argument', b, target, 'grudge', [], context);
-    target.memories.push({ event: e.id, about: b.id, feeling: -25 });
+    const e = record(state, 'argument', b, target, 'grudge', [cause], context);
+    // A confrontation cannot recursively become a new grievance in an endless loop.
+    target.memories.push({ event: e.id, about: b.id, feeling: -15 });
+    learn(state, target, 10, e.id);
   } else if (intent.kind === 'play') {
     // Different dispositions can turn an encounter into friction, but a strong
     // established friendship makes the same encounter much safer.
@@ -184,6 +243,7 @@ export function completeIntention(state: GenesisState, b: Being, intent: Intenti
       b.mood = bound(b.mood - 12);
       const e = record(state, 'argument', target, b, 'rejected', [], context);
       b.memories.push({ event: e.id, about: target.id, feeling: -18 });
+      learn(state, b, 8, e.id);
     } else {
       const wasFriend = rel.affection >= 30;
       rel.affection = bound(rel.affection + 12);

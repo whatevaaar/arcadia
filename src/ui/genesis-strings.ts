@@ -20,6 +20,8 @@ export const ACTION: Record<Action, string> = {
   play: 'Juega',
   comfort: 'Consuela',
   argue: 'Discute',
+  refuse: 'Se niega a compartir',
+  reconcile: 'Intenta reconciliarse',
   eat: 'Come',
   chop: 'Recoge leña',
   deposit: 'Lleva provisiones',
@@ -33,7 +35,9 @@ const REASONS: Record<string, string> = {
   tired: 'Necesita recuperar fuerzas',
   cares: 'Alguien necesita ayuda',
   provide: 'Quiere cuidar a su comunidad',
-  grudge: 'Guarda un resentimiento',
+  grudge: 'Guarda un resentimiento por un hecho concreto',
+  repair: 'Quiere reparar la relación',
+  'protect-self': 'Teme quedarse sin su última ración',
   lonely: 'Busca compañía',
   gather: 'Busca alimento',
   discover: 'Quiere descubrir algo nuevo',
@@ -81,7 +85,15 @@ export function eventText(s: GenesisState, e: HistoryEvent): string {
     case 'help':
       return e.detail === 'food' ? `${a} compartió su comida con ${b}.` : `${a} consoló a ${b}.`;
     case 'argument':
-      return `${a} y ${b} discutieron.`;
+      return e.detail === 'rejected'
+        ? `${a} rechazó la compañía de ${b}.`
+        : `${a} reprochó a ${b} una ofensa anterior.`;
+    case 'refusal':
+      return `${a} decidió guardar su última ración en vez de alimentar a ${b}.`;
+    case 'reconciliation':
+      return `${a} y ${b} intentaron dejar atrás su rencor.`;
+    case 'change':
+      return `${a} ${e.detail === 'guarded' ? 'empezó a desconfiar' : e.detail === 'open' ? 'aprendió a confiar' : 'se volvió más prudente'}.`;
     case 'play':
       return `${a} pasó un rato jugando con ${b}.`;
     case 'foundation':
