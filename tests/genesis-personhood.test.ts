@@ -114,3 +114,38 @@ it('a fearful person refuses a costly promise, leaves a causal grievance, and ca
   completeIntention(s, b!, repair);
   expect(s.history.filter((e) => e.kind === 'reconciliation')).toHaveLength(1);
 });
+
+it('habits select distinct downtime activities, with real comfort and a cooldown', async () => {
+  const { personalIntention, personalCompletion } =
+    await import('../src/sim/genesis/personhood.js');
+  const { beingPose } = await import('../src/render/genesis-art.js');
+  const s = createWorld('routine', 3);
+  const [a, b, c] = s.beings;
+  Object.assign(a!, { hunger: 10, energy: 90, mood: 40, lastSocial: -600 });
+  relationship(a!, c!.id).affection = 50;
+  for (const friend of [b!, c!]) Object.assign(friend, { hunger: 20, energy: 80 });
+  const expected = [
+    ['hearth', 'hearth-moment', 'warm'],
+    ['solitude', 'quiet-moment', 'quiet'],
+    ['company', 'company-moment', 'play'],
+    ['craft', 'craft-moment', 'craft'],
+  ] as const;
+  s.tick = DAY_TICKS * 3;
+  a!.person.anchor = { x: a!.x + 70, y: a!.y };
+  for (const [habit, reason, pose] of expected) {
+    a!.person.habit = habit;
+    a!.person.lastVisit = -DAY_TICKS;
+    a!.mood = 40;
+    const intent = personalIntention(s, a!, [b!, c!])!;
+    expect(intent.reason).toBe(reason);
+    expect(beingPose({ ...a!, intention: intent })).toBe(pose);
+    if (habit === 'company') expect(intent.target).toBe(c!.id);
+    personalCompletion(s, a!, intent);
+    expect(a!.mood).toBe(48);
+    expect(personalIntention(s, a!, [b!, c!])).toBeNull();
+  }
+  a!.person.lastVisit = -DAY_TICKS;
+  a!.hunger = 90;
+  expect(personalIntention(s, a!, [b!, c!])).toBeNull();
+  expect(chooseIntention(s, a!).reason).not.toContain('-moment');
+});

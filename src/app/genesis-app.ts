@@ -32,7 +32,14 @@ import { alive, DAY_TICKS } from '../sim/genesis/model.js';
 import type { Being, BeingId, GenesisState, HistoryEvent } from '../sim/genesis/model.js';
 import { buildWorldUrl, generateSeedFromEntropy } from './seed.js';
 import { GenesisRenderer, drawPortrait, palette } from '../render/genesis-renderer.js';
-import { ACTION, GOAL, TRAIT, reasonLabel, eventText, BUILDING } from '../ui/genesis-strings.js';
+import {
+  actionLabel,
+  GOAL,
+  TRAIT,
+  reasonLabel,
+  eventText,
+  BUILDING,
+} from '../ui/genesis-strings.js';
 import { faith, OATHS } from '../sim/genesis/culture.js';
 import { capacity, season } from '../sim/genesis/economy.js';
 import type { SpeedStep } from '../engine/time.js';
@@ -491,7 +498,7 @@ export class GenesisApp {
                     : b.hunger >= 72
                       ? 'Hambre'
                       : b.intention
-                        ? ACTION[b.intention.kind]
+                        ? actionLabel(b.intention)
                         : 'En calma'),
               () => {
                 this.select(id);
@@ -708,7 +715,7 @@ export class GenesisApp {
           'g-action',
           alive(b)
             ? b.intention
-              ? ACTION[b.intention.kind] +
+              ? actionLabel(b.intention) +
                 (b.intention.target !== null
                   ? ' con ' +
                     (this.state.beings.find((other) => other.id === b.intention?.target)?.name ??
