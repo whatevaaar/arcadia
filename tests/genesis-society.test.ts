@@ -116,3 +116,18 @@ it('an early founder consensus changes the first investment before a religion do
     { policy: 'mutual-aid', first: 'farm' },
   ]);
 });
+
+it('does not call a post-famine ghost town consolidated simply because food returns', async () => {
+  const { villageCondition } = await import('../src/sim/genesis/society.js');
+  const { die } = await import('../src/sim/genesis/world.js');
+  const s = createWorld('after-famine', 8);
+  const v = s.economy.villages[0]!;
+  s.tick = DAY_TICKS;
+  for (const b of s.beings.slice(0, 6)) die(s, b, 'starvation');
+  s.tick += DAY_TICKS * 12;
+  v.food = 68;
+  expect(villageCondition(s, v)).toBe('Aldea en reconstrucción');
+  die(s, s.beings[6]!, 'age');
+  s.tick += DAY_TICKS * 8;
+  expect(villageCondition(s, v)).toBe('Último habitante');
+});

@@ -182,7 +182,10 @@ export function chooseIntention(state: GenesisState, b: Being): Intention {
     );
     return make('rest', shelter ?? b, 95, 'tired');
   }
-  if (personal && ['quiet-moment', 'hearth-moment', 'grief', 'refuge'].includes(personal.reason))
+  if (
+    personal &&
+    ['quiet-moment', 'hearth-moment', 'grief', 'refuge', 'memorial'].includes(personal.reason)
+  )
     return personal;
   const task = b.age >= 12 ? workIntention(state, b) : null;
   if (task && (b.age >= 18 || !['build', 'chop'].includes(task.kind))) return task;

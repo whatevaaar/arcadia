@@ -25,6 +25,7 @@ import {
   meaningfulMemories,
   disposition,
   keepsakeLabel,
+  rememberedLosses,
 } from '../sim/genesis/personhood.js';
 import {
   eventWeight,
@@ -845,7 +846,9 @@ export class GenesisApp {
       if (attachment)
         this.detail.append(
           this.button(
-            'Promesa: cuidar a ' + attachment.name + (alive(attachment) ? '' : ' †'),
+            (alive(attachment) ? 'Promesa: cuidar a ' : 'Promesa inconclusa: ') +
+              attachment.name +
+              (alive(attachment) ? '' : ' †'),
             () => this.select(attachment.id),
           ),
         );
@@ -860,6 +863,12 @@ export class GenesisApp {
                 .join(', '),
           ),
         );
+      const losses = rememberedLosses(this.state, b);
+      if (losses.length && !b.person.grief.length) {
+        this.detail.append(el('h3', '', 'Siempre en su memoria'));
+        for (const lost of losses)
+          this.detail.append(this.button(lost.name + ' †', () => this.select(lost.id)));
+      }
       const meters = el('div', 'g-meters');
       for (const [name, value] of [
         ['Ánimo', b.mood],
