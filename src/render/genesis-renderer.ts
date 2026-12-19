@@ -2,6 +2,7 @@
 import { Rng } from '../engine/prng.js';
 import { alive, DAY_TICKS, distanceSquared } from '../sim/genesis/model.js';
 import type { Being, BeingId, GenesisState, Point } from '../sim/genesis/model.js';
+import { faith } from '../sim/genesis/culture.js';
 import { season } from '../sim/genesis/economy.js';
 import { WORLD_SIZE } from '../sim/genesis/world.js';
 
@@ -274,6 +275,23 @@ export class GenesisRenderer {
       c.fillStyle = '#263e2a';
       c.fillText(village.name, village.x, village.y - 38);
     }
+    for (const i of state.culture.institutions) {
+      const { x, y } = i.marker;
+      pix(c, x - 8, y + 5, 16, 5, '#53594a');
+      if (i.creed === 'open-hand') {
+        pix(c, x - 5, y - 14, 3, 21, '#846445');
+        pix(c, x - 2, y - 14, 13, 10, '#c67563');
+        pix(c, x + 2, y - 11, 6, 3, '#f7dbac');
+      } else if (i.creed === 'keepers') {
+        pix(c, x - 7, y - 7, 14, 14, '#aa9563');
+        pix(c, x - 3, y - 14, 7, 15, '#dbc987');
+        pix(c, x - 1, y - 10, 3, 6, '#6d6145');
+      } else {
+        pix(c, x - 5, y - 13, 10, 21, '#8a8f8c');
+        pix(c, x - 3, y - 11, 6, 13, '#bdc2bb');
+        pix(c, x - 1, y - 3, 2, 3, '#655c75');
+      }
+    }
     for (const b of [...state.beings].filter(alive).sort((a, b) => a.y - b.y)) {
       const selectedBeing = b.id === selected;
       if (selectedBeing) {
@@ -285,6 +303,16 @@ export class GenesisRenderer {
       }
       const moving = b.intention && distanceSquared(b, b.intention.point) > 14 ** 2;
       drawPortrait(c, b, b.x - 16, b.y - 20, 2, moving ? Math.floor(state.tick / 7) % 2 : 0);
+      const creed = faith(state, b)?.creed;
+      if (creed)
+        pix(
+          c,
+          b.x + 10,
+          b.y - 2,
+          5,
+          5,
+          creed === 'open-hand' ? '#c67563' : creed === 'keepers' ? '#e5cc86' : '#a5a7d2',
+        );
       if (b.intention && (!moving || selectedBeing)) {
         const symbol = {
           rest: 'z',
@@ -298,6 +326,7 @@ export class GenesisRenderer {
           chop: '/',
           deposit: '▣',
           build: '‡',
+          ritual: '✦',
         }[b.intention.kind];
         if (symbol) {
           pix(c, b.x - 8, b.y - 31, 16, 12, '#f4e7cc');

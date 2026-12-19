@@ -1,5 +1,6 @@
 import { alive, DAY_TICKS, bound } from './model.js';
 import type { GenesisState } from './model.js';
+import { advanceCulture } from './culture.js';
 import { advanceStories } from './stories.js';
 import { die } from './world.js';
 import { advanceEconomy, home } from './economy.js';
@@ -31,4 +32,5 @@ export function stepWorld(state: GenesisState): void {
     if (b.age >= 110) die(state, b, 'age');
   }
   advanceStories(state);
+  advanceCulture(state);
 }

@@ -8,6 +8,7 @@ import { GENESIS_RULESET, rulesetUrl } from './ruleset.js';
 import { generateSeedFromEntropy } from './seed.js';
 import { GenesisRenderer, drawPortrait, palette } from '../render/genesis-renderer.js';
 import { ACTION, GOAL, TRAIT, reasonLabel, eventText, BUILDING } from '../ui/genesis-strings.js';
+import { faith, OATHS } from '../sim/genesis/culture.js';
 import { capacity, season } from '../sim/genesis/economy.js';
 import type { SpeedStep } from '../engine/time.js';
 import '../ui/genesis.css';
@@ -310,6 +311,25 @@ export class GenesisApp {
         meters.append(line);
       }
       this.detail.append(meters, el('p', 'g-muted', `Lleva ${b.food} comida · ${b.wood} madera`));
+      const institution = faith(this.state, b);
+      if (institution) {
+        this.detail.append(
+          el('h3', '', institution.name),
+          el('p', 'g-muted', OATHS[institution.creed]),
+          el(
+            'p',
+            'g-memory',
+            `Miembros vivos: ${this.state.beings.filter((b) => alive(b) && institution.membership.includes(b.id)).length}`,
+          ),
+        );
+        const origin = this.state.history.find((e) => e.id === institution.origin);
+        if (origin)
+          this.detail.append(
+            this.button('Origen: ' + eventText(this.state, origin), () =>
+              this.select(origin.actor),
+            ),
+          );
+      }
       if (b.relationships.length) {
         this.detail.append(el('h3', '', 'Sus vínculos'));
         for (const rel of [...b.relationships]

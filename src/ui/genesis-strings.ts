@@ -1,3 +1,5 @@
+import { CREEDS } from '../sim/genesis/culture.js';
+import type { Creed } from '../sim/genesis/culture.js';
 import type { Action, GenesisState, HistoryEvent, Trait, Goal } from '../sim/genesis/model.js';
 export const TRAIT: Record<Trait, string> = {
   kind: 'Bondadoso',
@@ -22,6 +24,7 @@ export const ACTION: Record<Action, string> = {
   chop: 'Recoge leña',
   deposit: 'Lleva provisiones',
   build: 'Construye',
+  ritual: 'Hace un ritual',
 };
 const REASONS: Record<string, string> = {
   hungry: 'Tiene hambre',
@@ -38,6 +41,8 @@ const REASONS: Record<string, string> = {
   supply: 'Abastece el almacén',
   wood: 'Busca madera',
   build: 'Trabaja en una obra colectiva',
+  oath: 'Respeta su voto',
+  remember: 'Honra a quienes ya no están',
 };
 export function reasonLabel(reason: string): string {
   return REASONS[reason] ?? 'Sigue su instinto';
@@ -74,6 +79,18 @@ export function eventText(s: GenesisState, e: HistoryEvent): string {
       return `${a} tiene hambre y no encuentra reservas.`;
     case 'recovery':
       return `${a} consiguió alimentarse de nuevo.`;
+    case 'faith':
+      return `${a} fundó ${CREEDS[e.detail as Creed]} tras lo ocurrido.`;
+    case 'ritual':
+      return `${a} realizó un rito de recuerdo.`;
+    case 'taboo':
+      return `${a} tomó una ración reservada, rompiendo un voto.`;
+    case 'apostasy':
+      return `${a} abandonó ${CREEDS[e.detail as Creed]}.`;
+    case 'succession':
+      return `${a} asumió el liderazgo de ${CREEDS[e.detail as Creed]}.`;
+    case 'conversion':
+      return `${a} aprendió de ${b} la tradición de ${CREEDS[e.detail as Creed]}.`;
     case 'discovery':
       return `${a} hizo un descubrimiento.`;
   }

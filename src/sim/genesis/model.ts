@@ -1,3 +1,4 @@
+import type { Culture } from './culture.js';
 import type { Director } from './stories.js';
 import type { Economy } from './economy.js';
 // Second Genesis — persistent domain state. No ECS slot is a historical identity.
@@ -18,7 +19,8 @@ export type Action =
   | 'eat'
   | 'chop'
   | 'deposit'
-  | 'build';
+  | 'build'
+  | 'ritual';
 export type Cause = 'age' | 'starvation' | 'injury';
 export type EventKind =
   | 'birth'
@@ -33,7 +35,13 @@ export type EventKind =
   | 'construction'
   | 'forecast'
   | 'pressure'
-  | 'recovery';
+  | 'recovery'
+  | 'faith'
+  | 'ritual'
+  | 'taboo'
+  | 'apostasy'
+  | 'succession'
+  | 'conversion';
 export interface Point {
   x: number;
   y: number;
@@ -76,6 +84,7 @@ export interface Being extends Point {
   mood: number;
   social: number;
   lastSocial: number;
+  lastRitual: number;
   food: number;
   wood: number;
   home: number;
@@ -103,6 +112,7 @@ export interface GenesisState {
   history: HistoryEvent[];
   economy: Economy;
   director: Director;
+  culture: Culture;
 }
 export const alive = (being: Being): boolean => being.died === null;
 export const bound = (value: number, min = 0, max = 100): number =>
