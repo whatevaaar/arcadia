@@ -1,4 +1,5 @@
 import { policyOf } from '../sim/genesis/society.js';
+import { settlementLook, paintSettlementGround, graveLayout } from './genesis-settlement-art.js';
 // Original pixel-sprite and meadow renderer for Second Genesis. Reads state only.
 import { alive, DAY_TICKS, distanceSquared } from '../sim/genesis/model.js';
 import type { BeingId, GenesisState, Point } from '../sim/genesis/model.js';
@@ -140,8 +141,10 @@ export class GenesisRenderer {
       c.setLineDash([]);
     }
     for (const village of state.economy.villages) {
-      c.strokeStyle = village.abandoned !== null ? '#9d8f70' : '#c3ae7c';
-      c.lineWidth = 12;
+      const look = settlementLook(state, village);
+      paintSettlementGround(c, state, village);
+      c.strokeStyle = look.abandoned ? '#9d8f70' : look.crisis ? '#9e8063' : look.path;
+      c.lineWidth = look.paved ? 15 : 7;
       c.lineCap = 'round';
       for (const b of village.buildings) {
         c.beginPath();
@@ -155,14 +158,22 @@ export class GenesisRenderer {
           c.lineWidth = 2;
           c.strokeRect(b.x - 35, b.y - 42, 70, 66);
         }
-        paintBuilding(c, state, village, b);
+        paintBuilding(c, state, village, b, look);
       }
       c.font = 'bold 13px system-ui';
       c.textAlign = 'center';
       c.fillStyle = '#252c2a';
-      const label = village.name + (village.abandoned !== null ? ' · deshabitada' : '');
+      const label =
+        village.name + (look.abandoned ? ' · deshabitada' : look.crisis ? ' · escasez' : '');
       const labelWidth = c.measureText(label).width;
-      pix(c, village.x - labelWidth / 2 - 6, village.y - 52, labelWidth + 12, 18, '#f4e4be');
+      pix(
+        c,
+        village.x - labelWidth / 2 - 6,
+        village.y - 52,
+        labelWidth + 12,
+        18,
+        look.crisis ? '#e9b395' : '#f4e4be',
+      );
       const charter = policyOf(village);
       if (charter !== 'commons')
         pix(
@@ -178,7 +189,10 @@ export class GenesisRenderer {
     }
     for (const i of state.culture.institutions) {
       const { x, y } = i.marker;
-      pix(c, x - 8, y + 5, 16, 5, '#53594a');
+      pix(c, x - 13, y + 5, 26, 6, '#53594a');
+      pix(c, x - 10, y + 1, 20, 5, '#b9ad8b');
+      pix(c, x - 11, y - 17, 3, 19, '#756851');
+      pix(c, x + 8, y - 17, 3, 19, '#756851');
       if (i.creed === 'open-hand') {
         pix(c, x - 5, y - 14, 3, 21, '#846445');
         pix(c, x - 2, y - 14, 13, 10, '#c67563');
@@ -194,10 +208,16 @@ export class GenesisRenderer {
       }
     }
     // A ruin and a memorial are distinct from a living settlement.
-    for (const b of state.beings.filter((b) => !alive(b))) {
-      pix(c, b.x - 6, b.y + 3, 12, 4, '#544f4666');
-      pix(c, b.x - 3, b.y - 5, 6, 10, '#d2c5a5');
-      pix(c, b.x - 2, b.y - 3, 4, 2, '#7b7569');
+    for (const [id, point] of graveLayout(state)) {
+      const b = state.beings.find((b) => b.id === id)!;
+      pix(c, point.x - 8, point.y + 4, 16, 6, '#544f4666');
+      pix(c, point.x - 5, point.y - 9, 10, 13, '#d2c5a5');
+      pix(c, point.x - 3, point.y - 12, 6, 3, '#e8dfc9');
+      pix(c, point.x - 2, point.y - 6, 4, 3, palette(b));
+      if (selected === id) {
+        c.strokeStyle = '#fff0bd';
+        c.strokeRect(point.x - 9, point.y - 15, 18, 27);
+      }
     }
     const labels: { x: number; y: number; w: number }[] = [];
     if (subject) {

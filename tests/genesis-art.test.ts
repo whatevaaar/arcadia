@@ -46,3 +46,34 @@ it('uses different stable silhouettes and action-dependent poses without mutatin
   expect(art(b, 1)).not.toEqual(art(b, 0));
   expect(worldDigest(s)).toBe(before);
 });
+
+it('shows charter changes, prosperity, crisis and individual memorials from facts without modifying the world', async () => {
+  const { settlementLook, graveLayout } = await import('../src/render/genesis-settlement-art.js');
+  const { die } = await import('../src/sim/genesis/world.js');
+  const s = createWorld('place', 4);
+  const v = s.economy.villages[0]!;
+  const looks = ['commons', 'reserve', 'mutual-aid', 'memory'].map((policy) => {
+    v.charter = {
+      policy: policy as 'commons' | 'reserve' | 'mutual-aid' | 'memory',
+      since: 0,
+      event: 1,
+    };
+    return settlementLook(s, v).roof;
+  });
+  expect(new Set(looks).size).toBe(4);
+  expect(settlementLook(s, v).crisis).toBe(false);
+  v.food = 0;
+  s.beings.forEach((b) => {
+    b.food = 0;
+    b.x = 480;
+    b.y = 320;
+  });
+  expect(settlementLook(s, v).crisis).toBe(true);
+  s.beings.forEach((b) => die(s, b, 'age'));
+  const before = worldDigest(s);
+  const graves = graveLayout(s);
+  expect(graves.size).toBe(4);
+  expect(new Set([...graves.values()].map((p) => JSON.stringify(p))).size).toBe(4);
+  expect(settlementLook(s, v).abandoned).toBe(true);
+  expect(worldDigest(s)).toBe(before);
+});
