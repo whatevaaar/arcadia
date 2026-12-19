@@ -41,6 +41,10 @@ export function sceneMoments(
               'refusal',
               'reconciliation',
               'change',
+              'coming-of-age',
+              'adoption',
+              'mentorship',
+              'separation',
               'departure',
             ].includes(e.kind))),
     )

@@ -98,10 +98,14 @@ export function advancePersonhood(s: GenesisState, b: Being): void {
   b.person.grief = b.person.grief.filter((g) => g.until > s.tick);
   if (s.tick % 120 === 0) {
     const relationship = [...b.relationships]
-      .filter((r) => r.affection >= 30 && s.beings.some((o) => o.id === r.other && alive(o)))
+      .filter(
+        (r) =>
+          r.affection >= 30 &&
+          s.beings.some((o) => o.id === r.other && alive(o) && o.age >= 18 && o.home === b.home),
+      )
       .sort((a, c) => c.affection + c.trust - a.affection - a.trust || a.other - c.other)[0];
     // Attachments survive separation; bereavement cannot immediately be replaced.
-    if (b.person.attachment === null && relationship) {
+    if (b.age >= 18 && b.person.attachment === null && relationship) {
       b.person.attachment = relationship.other;
       const other = s.beings.find((o) => o.id === relationship.other)!;
       b.person.promise = record(s, 'commitment', b, other, 'stay').id;
@@ -119,6 +123,8 @@ export function rememberLoss(
 ): void {
   const close =
     b.parents.includes(dead.id) ||
+    b.guardian === dead.id ||
+    dead.guardian === b.id ||
     dead.parents.includes(b.id) ||
     b.person.attachment === dead.id ||
     affection >= 35;
@@ -130,8 +136,9 @@ export function rememberLoss(
   constrainMood(b);
 }
 export function personalIntention(s: GenesisState, b: Being, others: Being[]): Intention | null {
+  if (b.age < 18) return null;
   const person = b.person;
-  const tied = others.find((o) => o.id === person.attachment);
+  const tied = others.find((o) => o.id === person.attachment && o.home === b.home);
   const ready = s.tick - b.lastSocial >= 180;
   // A loved one can outweigh self-interest, at real cost, but not when death is imminent.
   if (ready && tied && tied.hunger >= 75 && b.food > 0 && b.hunger < 75 && b.energy > 25) {

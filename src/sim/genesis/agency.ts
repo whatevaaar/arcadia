@@ -1,3 +1,4 @@
+import { caregiver } from './family.js';
 // Individual intentions survive multiple ticks. The action target, duration and
 // reason are authoritative data; the renderer does not invent personality.
 import {
@@ -17,7 +18,7 @@ import { culturalIntention, performRitual } from './culture.js';
 import { relevantHungerCause } from './stories.js';
 import { latestEvent, record } from './history.js';
 
-import { completeWork, foodIntention, workIntention, home } from './economy.js';
+import { completeWork, foodIntention, workIntention, home, nearestSite } from './economy.js';
 
 function make(
   kind: Action,
@@ -38,20 +39,43 @@ function nearest(b: Being, candidates: readonly Being[]): Being | undefined {
 export function chooseIntention(state: GenesisState, b: Being): Intention {
   const rng = Rng.fromSeed(`${state.seed}/intention/${state.tick}/${b.id}`);
   const others = state.beings.filter((a) => alive(a) && a.id !== b.id);
+  if (b.age < 12) {
+    const guardian = caregiver(state, b);
+    if (b.hunger >= 58 && (b.food > 0 || b.age >= 4)) return foodIntention(state, b);
+    if (
+      guardian &&
+      (b.age < 4 || b.energy < 45 || b.hunger >= 58 || distanceSquared(b, guardian) > 55 ** 2)
+    )
+      return make('rest', guardian, 70, 'dependent', guardian);
+    const playmate = nearest(
+      b,
+      others.filter((a) => a.home === b.home && a.age >= 4 && a.age < 18),
+    );
+    if (playmate && b.age >= 4 && b.energy >= 35 && state.tick - b.lastSocial >= 180)
+      return make('play', playmate, 70, 'childhood', playmate);
+    return make('rest', home(state, b) ?? b, 65, 'dependent');
+  }
+  const dependent =
+    b.age >= 18
+      ? nearest(
+          b,
+          others.filter((a) => a.age < 12 && caregiver(state, a)?.id === b.id && a.hunger > 52),
+        )
+      : undefined;
+  if (dependent && b.hunger < 75 && b.energy > 25) {
+    if (b.food > 0) return make('share', dependent, 35, 'child', dependent);
+    const food = nearestSite(state, b, 'food');
+    if (food && b.hunger < 58)
+      return { ...make('forage', food, 45, 'care-provision'), object: food.id };
+  }
   const personal = personalIntention(state, b, others);
   if (personal && ['promise', 'sacrifice', 'protect-self'].includes(personal.reason))
     return personal;
   if (b.hunger >= 58) return foodIntention(state, b);
   if (b.energy <= 21) return make('rest', b, 130, 'tired');
-  const child = nearest(
-    b,
-    others.filter((a) => a.age < 12 && a.parents.includes(b.id) && a.hunger > 52),
-  );
-  if (child && b.food > 0 && b.hunger < 58 && state.tick - b.lastSocial >= 120)
-    return make('share', child, 40, 'child', child);
-  const travel = travelIntention(state, b);
+  const travel = b.age >= 18 ? travelIntention(state, b) : null;
   if (travel) return travel;
-  const ritual = culturalIntention(state, b);
+  const ritual = b.age >= 18 ? culturalIntention(state, b) : null;
   if (ritual) return ritual;
   const ready = state.tick - b.lastSocial >= 180;
   const needy = nearest(
@@ -111,7 +135,7 @@ export function chooseIntention(state: GenesisState, b: Being): Intention {
   }
   if (personal && b.person.habit !== 'craft') return personal;
   const task = b.age >= 12 ? workIntention(state, b) : null;
-  if (task) return task;
+  if (task && (b.age >= 18 || !['build', 'chop'].includes(task.kind))) return task;
   return make(
     'wander',
     {
@@ -123,9 +147,19 @@ export function chooseIntention(state: GenesisState, b: Being): Intention {
   );
 }
 
+function ageAllows(b: Being, intent: Intention): boolean {
+  if (b.age < 4) return ['rest', 'eat'].includes(intent.kind);
+  if (b.age < 12) return ['rest', 'eat', 'play', 'forage'].includes(intent.kind);
+  if (b.age < 18)
+    return !['build', 'chop', 'ritual', 'migrate', 'trade', 'refuse', 'reconcile'].includes(
+      intent.kind,
+    );
+  return true;
+}
 export function completeIntention(state: GenesisState, b: Being, intent: Intention): void {
   const target = state.beings.find((a) => a.id === intent.target && alive(a));
   personalCompletion(state, b, intent);
+  if (!ageAllows(b, intent)) return;
   if (intent.kind === 'rest') {
     b.energy = bound(b.energy + 42);
     b.mood = bound(b.mood + 3);
@@ -275,6 +309,7 @@ export function advanceIntentions(state: GenesisState): void {
   for (const b of state.beings.filter(alive)) {
     if (
       b.intention === null ||
+      !ageAllows(b, b.intention) ||
       (b.hunger >= 90 && !['forage', 'eat', 'rest'].includes(b.intention.kind))
     )
       b.intention = chooseIntention(state, b);
@@ -290,8 +325,8 @@ export function advanceIntentions(state: GenesisState): void {
       const dx = intent.point.x - b.x,
         dy = intent.point.y - b.y;
       const distance = sqrt(dx * dx + dy * dy);
-      b.x += (dx / distance) * Math.min(1.45, distance);
-      b.y += (dy / distance) * Math.min(1.45, distance);
+      b.x += (dx / distance) * Math.min(b.age < 4 ? 1.2 : b.age >= 80 ? 1.1 : 1.45, distance);
+      b.y += (dy / distance) * Math.min(b.age < 4 ? 1.2 : b.age >= 80 ? 1.1 : 1.45, distance);
     } else {
       intent.remaining--;
       if (intent.remaining <= 0) {

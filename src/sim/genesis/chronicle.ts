@@ -6,6 +6,10 @@ import { drought, springFrost } from './stories.js';
 
 export function eventWeight(e: HistoryEvent): number {
   switch (e.kind) {
+    case 'adoption':
+    case 'coming-of-age':
+    case 'mentorship':
+    case 'separation':
     case 'refusal':
     case 'reconciliation':
     case 'change':

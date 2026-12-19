@@ -39,6 +39,10 @@ export function drawBeing(
   s: number,
   frame = 0,
 ): void {
+  const size = b.age < 4 ? 0.54 : b.age < 12 ? 0.72 : b.age < 18 ? 0.88 : 1;
+  x += 12 * s * (1 - size);
+  y += 22 * s * (1 - size);
+  s *= size;
   const [base, light, shade, cloth] = COLORS[b.hue % 8] ?? COLORS[0];
   const p = (a: number, z: number, w: number, h: number, t: string) =>
     px(c, x + a * s, y + z * s, w * s, h * s, t);

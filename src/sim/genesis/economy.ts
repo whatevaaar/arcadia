@@ -331,7 +331,9 @@ export function advanceEconomy(state: GenesisState): void {
     const project = PROJECTS.find(
       (p) => !v.buildings.some((b) => b.kind === p.kind && b.status !== 'ruined'),
     );
-    const builder = members.find((b) => b.goal === 'provide' || b.trait === 'steadfast');
+    const builder = members.find(
+      (b) => b.age >= 18 && (b.goal === 'provide' || b.trait === 'steadfast'),
+    );
     if (!project || !builder || v.wood < project.wood) continue;
     v.wood -= project.wood;
     const event = record(state, 'foundation', builder, null, project.kind);

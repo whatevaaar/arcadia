@@ -1,0 +1,45 @@
+import { expect, it } from 'vitest';
+import { birth, createWorld, die, saveWorld, loadWorld } from '../src/sim/genesis/world.js';
+import { advanceFamily, ageOneDay, caregiver, canLeaveFamily } from '../src/sim/genesis/family.js';
+import { chooseIntention, completeIntention } from '../src/sim/genesis/agency.js';
+import { advancePersonhood } from '../src/sim/genesis/personhood.js';
+import { DAY_TICKS } from '../src/sim/genesis/model.js';
+
+it('infants depend on carers, who spend a ration; orphaning produces an adoptive relationship', () => {
+  const s = createWorld('carer', 3);
+  const [a, b, c] = s.beings;
+  const child = birth(s, a!, [a!.id, b!.id]);
+  Object.assign(child, { hunger: 80, food: 0 });
+  Object.assign(a!, { hunger: 10, food: 2, energy: 90 });
+  Object.assign(b!, { hunger: 30 });
+  expect(chooseIntention(s, child).kind).toBe('rest');
+  const care = chooseIntention(s, a!);
+  expect(care.reason).toBe('child');
+  completeIntention(s, a!, care);
+  expect(a!.food).toBe(1);
+  expect(child.hunger).toBe(40);
+  s.tick = 120;
+  advancePersonhood(s, child);
+  expect(child.person.promise).toBeNull();
+  expect(canLeaveFamily(s, [a!])).toBe(true);
+  expect(canLeaveFamily(s, [a!, b!])).toBe(false);
+  die(s, a!, 'age');
+  die(s, b!, 'age');
+  advanceFamily(s, child);
+  expect(caregiver(s, child)?.id).toBe(c!.id);
+  expect(s.history.find((e) => e.kind === 'adoption')?.causes.length).toBe(2);
+  expect(loadWorld(saveWorld(s)).beings.find((b) => b.id === child.id)?.guardian).toBe(c!.id);
+});
+it('crossing an age boundary produces a persistent life milestone and actual inherited skill', () => {
+  const s = createWorld('learn', 1);
+  const parent = s.beings[0]!;
+  parent.harvestSkill = 16;
+  const child = birth(s, parent, [parent.id]);
+  child.age = 11;
+  s.tick = DAY_TICKS;
+  ageOneDay(s, child);
+  expect(child.age).toBe(12);
+  expect(child.harvestSkill).toBe(8);
+  expect(s.history.at(-1)?.kind).toBe('mentorship');
+  expect(s.history.at(-1)?.causes).toContain(s.history.at(-2)?.id);
+});
