@@ -65,6 +65,15 @@ jobs:
       - name: Production build
         run: npm run build
 
+      - name: Benchmark active Genesis
+        run: npm run genesis:baseline --silent > genesis-benchmark.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: genesis-benchmark
+          path: genesis-benchmark.json
+          if-no-files-found: error
+
   # Slow regressions: heavy headless-sim determinism/homeostasis suite.
   # Runs nightly (schedule) and on demand (workflow_dispatch) — not on push/PR.
   slow-regressions:

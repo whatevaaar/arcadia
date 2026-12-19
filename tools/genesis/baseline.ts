@@ -1,28 +1,34 @@
-// Run with: npm run genesis:baseline. Wall-clock timing is measurement only.
-import { LivingWorld } from '../../src/sim/living-world.js';
-import { FIXED_DT } from '../../src/engine/time.js';
+// Active Second Genesis benchmark. Wall clock is measurement only, never state.
 import { performance } from 'node:perf_hooks';
+import { createWorld, loadWorld, saveWorld, worldDigest } from '../../src/sim/genesis/world.js';
+import { stepWorld } from '../../src/sim/genesis/life.js';
+import { alive, DAY_TICKS } from '../../src/sim/genesis/model.js';
 
-const seeds = ['ogfbmuitc2hr', 'river', 'winter', 'embers', 'meadow', 'stone'];
-const ticks = 600;
-const rows = seeds.map((seed) => {
-  const world = new LivingWorld(seed);
-  const start = performance.now();
-  for (let i = 0; i < ticks; i++) world.update(FIXED_DT);
-  const milliseconds = performance.now() - start;
-  const model = world.projectReadModel();
-  const events: Record<string, number> = {};
-  for (const event of world.eventLog.recent()) events[event.kind] = (events[event.kind] ?? 0) + 1;
-  return {
-    seed,
-    ticks,
-    hash: world.hash(),
-    population: model.population,
-    clans: model.clanCount,
-    faiths: model.ideologyCount,
-    realms: model.polityCount,
-    recentEvents: events,
-    millisecondsPerTick: Math.round((milliseconds / ticks) * 100) / 100,
-  };
+const rows = ['ogfbmuitc2hr', 'abc', 'mild'].flatMap((seed) => {
+  const state = createWorld(seed, 8);
+  return [30, 90, 180].map((day) => {
+    const start = performance.now();
+    const before = state.tick;
+    while (state.tick < day * DAY_TICKS) stepWorld(state);
+    const elapsed = performance.now() - start;
+    const raw = saveWorld(state);
+    const hash = worldDigest(state);
+    const restoreStart = performance.now();
+    const restored = loadWorld(raw);
+    const restoreMs = performance.now() - restoreStart;
+    if (worldDigest(restored) !== hash) throw new Error('Checkpoint drift: ' + seed);
+    return {
+      seed,
+      day,
+      ticks: state.tick,
+      hash,
+      events: state.history.length,
+      population: state.beings.filter(alive).length,
+      historicalPopulation: state.beings.length,
+      checkpointBytes: Buffer.byteLength(raw),
+      millisecondsPerTick: elapsed / (state.tick - before),
+      restoreMs,
+    };
+  });
 });
-console.log(JSON.stringify({ ruleset: 'v1', rows }, null, 2));
+process.stdout.write(JSON.stringify({ ruleset: 'genesis-v2', rows }, null, 2) + '\n');

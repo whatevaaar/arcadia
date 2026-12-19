@@ -29,7 +29,8 @@
     "test:coverage": "vitest run --project fast --coverage",
     "test:partition": "node tools/test-partition.js",
     "test:e2e": "playwright test",
-    "test:mutation": "node tools/quality/mutation-probes.js"
+    "test:mutation": "node tools/quality/mutation-probes.js",
+    "classic:baseline": "vite-node tools/genesis/classic-baseline.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

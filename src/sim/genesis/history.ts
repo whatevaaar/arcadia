@@ -25,6 +25,26 @@ function snapshot(b: Being): SceneSubject {
   };
 }
 
+/** History IDs are strictly increasing (record + checkpoint validation).
+ * Binary search avoids scanning old biographies on every simulation/observer tick. */
+function firstAfter(events: readonly HistoryEvent[], id: number): number {
+  let lo = 0,
+    hi = events.length;
+  while (lo < hi) {
+    const mid = lo + Math.floor((hi - lo) / 2);
+    if (events[mid]!.id <= id) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+export function historyAfter(events: readonly HistoryEvent[], id: number): HistoryEvent[] {
+  return events.slice(firstAfter(events, id));
+}
+export function eventById(events: readonly HistoryEvent[], id: EventId): HistoryEvent | undefined {
+  const candidate = events[firstAfter(events, id - 1)];
+  return candidate?.id === id ? candidate : undefined;
+}
+
 /** Store committed facts, not generated prose. A recent feed is just a projection. */
 export function record(
   state: GenesisState,
@@ -35,7 +55,7 @@ export function record(
   causes: readonly EventId[] = [],
   context: readonly EventId[] = [],
 ): HistoryEvent {
-  if ([...causes, ...context].some((id) => !state.history.some((event) => event.id === id))) {
+  if ([...causes, ...context].some((id) => !eventById(state.history, id))) {
     throw new Error('History cause must reference an existing event');
   }
   const event: HistoryEvent = {
