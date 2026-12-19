@@ -39,3 +39,16 @@ it('retains simultaneous deaths, prioritizes a watched death and snapshots the o
   b!.age += 30;
   expect(second.scene!.actor.age).toBe(original);
 });
+
+it('edits routine help, duplicate promises and mourning out of pauses, but keeps linked stakes', () => {
+  const s = createWorld('editor', 2);
+  const [a, b] = s.beings;
+  const first = record(s, 'commitment', a!, b!, 'protect');
+  record(s, 'commitment', b!, a!, 'protect');
+  record(s, 'help', a!, b!, 'food');
+  const risk = record(s, 'pressure', b!, null, 'hunger');
+  const rescue = record(s, 'help', a!, b!, 'food', [risk.id]);
+  const scenes = sceneMoments(s.history, 0, new Set([a!.id, b!.id]), true);
+  expect(scenes).toEqual([risk, rescue, first]);
+  expect(s.history.filter((e) => e.kind === 'help')).toHaveLength(2);
+});

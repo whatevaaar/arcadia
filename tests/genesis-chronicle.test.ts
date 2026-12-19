@@ -76,3 +76,16 @@ describe('the living chronicle', () => {
     expect(villageRisks(s)[0]?.status).toBe('abandoned');
   });
 });
+
+it('keeps reconciliation in a promise rather than hiding it in a separate rivalry', () => {
+  const s = createWorld('editor', 2);
+  const [a, b] = s.beings;
+  const promise = record(s, 'commitment', a!, b!, 'protect');
+  const refusal = record(s, 'refusal', a!, b!, 'food', [promise.id]);
+  const reconciliation = record(s, 'reconciliation', b!, a!, 'food', [refusal.id]);
+  s.tick = 60;
+  advanceStories(s);
+  const t = s.director.threads.find((t) => t.kind === 'promise')!;
+  expect(t.events).toEqual([promise.id, refusal.id, reconciliation.id]);
+  expect(t.outcome).toBe('reconciled');
+});

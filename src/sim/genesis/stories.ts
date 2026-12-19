@@ -200,7 +200,16 @@ export function advanceStories(state: GenesisState): void {
       }
       if (t.kind === 'promise') {
         if (t.state === 'loss') continue;
-        if (['sacrifice', 'refusal'].includes(e.kind) && e.causes.includes(t.events[0]!)) {
+        const samePair =
+          e.target !== null &&
+          [t.actor, t.target].includes(e.actor) &&
+          [t.actor, t.target].includes(e.target);
+        if (e.kind === 'reconciliation' && samePair) {
+          t.events.push(e.id);
+          t.state = 'resolved';
+          t.outcome = 'reconciled';
+          t.lastChecked = state.tick;
+        } else if (['sacrifice', 'refusal'].includes(e.kind) && e.causes.includes(t.events[0]!)) {
           t.events.push(e.id);
           t.state = 'choice';
           t.outcome = e.kind;
