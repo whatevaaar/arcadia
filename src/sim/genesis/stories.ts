@@ -5,7 +5,7 @@ import { record } from './history.js';
 
 export interface StoryThread {
   id: number;
-  kind: 'hunger' | 'rivalry' | 'construction' | 'migration' | 'exchange' | 'faith';
+  kind: 'hunger' | 'rivalry' | 'construction' | 'migration' | 'exchange' | 'faith' | 'promise';
   actor: number;
   target: number | null;
   village: number;
@@ -145,22 +145,26 @@ export function advanceStories(state: GenesisState): void {
   const events = state.history.filter((e) => e.id > d.lastEvent);
   for (const e of events) {
     d.lastEvent = e.id;
-    if (['foundation', 'departure', 'agreement', 'faith'].includes(e.kind)) {
+    if (['foundation', 'departure', 'agreement', 'faith', 'commitment'].includes(e.kind)) {
       const b = state.beings.find((b) => b.id === e.actor);
-      if (b)
-        open(
-          state,
+      const target = state.beings.find((b) => b.id === e.target) ?? null;
+      if (b) {
+        const kind =
           e.kind === 'departure'
             ? 'migration'
             : e.kind === 'agreement'
               ? 'exchange'
               : e.kind === 'faith'
                 ? 'faith'
-                : 'construction',
-          b,
-          null,
-          e,
-        );
+                : e.kind === 'commitment'
+                  ? 'promise'
+                  : 'construction';
+        const t = open(state, kind, b, kind === 'promise' ? target : null, e);
+        if (kind === 'faith' || kind === 'promise') {
+          t.state = 'resolved';
+          t.outcome = e.kind;
+        }
+      }
     }
     if (e.kind === 'argument' && e.target !== null) {
       const actor = state.beings.find((b) => b.id === e.actor),
@@ -178,20 +182,52 @@ export function advanceStories(state: GenesisState): void {
       )
         open(state, 'rivalry', actor, target, e);
     }
-    for (const t of d.threads.filter((t) => t.state === 'pressure' || t.state === 'choice')) {
-      if (
-        t.kind === 'faith' &&
-        e.causes.some(
-          (id) =>
-            t.events.includes(id) ||
-            state.history.find((f) => f.id === t.events[0])?.causes.includes(id),
-        ) &&
-        ['conversion', 'succession', 'apostasy', 'schism'].includes(e.kind)
-      ) {
-        t.events.push(e.id);
-        t.lastChecked = state.tick;
-        t.state = 'choice';
+    for (const t of d.threads) {
+      if (t.kind === 'faith') {
+        if (
+          e.causes.some(
+            (id) =>
+              t.events.includes(id) ||
+              state.history.find((f) => f.id === t.events[0])?.causes.includes(id),
+          ) &&
+          ['conversion', 'succession', 'apostasy', 'schism'].includes(e.kind)
+        ) {
+          t.events.push(e.id);
+          t.lastChecked = state.tick;
+          t.outcome = e.kind;
+        }
+        continue;
       }
+      if (t.kind === 'promise') {
+        if (t.state === 'loss') continue;
+        if (e.kind === 'sacrifice' && e.causes.includes(t.events[0]!)) {
+          t.events.push(e.id);
+          t.state = 'choice';
+          t.outcome = 'sacrifice';
+          t.lastChecked = state.tick;
+        } else if (e.kind === 'death' && (e.actor === t.actor || e.actor === t.target)) {
+          t.events.push(e.id);
+          t.state = 'loss';
+          t.outcome = 'death';
+          t.lastChecked = state.tick;
+        } else if (e.kind === 'pressure' && (e.actor === t.actor || e.actor === t.target)) {
+          t.events.push(e.id);
+          t.state = 'pressure';
+          t.outcome = 'hunger';
+          t.lastChecked = state.tick;
+        } else if (
+          e.kind === 'recovery' &&
+          (e.actor === t.actor || e.actor === t.target) &&
+          t.state !== 'resolved'
+        ) {
+          t.events.push(e.id);
+          t.state = 'resolved';
+          t.outcome = 'recovered';
+          t.lastChecked = state.tick;
+        }
+        continue;
+      }
+      if (t.state !== 'pressure' && t.state !== 'choice') continue;
       if (
         ((t.kind === 'migration' && e.kind === 'settled') ||
           (t.kind === 'exchange' && ['trade', 'breach'].includes(e.kind))) &&

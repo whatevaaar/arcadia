@@ -7,7 +7,9 @@ import { drought, springFrost } from './stories.js';
 export function eventWeight(e: HistoryEvent): number {
   switch (e.kind) {
     case 'mourning':
+      return 85;
     case 'sacrifice':
+      return 95;
     case 'death':
     case 'schism':
     case 'settled':
@@ -67,7 +69,13 @@ export function rankedThreads(
 ): StoryThread[] {
   const score = (t: StoryThread) =>
     (t.state === 'loss' ? 95 : t.state === 'pressure' || t.state === 'choice' ? 85 : 35) +
-    (t.kind === 'hunger' ? 20 : 0) +
+    (t.kind === 'hunger'
+      ? 20
+      : t.kind === 'promise' && t.events.length > 1
+        ? 25
+        : t.outcome === 'schism'
+          ? 25
+          : 0) +
     (focus.has(t.actor) || (t.target !== null && focus.has(t.target)) ? 30 : 0) -
     Math.min(55, ((s.tick - t.lastChecked) / DAY_TICKS) * 4);
   const threads = [...s.director.threads].sort((a, b) => score(b) - score(a) || b.id - a.id);

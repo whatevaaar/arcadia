@@ -784,6 +784,7 @@ export class GenesisApp {
           migration: 'Un nuevo hogar',
           exchange: 'Provisiones en camino',
           faith: 'Una tradición nace',
+          promise: 'Una promesa entre dos vidas',
         }[t.kind];
         panel.append(
           this.button(title + ' · ' + names, () => {
@@ -794,11 +795,17 @@ export class GenesisApp {
             'small',
             '',
             t.state === 'resolved'
-              ? 'Resuelta'
+              ? t.kind === 'promise'
+                ? 'Promesa viva'
+                : t.kind === 'faith'
+                  ? 'Tradición viva'
+                  : 'Resuelta'
               : t.state === 'loss'
                 ? 'Pérdida'
                 : t.state === 'choice'
-                  ? 'Recibió ayuda'
+                  ? t.kind === 'promise'
+                    ? 'Decisión con un costo'
+                    : 'Recibió ayuda'
                   : 'En desarrollo',
           ),
         );

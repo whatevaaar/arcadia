@@ -53,7 +53,7 @@ export function createWorld(seed: string, founders = 16): GenesisState {
     nextEventId: 1,
     beings: [],
     history: [],
-    economy: newEconomy(),
+    economy: newEconomy(founders),
     director: newDirector(),
     culture: newCulture(),
     civilization: newCivilization(),
@@ -255,6 +255,13 @@ export function loadWorld(raw: string): GenesisState {
     throw new Error('Corrupt historical references');
   }
   state.economy ??= newEconomy();
+  if (
+    state.economy.harvestScale !== undefined &&
+    (!Number.isFinite(state.economy.harvestScale) ||
+      state.economy.harvestScale < 0.5 ||
+      state.economy.harvestScale > 1)
+  )
+    throw new Error('Invalid harvest scale');
   state.director ??= newDirector();
   state.culture ??= newCulture();
   state.civilization ??= newCivilization();

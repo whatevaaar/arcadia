@@ -38,3 +38,13 @@ not supported. Keep historical baselines in Git.
 - Subjective success still requires a production playtest: recall three
   inhabitants, retell a causal arc, feel tension before a loss, and want to
   continue watching. Test counts do not prove engagement.
+
+## Phase 12 — calibration after integration
+
+The eight-founder production cast had no deaths in any of eight simulated
+49-day runs before resource calibration. That is not a desirable guarantee.
+Scale starting harvests and natural food regrowth for smaller founding populations,
+without forcing death or changing seeds with 12+ founders. Preserve the prior
+resource rules in existing checkpoints. Track the actual production cast across
+seeds: possibility of loss **and** sustainable growth, real sacrifice, deterministic
+save/load. Keep a commitment, its paid cost and eventual loss in a shared arc.
