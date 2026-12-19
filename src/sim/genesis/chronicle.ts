@@ -1,0 +1,117 @@
+// A read-only narrative projection. The director privileges changes, never invents a fact.
+import { alive, DAY_TICKS } from './model.js';
+import type { GenesisState, HistoryEvent, BeingId } from './model.js';
+import type { StoryThread } from './stories.js';
+import { drought } from './stories.js';
+
+export function eventWeight(e: HistoryEvent): number {
+  switch (e.kind) {
+    case 'death':
+    case 'schism':
+    case 'settled':
+      return 100;
+    case 'forecast':
+    case 'pressure':
+    case 'birth':
+      return e.detail === 'founder' ? 0 : 85;
+    case 'faith':
+    case 'departure':
+    case 'apostasy':
+    case 'breach':
+      return 80;
+    case 'recovery':
+    case 'trade':
+    case 'construction':
+    case 'argument':
+      return 70;
+    case 'conversion':
+    case 'bond':
+    case 'taboo':
+    case 'succession':
+      return 55;
+    case 'discovery':
+      return e.detail === 'irrigation' ? 75 : 15;
+    case 'help':
+      return e.causes.length && e.context !== undefined ? 65 : 20;
+    case 'injury':
+      return 80;
+    default:
+      return 10;
+  }
+}
+export const isMilestone = (e: HistoryEvent): boolean => eventWeight(e) >= 70;
+
+export function rankedHistory(
+  s: GenesisState,
+  focus: ReadonlySet<BeingId> = new Set(),
+  limit = 16,
+): HistoryEvent[] {
+  const score = (e: HistoryEvent) =>
+    eventWeight(e) +
+    (focus.has(e.actor) || (e.target !== null && focus.has(e.target)) ? 22 : 0) -
+    Math.min(35, ((s.tick - e.tick) / DAY_TICKS) * 2);
+  return s.history
+    .filter((e) => eventWeight(e) >= 50)
+    .sort((a, b) => score(b) - score(a) || b.id - a.id)
+    .slice(0, limit)
+    .sort((a, b) => b.id - a.id);
+}
+
+export function rankedThreads(
+  s: GenesisState,
+  focus: ReadonlySet<BeingId> = new Set(),
+  limit = 4,
+): StoryThread[] {
+  const score = (t: StoryThread) =>
+    (t.state === 'loss' ? 95 : t.state === 'pressure' || t.state === 'choice' ? 85 : 35) +
+    (t.kind === 'hunger' ? 20 : 0) +
+    (focus.has(t.actor) || (t.target !== null && focus.has(t.target)) ? 30 : 0) -
+    Math.min(55, ((s.tick - t.lastChecked) / DAY_TICKS) * 4);
+  const threads = [...s.director.threads].sort((a, b) => score(b) - score(a) || b.id - a.id);
+  const actors = new Set<number>();
+  const result: StoryThread[] = [];
+  for (const t of threads) {
+    if (actors.has(t.actor)) continue;
+    result.push(t);
+    actors.add(t.actor);
+    if (result.length >= limit) break;
+  }
+  return result;
+}
+
+export interface VillageRisk {
+  village: number;
+  population: number;
+  food: number;
+  status: 'safe' | 'watch' | 'critical' | 'abandoned';
+  forecastDays: number | null;
+}
+export function villageRisks(s: GenesisState): VillageRisk[] {
+  const day = Math.floor(s.tick / DAY_TICKS) % 24;
+  const impending = drought(s) && day >= 7 && day < 12 ? 12 - day : null;
+  return s.economy.villages.map((v) => {
+    const members = s.beings.filter((b) => alive(b) && b.home === v.id);
+    const food = v.food + members.reduce((n, b) => n + b.food, 0);
+    const hungry = members.filter((b) => b.hunger >= 72).length;
+    return {
+      village: v.id,
+      population: members.length,
+      food,
+      forecastDays: impending,
+      status:
+        members.length === 0
+          ? 'abandoned'
+          : food < members.length || hungry > members.length / 3
+            ? 'critical'
+            : food < 2 * members.length || impending !== null
+              ? 'watch'
+              : 'safe',
+    };
+  });
+}
+
+/** Events with a grounded link to a previous fact. Legacy links are only historical context. */
+export function verifiedCauses(s: GenesisState, event: HistoryEvent): HistoryEvent[] {
+  if (event.context === undefined) return [];
+  return s.history.filter((e) => event.causes.includes(e.id));
+}

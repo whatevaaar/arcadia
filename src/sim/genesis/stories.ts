@@ -5,7 +5,7 @@ import { record } from './history.js';
 
 export interface StoryThread {
   id: number;
-  kind: 'hunger' | 'rivalry' | 'construction';
+  kind: 'hunger' | 'rivalry' | 'construction' | 'migration' | 'exchange' | 'faith';
   actor: number;
   target: number | null;
   village: number;
@@ -45,7 +45,14 @@ export function relevantHungerCause(state: GenesisState, target: Being): number[
       t.actor === target.id &&
       (t.state === 'pressure' || t.state === 'choice'),
   );
-  return t ? [t.events[0]!] : [];
+  return t
+    ? [
+        ([...t.events]
+          .reverse()
+          .find((id) => state.history.find((e) => e.id === id)?.kind === 'pressure') ??
+          t.events[0])!,
+      ]
+    : [];
 }
 function open(
   state: GenesisState,
@@ -94,16 +101,53 @@ export function advanceStories(state: GenesisState): void {
       )
     ) {
       const v = state.economy.villages.find((v) => v.id === b.home);
-      if (v && v.food < 8 && b.food === 0)
-        open(state, 'hunger', b, null, record(state, 'pressure', b, null, 'hunger'));
+      if (v && v.food < 8 && b.food === 0) {
+        const prior = [...d.threads]
+          .reverse()
+          .find(
+            (t) =>
+              t.kind === 'hunger' &&
+              t.actor === b.id &&
+              t.state === 'resolved' &&
+              state.tick - t.lastChecked < 8 * DAY_TICKS,
+          );
+        const event = record(
+          state,
+          'pressure',
+          b,
+          null,
+          'hunger',
+          [],
+          prior ? prior.events.slice(-1) : [],
+        );
+        if (prior) {
+          prior.events.push(event.id);
+          prior.state = 'pressure';
+          prior.outcome = '';
+          prior.lastChecked = state.tick;
+        } else open(state, 'hunger', b, null, event);
+      }
     }
   }
   const events = state.history.filter((e) => e.id > d.lastEvent);
   for (const e of events) {
     d.lastEvent = e.id;
-    if (e.kind === 'foundation') {
+    if (['foundation', 'departure', 'agreement', 'faith'].includes(e.kind)) {
       const b = state.beings.find((b) => b.id === e.actor);
-      if (b) open(state, 'construction', b, null, e);
+      if (b)
+        open(
+          state,
+          e.kind === 'departure'
+            ? 'migration'
+            : e.kind === 'agreement'
+              ? 'exchange'
+              : e.kind === 'faith'
+                ? 'faith'
+                : 'construction',
+          b,
+          null,
+          e,
+        );
     }
     if (e.kind === 'argument' && e.target !== null) {
       const actor = state.beings.find((b) => b.id === e.actor),
@@ -122,6 +166,29 @@ export function advanceStories(state: GenesisState): void {
         open(state, 'rivalry', actor, target, e);
     }
     for (const t of d.threads.filter((t) => t.state === 'pressure' || t.state === 'choice')) {
+      if (
+        t.kind === 'faith' &&
+        e.causes.some(
+          (id) =>
+            t.events.includes(id) ||
+            state.history.find((f) => f.id === t.events[0])?.causes.includes(id),
+        ) &&
+        ['conversion', 'succession', 'apostasy', 'schism'].includes(e.kind)
+      ) {
+        t.events.push(e.id);
+        t.lastChecked = state.tick;
+        t.state = 'choice';
+      }
+      if (
+        ((t.kind === 'migration' && e.kind === 'settled') ||
+          (t.kind === 'exchange' && ['trade', 'breach'].includes(e.kind))) &&
+        e.causes.includes(t.events[0]!)
+      ) {
+        t.events.push(e.id);
+        t.state = e.kind === 'breach' ? 'loss' : 'resolved';
+        t.outcome = e.kind;
+        t.lastChecked = state.tick;
+      }
       if (e.kind === 'help' && e.target === t.actor && t.kind === 'hunger') {
         t.events.push(e.id);
         t.target = e.actor;
@@ -135,6 +202,7 @@ export function advanceStories(state: GenesisState): void {
         t.events.push(e.id);
         t.state = 'resolved';
         t.outcome = 'completed';
+        t.lastChecked = state.tick;
       }
       if (
         t.kind === 'rivalry' &&
@@ -152,11 +220,12 @@ export function advanceStories(state: GenesisState): void {
       if (
         e.kind === 'death' &&
         (e.actor === t.actor || (t.kind === 'rivalry' && e.actor === t.target)) &&
-        t.kind !== 'construction'
+        (t.kind === 'hunger' || t.kind === 'rivalry')
       ) {
         t.events.push(e.id);
         t.state = 'loss';
         t.outcome = 'death';
+        t.lastChecked = state.tick;
       }
     }
   }

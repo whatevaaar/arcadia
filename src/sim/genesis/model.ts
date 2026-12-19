@@ -115,6 +115,7 @@ export interface HistoryEvent {
   target: BeingId | null;
   point: Point;
   causes: EventId[];
+  context?: EventId[];
   detail: string;
 }
 export interface GenesisState {

@@ -128,7 +128,7 @@ export function completeIntention(state: GenesisState, b: Being, intent: Intenti
   target.lastSocial = state.tick;
   const rel = relationship(b, target.id),
     back = relationship(target, b.id);
-  const causes = [...new Set([...latestEvent(state, b.id), ...latestEvent(state, target.id)])];
+  const context = [...new Set([...latestEvent(state, b.id), ...latestEvent(state, target.id)])];
   if (intent.kind === 'share' && b.food > 0 && target.hunger > 35) {
     b.food--;
     target.hunger = bound(target.hunger - 40);
@@ -137,23 +137,21 @@ export function completeIntention(state: GenesisState, b: Being, intent: Intenti
     rel.affection = bound(rel.affection + 8);
     back.trust = bound(back.trust + 25);
     if (b.goal === 'provide') b.goalProgress = bound(b.goalProgress + 12);
-    const e = record(state, 'help', b, target, 'food', [
-      ...new Set([...causes, ...relevantHungerCause(state, target)]),
-    ]);
+    const e = record(state, 'help', b, target, 'food', relevantHungerCause(state, target), context);
     target.memories.push({ event: e.id, about: b.id, feeling: 35 });
     b.memories.push({ event: e.id, about: target.id, feeling: 12 });
   } else if (intent.kind === 'comfort') {
     target.mood = bound(target.mood + 22);
     back.trust = bound(back.trust + 14);
     rel.affection = bound(rel.affection + 10);
-    const e = record(state, 'help', b, target, 'comfort', causes);
+    const e = record(state, 'help', b, target, 'comfort', [], context);
     target.memories.push({ event: e.id, about: b.id, feeling: 25 });
   } else if (intent.kind === 'argue') {
     rel.resentment = bound(rel.resentment + 12);
     back.resentment = bound(back.resentment + 18);
     back.trust = bound(back.trust - 8);
     target.mood = bound(target.mood - 16);
-    const e = record(state, 'argument', b, target, 'grudge', causes);
+    const e = record(state, 'argument', b, target, 'grudge', [], context);
     target.memories.push({ event: e.id, about: b.id, feeling: -25 });
   } else if (intent.kind === 'play') {
     // Different dispositions can turn an encounter into friction, but a strong
@@ -162,7 +160,7 @@ export function completeIntention(state: GenesisState, b: Being, intent: Intenti
       back.resentment = bound(back.resentment + 20);
       rel.resentment = bound(rel.resentment + 15);
       b.mood = bound(b.mood - 12);
-      const e = record(state, 'argument', target, b, 'rejected', causes);
+      const e = record(state, 'argument', target, b, 'rejected', [], context);
       b.memories.push({ event: e.id, about: target.id, feeling: -18 });
     } else {
       const wasFriend = rel.affection >= 30;
@@ -178,7 +176,8 @@ export function completeIntention(state: GenesisState, b: Being, intent: Intenti
         b,
         target,
         'company',
-        causes,
+        [],
+        context,
       );
       b.memories.push({ event: e.id, about: target.id, feeling: 10 });
       if (b.goal === 'belong') b.goalProgress = bound(b.goalProgress + 7);

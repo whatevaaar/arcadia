@@ -395,3 +395,21 @@ body {
 .g-timeline summary {
   cursor: pointer;
 }
+.g-village-panel[data-risk='critical'] {
+  background: #efd1bd;
+}
+.g-village-panel[data-risk='abandoned'] {
+  opacity: 0.72;
+}
+.g-risk {
+  color: #8c392b;
+  font-size: 11px;
+}
+.g-event[data-weight='100'] {
+  border-left-color: #de886b;
+  background: #49362d;
+}
+.g-event[data-weight='85'],
+.g-event[data-weight='80'] {
+  border-left-color: #e0b36c;
+}
