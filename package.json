@@ -24,6 +24,7 @@
     "test:fast": "vitest run --project fast",
     "test:slow": "vitest run --project slow",
     "test:watch": "vitest",
+    "genesis:baseline": "vite-node tools/genesis/baseline.ts",
     "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test:fast"
   },
   "devDependencies": {
