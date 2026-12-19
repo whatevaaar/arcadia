@@ -18,6 +18,7 @@ export function eventWeight(e: HistoryEvent): number {
     case 'mourning':
       return 85;
     case 'sacrifice':
+    case 'observer-ration':
       return 95;
     case 'death':
     case 'schism':

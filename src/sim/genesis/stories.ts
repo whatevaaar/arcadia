@@ -257,6 +257,12 @@ export function advanceStories(state: GenesisState): void {
         t.outcome = e.kind;
         t.lastChecked = state.tick;
       }
+      if (e.kind === 'observer-ration' && e.actor === t.actor && t.kind === 'hunger') {
+        t.events.push(e.id);
+        t.state = 'choice';
+        t.outcome = 'observer-ration';
+        t.lastChecked = state.tick;
+      }
       if (e.kind === 'help' && e.target === t.actor && t.kind === 'hunger') {
         t.events.push(e.id);
         t.target = e.actor;

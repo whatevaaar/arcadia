@@ -17,6 +17,7 @@ import {
 import { Loop } from './loop.js';
 import { createWorld, loadWorld, saveWorld } from '../sim/genesis/world.js';
 import { stepWorld } from '../sim/genesis/life.js';
+import { rationEligibility, reserveRation } from '../sim/genesis/observer.js';
 import { HABITS, meaningfulMemories, disposition } from '../sim/genesis/personhood.js';
 import {
   eventWeight,
@@ -754,7 +755,29 @@ export class GenesisApp {
         line.append(progress);
         meters.append(line);
       }
-      this.detail.append(meters, el('p', 'g-muted', `Lleva ${b.food} comida · ${b.wood} madera`));
+      if (alive(b))
+        this.detail.append(meters, el('p', 'g-muted', `Lleva ${b.food} comida · ${b.wood} madera`));
+      if (alive(b) && b.hunger >= 65 && b.food === 0) {
+        const option = rationEligibility(this.state, b);
+        const section = el('section', 'g-intervention');
+        section.append(el('h3', '', 'Intervenir'), el('p', 'g-muted', option.reason));
+        if (option.allowed)
+          section.append(
+            this.button('Apartar 1 ración para ' + b.name, () => {
+              const event = reserveRation(this.state, b.id);
+              if (!event) {
+                this.status.textContent = 'Ya no es posible intervenir en este momento.';
+                this.refresh();
+                return;
+              }
+              this.seenEvent = Math.max(this.seenEvent, event.id);
+              this.inspectEvent(event);
+              this.status.textContent =
+                'Una ración menos para la comunidad. Su destino sigue abierto.';
+            }),
+          );
+        this.detail.append(section);
+      }
       const institution = faith(this.state, b);
       if (institution) {
         this.detail.append(
@@ -807,7 +830,7 @@ export class GenesisApp {
           .sort((a, c) => c.affection + c.trust - a.affection - a.trust)
           .slice(0, 8)) {
           const other = this.state.beings.find((x) => x.id === rel.other);
-          if (!other) continue;
+          if (!other || family.some((member) => member.id === other.id)) continue;
           const link = this.button(
             other.name +
               ' · ' +
@@ -848,7 +871,36 @@ export class GenesisApp {
         ),
       );
     const threads = rankedThreads(this.state, this.favorites);
+    const candidates = living
+      .filter((b) => b.hunger >= 65 && b.food === 0 && rationEligibility(this.state, b).allowed)
+      .sort((a, b) => a.health - b.health || b.hunger - a.hunger || a.id - b.id);
+    const opportunity = el('section', 'g-intervention');
+    if (candidates.length) {
+      opportunity.append(
+        el('h3', '', 'Una ración, una decisión'),
+        el(
+          'p',
+          'g-muted',
+          'Puedes intervenir una vez cada seis días. La ración saldrá del fondo común.',
+        ),
+      );
+      for (const person of candidates) {
+        const option = rationEligibility(this.state, person);
+        opportunity.append(
+          this.button(
+            person.name +
+              ' · Salud ' +
+              Math.round(person.health) +
+              ' · ' +
+              option.reserves +
+              ' raciones en reserva',
+            () => this.select(person.id),
+          ),
+        );
+      }
+    }
     this.stories.replaceChildren(
+      ...(candidates.length ? [opportunity] : []),
       ...threads.map((t) => {
         const panel = el('article', 'g-thread');
         const names = this.state.beings
@@ -885,7 +937,11 @@ export class GenesisApp {
                 : t.state === 'choice'
                   ? t.kind === 'promise'
                     ? 'Decisión con un costo'
-                    : 'Recibió ayuda'
+                    : t.outcome === 'observer-ration'
+                      ? 'Intervención del observador'
+                      : t.outcome === 'refusal'
+                        ? 'Petición rechazada'
+                        : 'Recibió ayuda'
                   : 'En desarrollo',
           ),
         );
