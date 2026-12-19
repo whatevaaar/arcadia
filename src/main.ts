@@ -11,6 +11,7 @@
 // the sim does is fully deterministic (ADR-0002).
 
 import { App } from './app/app.js';
+import { GENESIS_RULESET, parseRuleset } from './app/ruleset.js';
 
 /**
  * Gather a high-entropy startup number from the browser. Uses crypto when
@@ -32,6 +33,14 @@ function gatherEntropy(): number {
 function main(): void {
   const container = document.getElementById('app');
   if (container === null) throw new Error('Missing #app container');
+  if (parseRuleset(window.location.search) === GENESIS_RULESET) {
+    container.textContent = 'Second Genesis · el nuevo mundo está en construcción.';
+    const back = document.createElement('a');
+    back.href = '?ruleset=v1';
+    back.textContent = 'Abrir Arcadia clásico';
+    container.append(document.createElement('br'), back);
+    return;
+  }
   const app = new App(container, { entropy: gatherEntropy() });
   app.start();
 }

@@ -49,6 +49,9 @@ jobs:
       - name: Vitest (FAST suite)
         run: npm run test:fast
 
+      - name: Production build
+        run: npm run build
+
   # Slow regressions: heavy headless-sim determinism/homeostasis suite.
   # Runs nightly (schedule) and on demand (workflow_dispatch) — not on push/PR.
   slow-regressions:
