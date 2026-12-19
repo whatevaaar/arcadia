@@ -1,7 +1,7 @@
 // Original illustrated miniature artwork. No external assets or simulation mutations.
 import { Rng } from '../engine/prng.js';
 import { alive, distanceSquared } from '../sim/genesis/model.js';
-import type { Being, GenesisState, Point } from '../sim/genesis/model.js';
+import type { Being, GenesisState, Point, SceneSubject } from '../sim/genesis/model.js';
 import { season } from '../sim/genesis/economy.js';
 import type { Building, Village } from '../sim/genesis/economy.js';
 import { drySeason, frostActive } from '../sim/genesis/stories.js';
@@ -33,7 +33,7 @@ export function beingColor(b: Being): string {
 }
 export function drawBeing(
   c: CanvasRenderingContext2D,
-  b: Being,
+  b: SceneSubject,
   x: number,
   y: number,
   s: number,

@@ -1,4 +1,29 @@
-import type { Being, BeingId, GenesisState, HistoryEvent, EventId, EventKind } from './model.js';
+import type {
+  Being,
+  BeingId,
+  GenesisState,
+  HistoryEvent,
+  EventId,
+  EventKind,
+  SceneSubject,
+} from './model.js';
+
+function snapshot(b: Being): SceneSubject {
+  const { id, appearance, hue, age, health, hunger, mood, food, wood } = b;
+  return {
+    id,
+    appearance,
+    hue,
+    age,
+    health,
+    hunger,
+    mood,
+    food,
+    wood,
+    person: { keepsake: b.person.keepsake, grief: b.person.grief.map((g) => ({ ...g })) },
+    intention: b.intention ? { kind: b.intention.kind } : null,
+  };
+}
 
 /** Store committed facts, not generated prose. A recent feed is just a projection. */
 export function record(
@@ -24,6 +49,8 @@ export function record(
     causes: [...new Set(causes)],
     context: [...new Set(context)].filter((id) => !causes.includes(id)),
   };
+  if (!['play', 'discovery', 'ritual', 'foundation'].includes(kind) && detail !== 'founder')
+    event.scene = { actor: snapshot(actor), target: target ? snapshot(target) : null };
   state.history.push(event);
   return event;
 }

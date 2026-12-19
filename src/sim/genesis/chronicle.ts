@@ -55,8 +55,17 @@ export function rankedHistory(
     eventWeight(e) +
     (focus.has(e.actor) || (e.target !== null && focus.has(e.target)) ? 22 : 0) -
     Math.min(35, ((s.tick - e.tick) / DAY_TICKS) * 2);
-  return s.history
-    .filter((e) => eventWeight(e) >= 50)
+  const recent = new Set<string>();
+  return [...s.history]
+    .reverse()
+    .filter((e) => {
+      if (eventWeight(e) < 50) return false;
+      if (e.kind !== 'argument' && e.kind !== 'commitment') return true;
+      const key = [e.kind, ...[e.actor, e.target ?? -1].sort((a, b) => a - b), e.detail].join(':');
+      if (recent.has(key)) return false;
+      recent.add(key);
+      return true;
+    })
     .sort((a, b) => score(b) - score(a) || b.id - a.id)
     .slice(0, limit)
     .sort((a, b) => b.id - a.id);
@@ -80,9 +89,12 @@ export function rankedThreads(
     Math.min(55, ((s.tick - t.lastChecked) / DAY_TICKS) * 4);
   const threads = [...s.director.threads].sort((a, b) => score(b) - score(a) || b.id - a.id);
   const actors = new Set<number>();
+  const pairs = new Set<string>();
   const result: StoryThread[] = [];
   for (const t of threads) {
-    if (actors.has(t.actor)) continue;
+    const pair = [t.kind, ...[t.actor, t.target ?? -1].sort((a, b) => a - b)].join(':');
+    if (actors.has(t.actor) || pairs.has(pair)) continue;
+    pairs.add(pair);
     result.push(t);
     actors.add(t.actor);
     if (result.length >= limit) break;
