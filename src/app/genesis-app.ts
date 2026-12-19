@@ -20,7 +20,12 @@ import { Loop } from './loop.js';
 import { createWorld, loadWorld, saveWorld } from '../sim/genesis/world.js';
 import { stepWorld } from '../sim/genesis/life.js';
 import { rationEligibility, reserveRation, rationCandidates } from '../sim/genesis/observer.js';
-import { HABITS, meaningfulMemories, disposition } from '../sim/genesis/personhood.js';
+import {
+  HABITS,
+  meaningfulMemories,
+  disposition,
+  keepsakeLabel,
+} from '../sim/genesis/personhood.js';
 import {
   eventWeight,
   rankedHistory,
@@ -793,6 +798,11 @@ export class GenesisApp {
           STAGE[lifeStage(b.age)] + ' · ' + HABITS[b.person.habit] + ' · ' + disposition(b),
         ),
         el('p', 'g-muted', ROLES[roleOf(this.state, b)]),
+        el(
+          'p',
+          'g-muted',
+          keepsakeLabel(b) + (b.person.crafted ? ' · Figuras talladas: ' + b.person.crafted : ''),
+        ),
         ...(caregiver(this.state, b)
           ? [
               this.button('Al cuidado de ' + caregiver(this.state, b)!.name, () =>

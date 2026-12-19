@@ -85,7 +85,7 @@ export function birth(state: GenesisState, point: Point, parents: readonly Being
     goal: rng.pick(GOALS),
     person: makePersonhood(state.seed, id, point),
     goalProgress: 0,
-    appearance: parent && rng.nextFloat() < 0.7 ? parent.appearance : rng.nextInt(0, 4),
+    appearance: parent && rng.nextFloat() < 0.7 ? parent.appearance : rng.nextInt(0, 8),
     hue: parent && rng.nextFloat() < 0.7 ? parent.hue : rng.nextInt(0, 8),
     age: parents.length ? 0 : rng.nextInt(18, 40),
     hunger: rng.nextInt(8, 35),
@@ -271,6 +271,9 @@ export function loadWorld(raw: string): GenesisState {
     b.person ??= makePersonhood(state.seed, b.id, b);
     b.guardian ??= null;
     if (b.guardian !== null && !ids.has(b.guardian)) throw new Error('Unknown guardian');
+    b.person.crafted ??= 0;
+    if (!Number.isSafeInteger(b.person.crafted) || b.person.crafted < 0)
+      throw new Error('Invalid personal craft count');
     b.person.guard ??= 25;
     if (!Number.isFinite(b.person.guard) || b.person.guard < 0 || b.person.guard > 100)
       throw new Error('Invalid disposition');

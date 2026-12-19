@@ -142,10 +142,29 @@ it('habits select distinct downtime activities, with real comfort and a cooldown
     if (habit === 'company') expect(intent.target).toBe(c!.id);
     personalCompletion(s, a!, intent);
     expect(a!.mood).toBe(48);
+    expect(a!.person.crafted).toBe(habit === 'craft' ? 1 : 0);
     expect(personalIntention(s, a!, [b!, c!])).toBeNull();
   }
   a!.person.lastVisit = -DAY_TICKS;
   a!.hunger = 90;
   expect(personalIntention(s, a!, [b!, c!])).toBeNull();
   expect(chooseIntention(s, a!).reason).not.toContain('-moment');
+});
+
+it('preserves personal craft across checkpoints and upgrades older saves', async () => {
+  const { keepsakeLabel, personalCompletion } = await import('../src/sim/genesis/personhood.js');
+  const s = createWorld('personal-objects', 8);
+  expect(new Set(s.beings.map(keepsakeLabel)).size).toBe(8);
+  const b = s.beings[0]!;
+  personalCompletion(s, b, {
+    kind: 'wander',
+    target: null,
+    point: b,
+    remaining: 0,
+    reason: 'craft-moment',
+  });
+  expect(loadWorld(saveWorld(s)).beings[0]!.person.crafted).toBe(1);
+  const older = JSON.parse(saveWorld(s));
+  delete older.beings[0].person.crafted;
+  expect(loadWorld(JSON.stringify(older)).beings[0]!.person.crafted).toBe(0);
 });
