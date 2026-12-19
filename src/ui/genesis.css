@@ -663,3 +663,23 @@ body {
 .g-opportunity {
   margin: 6px 0 12px;
 }
+
+.g-stakes {
+  border-left: 3px solid #d9b77b;
+  border-radius: 4px;
+  padding: 8px 10px;
+  margin: 6px 0 12px;
+  background: #d9b77b0d;
+}
+.g-stakes[hidden] {
+  display: none;
+}
+.g-stakes-names {
+  color: #e8c68e;
+  font-weight: 600;
+}
+.g-stakes .g-button {
+  width: 100%;
+  margin-top: 4px;
+  text-align: left;
+}

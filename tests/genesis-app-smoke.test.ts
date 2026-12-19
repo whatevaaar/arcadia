@@ -156,3 +156,25 @@ it('stepping to a milestone stops at the actual scarce decision window, across l
   expect(after.economy.villages[0]!.food).toBe(stopped.economy.villages[0]!.food - 1);
   expect(after.history.filter((e) => e.kind === 'observer-ration')).toHaveLength(1);
 });
+
+it('allows following an unresolved story across lenses and checkpoints', async () => {
+  const { record } = await import('../src/sim/genesis/history.js');
+  const { consumeStoryEvents } = await import('../src/sim/genesis/stories.js');
+  const s = createWorld('observer-stakes', 8);
+  const [a, b] = s.beings;
+  record(s, 'commitment', a!, b!, 'stay');
+  record(s, 'refusal', a!, b!, 'last-ration');
+  consumeStoryEvents(s);
+  const { root } = boot(s.seed, saveWorld(s));
+  root.find('Continuar guardado').click();
+  root.find('Seguir esta historia').click();
+  root.find('Archivo').click();
+  expect(root.find('Historia en seguimiento')).toBeDefined();
+  root.find('Guardar').click();
+  root.find('Nuevo mundo').click();
+  expect(root.byClass('g-stakes').hidden).toBe(true);
+  root.find('Continuar guardado').click();
+  expect(root.find('Dejar de seguir historia')).toBeDefined();
+  root.find('Abrir historia').click();
+  expect(root.byClass('g-stories').hidden).toBe(false);
+});
