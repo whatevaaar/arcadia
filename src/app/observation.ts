@@ -76,7 +76,15 @@ export function sceneMoments(
         'injury',
         'coming-of-age',
       ].includes(e.kind);
-    if (!(major || sacrifice || help || supporting || civic)) continue;
+    if (!(
+      major ||
+      sacrifice ||
+      help ||
+      supporting ||
+      civic ||
+      (e.kind === 'argument' && e.detail === 'values')
+    ))
+      continue;
     // Reciprocal promises and recurring refusals are readable once; every loss survives.
     if (
       ['commitment', 'refusal', 'sacrifice'].includes(e.kind) &&

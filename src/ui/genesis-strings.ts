@@ -58,6 +58,7 @@ const REASONS: Record<string, string> = {
   cares: 'Alguien necesita ayuda',
   provide: 'Quiere cuidar a su comunidad',
   grudge: 'Guarda un resentimiento por un hecho concreto',
+  values: 'Discute la norma de la aldea con alguien de otra fe',
   repair: 'Quiere reparar la relación',
   'ask-food': 'No encuentra comida y pide ayuda',
   'protect-self': 'Teme quedarse sin su última ración',
@@ -117,6 +118,8 @@ export function eventText(s: GenesisState, e: HistoryEvent): string {
     case 'help':
       return e.detail === 'food' ? `${a} compartió su comida con ${b}.` : `${a} consoló a ${b}.`;
     case 'argument':
+      if (e.detail === 'values')
+        return `${a} y ${b} discutieron si debían compartir las reservas o protegerlas.`;
       return e.detail === 'rejected'
         ? `${a} rechazó la compañía de ${b}.`
         : `${a} reprochó a ${b} una ofensa anterior.`;
