@@ -7,12 +7,7 @@ import type { Action, Being, GenesisState, Intention, Point } from './model.js';
 import { relationship, WORLD_SIZE } from './world.js';
 import { latestEvent, record } from './history.js';
 
-export const FOOD_SPOTS: readonly Point[] = [
-  { x: 275, y: 240 },
-  { x: 610, y: 200 },
-  { x: 600, y: 420 },
-  { x: 300, y: 440 },
-];
+import { completeWork, foodIntention, workIntention, home } from './economy.js';
 
 function make(
   kind: Action,
@@ -33,12 +28,7 @@ function nearest(b: Being, candidates: readonly Being[]): Being | undefined {
 export function chooseIntention(state: GenesisState, b: Being): Intention {
   const rng = Rng.fromSeed(`${state.seed}/intention/${state.tick}/${b.id}`);
   const others = state.beings.filter((a) => alive(a) && a.id !== b.id);
-  if (b.hunger >= 66) {
-    const spot = [...FOOD_SPOTS].sort(
-      (a, c) => distanceSquared(b, a) - distanceSquared(b, c),
-    )[0] as Point;
-    return make('forage', spot, 75, 'hungry');
-  }
+  if (b.hunger >= 58) return foodIntention(state, b);
   if (b.energy <= 21) return make('rest', b, 130, 'tired');
   const ready = state.tick - b.lastSocial >= 180;
   const needy = nearest(
@@ -75,13 +65,14 @@ export function chooseIntention(state: GenesisState, b: Being): Intention {
   if (ready && friend && (b.social >= 55 || b.goal === 'belong')) {
     return make('play', friend, 85, 'lonely', friend);
   }
-  if (b.energy < 45) return make('rest', b, 95, 'tired');
-  if (b.hunger > 38 || (b.food < 2 && b.goal === 'provide')) {
-    const spot = [...FOOD_SPOTS].sort(
-      (a, c) => distanceSquared(b, a) - distanceSquared(b, c),
-    )[0] as Point;
-    return make('forage', spot, 75, 'gather');
+  if (b.energy < 45) {
+    const shelter = home(state, b)?.buildings.find(
+      (p) => p.kind === 'shelter' && p.status === 'complete',
+    );
+    return make('rest', shelter ?? b, 95, 'tired');
   }
+  const task = workIntention(state, b);
+  if (task) return task;
   return make(
     'wander',
     {
@@ -100,12 +91,7 @@ export function completeIntention(state: GenesisState, b: Being, intent: Intenti
     b.mood = bound(b.mood + 3);
     return;
   }
-  if (intent.kind === 'forage') {
-    b.food = Math.min(4, b.food + 2);
-    b.hunger = bound(b.hunger - 62);
-    if (b.goal === 'provide') b.goalProgress = bound(b.goalProgress + 8);
-    return;
-  }
+  if (completeWork(state, b, intent)) return;
   if (intent.kind === 'wander') {
     if (b.trait === 'curious') b.goalProgress = bound(b.goalProgress + 3);
     return;
@@ -175,7 +161,10 @@ export function completeIntention(state: GenesisState, b: Being, intent: Intenti
 
 export function advanceIntentions(state: GenesisState): void {
   for (const b of state.beings.filter(alive)) {
-    if (b.intention === null || (b.hunger >= 90 && b.intention.kind !== 'forage'))
+    if (
+      b.intention === null ||
+      (b.hunger >= 90 && !['forage', 'eat', 'rest'].includes(b.intention.kind))
+    )
       b.intention = chooseIntention(state, b);
     const intent = b.intention;
     const target =
@@ -185,7 +174,7 @@ export function advanceIntentions(state: GenesisState): void {
       continue;
     }
     if (target) intent.point = { x: target.x, y: target.y };
-    if (intent.kind !== 'rest' && distanceSquared(b, intent.point) > 14 ** 2) {
+    if (distanceSquared(b, intent.point) > 14 ** 2) {
       const dx = intent.point.x - b.x,
         dy = intent.point.y - b.y;
       const distance = sqrt(dx * dx + dy * dy);

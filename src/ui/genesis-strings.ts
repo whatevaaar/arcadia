@@ -18,6 +18,10 @@ export const ACTION: Record<Action, string> = {
   play: 'Juega',
   comfort: 'Consuela',
   argue: 'Discute',
+  eat: 'Come',
+  chop: 'Recoge leña',
+  deposit: 'Lleva provisiones',
+  build: 'Construye',
 };
 const REASONS: Record<string, string> = {
   hungry: 'Tiene hambre',
@@ -29,6 +33,11 @@ const REASONS: Record<string, string> = {
   gather: 'Busca alimento',
   discover: 'Quiere descubrir algo nuevo',
   explore: 'Curiosea por el prado',
+  store: 'Busca provisiones',
+  shortage: 'No encuentra alimento',
+  supply: 'Abastece el almacén',
+  wood: 'Busca madera',
+  build: 'Trabaja en una obra colectiva',
 };
 export function reasonLabel(reason: string): string {
   return REASONS[reason] ?? 'Sigue su instinto';
@@ -55,7 +64,19 @@ export function eventText(s: GenesisState, e: HistoryEvent): string {
       return `${a} y ${b} discutieron.`;
     case 'play':
       return `${a} pasó un rato jugando con ${b}.`;
+    case 'foundation':
+      return `${a} inició una obra: ${BUILDING[e.detail] ?? e.detail}.`;
+    case 'construction':
+      return `${a} terminó de construir: ${BUILDING[e.detail] ?? e.detail}.`;
     case 'discovery':
       return `${a} hizo un descubrimiento.`;
   }
 }
+
+export const BUILDING: Record<string, string> = {
+  hearth: 'Fogón',
+  granary: 'Granero',
+  farm: 'Huerto',
+  shelter: 'Refugio',
+  hall: 'Casa comunal',
+};
