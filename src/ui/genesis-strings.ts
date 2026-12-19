@@ -1,3 +1,5 @@
+import { STAGE } from '../sim/genesis/family.js';
+import type { LifeStage } from '../sim/genesis/family.js';
 import { CREEDS } from '../sim/genesis/culture.js';
 import type { Creed } from '../sim/genesis/culture.js';
 import type { Action, GenesisState, HistoryEvent, Trait, Goal } from '../sim/genesis/model.js';
@@ -51,7 +53,10 @@ const REASONS: Record<string, string> = {
   remember: 'Honra a quienes ya no están',
   migrate: 'Busca un nuevo hogar',
   trade: 'Cumple un acuerdo entre aldeas',
-  child: 'Cuida a su descendiente',
+  child: 'Alimenta a un menor a su cuidado',
+  dependent: 'Permanece cerca de su cuidador',
+  childhood: 'Juega con otros menores',
+  'care-provision': 'Busca comida para un menor',
   promise: 'Cumple una promesa personal',
   sacrifice: 'Entrega su última ración a alguien querido',
   grief: 'Busca el lugar de alguien que perdió',
@@ -92,6 +97,14 @@ export function eventText(s: GenesisState, e: HistoryEvent): string {
       return `${a} decidió guardar su última ración en vez de alimentar a ${b}.`;
     case 'reconciliation':
       return `${a} y ${b} intentaron dejar atrás su rencor.`;
+    case 'coming-of-age':
+      return `${a} entró en una nueva etapa: ${STAGE[e.detail as LifeStage].toLowerCase()}.`;
+    case 'adoption':
+      return `${a} se hizo cargo de ${b}.`;
+    case 'mentorship':
+      return `${a} enseñó a ${b} lo que sabía de la cosecha.`;
+    case 'separation':
+      return `${a} y ${b} quedaron separados por la distancia.`;
     case 'change':
       return `${a} ${e.detail === 'guarded' ? 'empezó a desconfiar' : e.detail === 'open' ? 'aprendió a confiar' : 'se volvió más prudente'}.`;
     case 'play':

@@ -1,3 +1,4 @@
+import { lifeStage, STAGE, caregiver } from '../sim/genesis/family.js';
 import {
   archiveEvents,
   eventParticipants,
@@ -543,7 +544,9 @@ export class GenesisApp {
     this.focus.textContent = this.follow ? 'Dejar de seguir' : 'Seguir';
     this.focus.disabled = this.selected === null && this.selectedPlace === null;
     const signature =
-      this.state.beings.map((b) => `${b.id}:${b.died}:${this.favorites.has(b.id)}`).join('|') +
+      this.state.beings
+        .map((b) => `${b.id}:${b.died}:${lifeStage(b.age)}:${this.favorites.has(b.id)}`)
+        .join('|') +
       ';' +
       this.selected;
     if (signature !== this.lastCast) {
@@ -645,16 +648,31 @@ export class GenesisApp {
       top.append(label, watchButton);
       this.detail.append(
         top,
-        el('p', 'g-muted', HABITS[b.person.habit] + ' · ' + disposition(b)),
+        el(
+          'p',
+          'g-muted',
+          STAGE[lifeStage(b.age)] + ' · ' + HABITS[b.person.habit] + ' · ' + disposition(b),
+        ),
+        ...(caregiver(this.state, b)
+          ? [
+              this.button('Al cuidado de ' + caregiver(this.state, b)!.name, () =>
+                this.select(caregiver(this.state, b)!.id),
+              ),
+            ]
+          : []),
         el(
           'h3',
           '',
-          b.goal === 'provide'
-            ? 'Llenar las reservas de ' +
-                (this.state.economy.villages.find((v) => v.id === b.home)?.name ?? 'su hogar')
-            : b.goal === 'discover'
-              ? 'Encontrar un lugar desconocido'
-              : GOAL[b.goal],
+          b.age < 12
+            ? 'Crecer y sentirse a salvo'
+            : b.age < 18
+              ? 'Aprender de los mayores'
+              : b.goal === 'provide'
+                ? 'Llenar las reservas de ' +
+                  (this.state.economy.villages.find((v) => v.id === b.home)?.name ?? 'su hogar')
+                : b.goal === 'discover'
+                  ? 'Encontrar un lugar desconocido'
+                  : GOAL[b.goal],
         ),
         el(
           'p',
@@ -731,7 +749,11 @@ export class GenesisApp {
       const villagers = this.state.economy.villages.find((v) => v.id === b.home);
       if (villagers) this.detail.append(el('p', 'g-muted', 'Hogar: ' + villagers.name));
       const family = this.state.beings.filter(
-        (o) => b.parents.includes(o.id) || o.parents.includes(b.id),
+        (o) =>
+          b.parents.includes(o.id) ||
+          o.parents.includes(b.id) ||
+          b.guardian === o.id ||
+          o.guardian === b.id,
       );
       if (family.length) {
         this.detail.append(el('h3', '', 'Familia'));
@@ -739,7 +761,13 @@ export class GenesisApp {
           this.detail.append(
             this.button(
               o.name +
-                (b.parents.includes(o.id) ? ' · progenitor' : ' · descendiente') +
+                (b.parents.includes(o.id)
+                  ? ' · progenitor'
+                  : o.parents.includes(b.id)
+                    ? ' · descendiente'
+                    : b.guardian === o.id
+                      ? ' · cuidador'
+                      : ' · a su cuidado') +
                 (alive(o) ? '' : ' †'),
               () => this.select(o.id),
             ),

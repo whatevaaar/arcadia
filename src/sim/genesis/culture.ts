@@ -56,6 +56,7 @@ export function foundInstitution(
   const v = home(s, actor);
   if (
     !v ||
+    actor.age < 18 ||
     faith(s, actor) ||
     s.culture.institutions.some((i) => i.creed === creed && i.village === v.id)
   )
@@ -64,6 +65,7 @@ export function foundInstitution(
     .filter(
       (b) =>
         alive(b) &&
+        b.age >= 18 &&
         b.home === v.id &&
         b.id !== actor.id &&
         !faith(s, b) &&
@@ -229,7 +231,9 @@ export function advanceCulture(s: GenesisState): void {
   for (const i of c.institutions) {
     const members = s.beings.filter((b) => alive(b) && i.membership.includes(b.id));
     if (!members.some((b) => b.id === i.leader)) {
-      const next = members.sort((a, b) => b.age - a.age || a.id - b.id)[0];
+      const next = members
+        .filter((b) => b.age >= 18)
+        .sort((a, b) => b.age - a.age || a.id - b.id)[0];
       i.leader = next?.id ?? null;
       if (next) record(s, 'succession', next, null, i.creed, [i.origin]);
     }
@@ -239,6 +243,7 @@ export function advanceCulture(s: GenesisState): void {
     const pupil = s.beings.find(
       (b) =>
         alive(b) &&
+        b.age >= 12 &&
         b.home === i.village &&
         !faith(s, b) &&
         accepts(b, i.creed) &&

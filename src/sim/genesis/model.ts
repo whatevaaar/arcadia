@@ -62,7 +62,11 @@ export type EventKind =
   | 'sacrifice'
   | 'refusal'
   | 'reconciliation'
-  | 'change';
+  | 'change'
+  | 'adoption'
+  | 'coming-of-age'
+  | 'mentorship'
+  | 'separation';
 export interface Point {
   x: number;
   y: number;
@@ -93,6 +97,7 @@ export interface Being extends Point {
   died: number | null;
   deathCause: Cause | null;
   parents: BeingId[];
+  guardian: BeingId | null;
   trait: Trait;
   person: Personhood;
   goal: Goal;

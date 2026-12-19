@@ -1,3 +1,4 @@
+import { canLeaveFamily, rememberSeparation } from './family.js';
 import { alive, bound, DAY_TICKS, distanceSquared } from './model.js';
 import type { Being, GenesisState, Intention, Point } from './model.js';
 import type { Village } from './economy.js';
@@ -100,7 +101,8 @@ export function launchExpedition(
     s.civilization.expeditions.some((e) => !e.closed)
   )
     return undefined;
-  const members = [leader, ...followers].filter((b) => alive(b) && b.home === v.id);
+  const members = [leader, ...followers].filter((b) => alive(b) && b.age >= 18 && b.home === v.id);
+  if (!members.includes(leader) || !canLeaveFamily(s, members)) return undefined;
   if (new Set(members.map((b) => b.id)).size < 3) return undefined;
   const council = s.civilization.councils.find((c) => c.village === v.id);
   const sponsor = s.beings.find((b) => b.id === council?.leader && alive(b));
@@ -146,6 +148,7 @@ export function launchTrade(
     to.food >= 8 ||
     actor.home !== from.id ||
     !alive(actor) ||
+    actor.age < 18 ||
     to.wood < 2 ||
     s.civilization.agreements.some(
       (a) => a.status === 'travel' && (a.actor === actor.id || a.to === to.id),
@@ -233,7 +236,8 @@ export function completeTravel(s: GenesisState, b: Being, i: Intention): void {
     }
     b.home = v.id;
     e.arrived.push(b.id);
-    record(s, 'migration', b, null, v.name, [e.event]);
+    const migration = record(s, 'migration', b, null, v.name, [e.event]);
+    rememberSeparation(s, b, migration.id, e.members);
     if (
       e.members.every(
         (id) => e.arrived.includes(id) || !s.beings.some((a) => a.id === id && alive(a)),
@@ -350,11 +354,13 @@ export function advanceCivilization(s: GenesisState): void {
       c.councils.push(council);
     }
     if (!members.some((b) => b.id === council!.leader)) {
-      const leader = [...members].sort(
-        (a, b) =>
-          b.relationships.reduce((n, r) => n + r.trust, 0) -
-            a.relationships.reduce((n, r) => n + r.trust, 0) || a.id - b.id,
-      )[0];
+      const leader = members
+        .filter((b) => b.age >= 18)
+        .sort(
+          (a, b) =>
+            b.relationships.reduce((n, r) => n + r.trust, 0) -
+              a.relationships.reduce((n, r) => n + r.trust, 0) || a.id - b.id,
+        )[0];
       council.leader = leader?.id ?? null;
       if (leader)
         council.event = record(
@@ -379,6 +385,8 @@ export function advanceCivilization(s: GenesisState): void {
       const leader = members.find(
         (b) =>
           b.trait === 'curious' &&
+          b.person.habit !== 'hearth' &&
+          b.person.guard < 50 &&
           b.goal === 'discover' &&
           b.age >= 18 &&
           b.hunger < 45 &&

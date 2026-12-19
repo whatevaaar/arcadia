@@ -80,6 +80,7 @@ export function birth(state: GenesisState, point: Point, parents: readonly Being
     died: null,
     deathCause: null,
     parents: [...parents],
+    guardian: null,
     trait: parent && rng.nextFloat() < 0.4 ? parent.trait : rng.pick(TRAITS),
     goal: rng.pick(GOALS),
     person: makePersonhood(state.seed, id, point),
@@ -267,6 +268,8 @@ export function loadWorld(raw: string): GenesisState {
   state.civilization ??= newCivilization();
   for (const b of state.beings) {
     b.person ??= makePersonhood(state.seed, b.id, b);
+    b.guardian ??= null;
+    if (b.guardian !== null && !ids.has(b.guardian)) throw new Error('Unknown guardian');
     b.person.guard ??= 25;
     if (!Number.isFinite(b.person.guard) || b.person.guard < 0 || b.person.guard > 100)
       throw new Error('Invalid disposition');
