@@ -3,105 +3,308 @@ import { createWorld, loadWorld, saveWorld } from '../sim/genesis/world.js';
 import { stepWorld } from '../sim/genesis/life.js';
 import { biography, recentHistory } from '../sim/genesis/history.js';
 import { alive, DAY_TICKS } from '../sim/genesis/model.js';
-import type { BeingId, GenesisState } from '../sim/genesis/model.js';
+import type { Being, BeingId, GenesisState } from '../sim/genesis/model.js';
 import { GENESIS_RULESET, rulesetUrl } from './ruleset.js';
+import { generateSeedFromEntropy } from './seed.js';
+import { GenesisRenderer, drawPortrait, palette } from '../render/genesis-renderer.js';
+import { ACTION, GOAL, TRAIT, reasonLabel, eventText } from '../ui/genesis-strings.js';
+import type { SpeedStep } from '../engine/time.js';
+import '../ui/genesis.css';
 
 const SAVE_KEY = 'arcadia-genesis-checkpoint-v2';
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className = '',
+  text = '',
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+function portrait(b: Being): HTMLCanvasElement {
+  const canvas = el('canvas', 'g-portrait');
+  canvas.width = 48;
+  canvas.height = 48;
+  const ctx = canvas.getContext('2d');
+  if (ctx) drawPortrait(ctx, b, 0, 0, 3);
+  return canvas;
+}
 
 export class GenesisApp {
   private state: GenesisState;
   private selected: BeingId | null = null;
+  private follow = false;
+  private readonly favorites = new Set<BeingId>();
   private readonly loop: Loop;
-  private readonly header = document.createElement('header');
-  private readonly cast = document.createElement('section');
-  private readonly detail = document.createElement('section');
-  private readonly feed = document.createElement('section');
-  private readonly status = document.createElement('p');
-
-  constructor(
-    private readonly root: HTMLElement,
-    seed: string,
-  ) {
+  private readonly header = el('header', 'g-header');
+  private readonly cast = el('section', 'g-cast');
+  private readonly detail = el('section', 'g-detail');
+  private readonly feed = el('section', 'g-feed');
+  private readonly status = el('p', 'g-status');
+  private readonly clock = el('span', 'g-clock');
+  private readonly canvas = el('canvas', 'g-world');
+  private readonly renderer: GenesisRenderer;
+  private readonly focus = el('button', 'g-button', 'Seguir');
+  private readonly pause = el('button', 'g-button', 'Pausa');
+  private speed: SpeedStep = 1;
+  private readonly speedButtons = new Map<SpeedStep, HTMLButtonElement>();
+  private lastCast = '';
+  constructor(root: HTMLElement, seed: string) {
     this.state = createWorld(seed);
-    this.root.classList.add('genesis');
+    root.classList.add('genesis');
+    this.renderer = new GenesisRenderer(this.canvas);
+    this.canvas.setAttribute('aria-label', 'Mapa de la comunidad. Selecciona un habitante.');
+    this.canvas.addEventListener('click', (event) => {
+      const id = this.renderer.pick(event, this.state);
+      if (id !== null) this.select(id);
+    });
+    this.canvas.addEventListener(
+      'wheel',
+      (event) => {
+        event.preventDefault();
+        this.renderer.setZoom(this.renderer.getZoom() + (event.deltaY < 0 ? 0.2 : -0.2));
+      },
+      { passive: false },
+    );
     this.loop = new Loop({
       tick: () => stepWorld(this.state),
-      render: () => {},
+      render: () => this.renderer.render(this.state, this.selected, this.follow),
       afterFrame: (ticks) => {
-        if (ticks > 0 && this.state.tick % 15 < ticks) this.refresh();
+        if (ticks > 0 && this.state.tick % 30 < ticks) this.refresh();
       },
     });
-    const controls = document.createElement('nav');
+    const brand = el('div', 'g-brand');
+    brand.append(el('strong', '', 'ARCADIA'), el('small', '', 'Second Genesis'));
+    const controls = el('nav', 'g-controls');
+    this.pause.addEventListener('click', () => {
+      this.loop.setPaused(!this.loop.isPaused());
+      this.pause.textContent = this.loop.isPaused() ? 'Continuar' : 'Pausa';
+    });
+    controls.append(this.pause);
+    for (const speed of [1, 2, 4, 8] as const) {
+      const b = this.button(speed + '×', () => {
+        this.speed = speed;
+        this.loop.setSpeed(speed);
+        this.refreshSpeed();
+      });
+      this.speedButtons.set(speed, b);
+      controls.append(b);
+    }
+    const newWorld = this.button('Nuevo mundo', () => {
+      this.state = createWorld(generateSeedFromEntropy(performance.now() + this.state.tick));
+      this.selected = null;
+      this.favorites.clear();
+      this.follow = false;
+      this.refresh();
+    });
     controls.append(
-      this.button('Pausar / seguir', () => this.loop.setPaused(!this.loop.isPaused())),
+      newWorld,
       this.button('Guardar', () => {
         try {
           localStorage.setItem(SAVE_KEY, saveWorld(this.state));
           this.status.textContent = 'Mundo guardado.';
         } catch {
-          this.status.textContent = 'No se pudo guardar el mundo.';
+          this.status.textContent = 'No se pudo guardar.';
         }
       }),
       this.button('Continuar guardado', () => {
         try {
           const raw = localStorage.getItem(SAVE_KEY);
-          if (!raw) throw new Error('No save');
+          if (!raw) throw Error();
           this.state = loadWorld(raw);
           this.selected = null;
+          this.favorites.clear();
+          this.follow = false;
           this.refresh();
           this.status.textContent = 'Mundo recuperado.';
         } catch {
-          this.status.textContent = 'No hay un guardado compatible.';
+          this.status.textContent = 'No hay guardado compatible.';
         }
       }),
     );
-    const legacy = document.createElement('a');
+    const legacy = el('a', 'g-legacy', 'Clásico');
     legacy.href = '?ruleset=v1&seed=' + encodeURIComponent(seed);
-    legacy.textContent = 'Versión clásica';
     controls.append(legacy);
-    this.root.append(this.header, controls, this.status, this.cast, this.detail, this.feed);
+    this.header.append(brand, this.clock, controls);
+    const stage = el('div', 'g-stage');
+    const canvasWrap = el('div', 'g-canvas-wrap');
+    const mapToolbar = el('div', 'g-map-toolbar');
+    mapToolbar.append(
+      this.button('−', () => this.renderer.setZoom(this.renderer.getZoom() - 0.3)),
+      this.button('+', () => this.renderer.setZoom(this.renderer.getZoom() + 0.3)),
+      this.button('Vista general', () => {
+        this.follow = false;
+        this.renderer.setZoom(1);
+        this.refresh();
+      }),
+      this.focus,
+    );
+    this.focus.addEventListener('click', () => {
+      this.follow = !this.follow;
+      if (this.follow) this.renderer.setZoom(2);
+      this.refresh();
+    });
+    canvasWrap.append(this.canvas, mapToolbar);
+    stage.append(canvasWrap, this.cast);
+    const aside = el('aside', 'g-aside');
+    aside.append(this.detail, el('h2', 'g-section-title', 'Crónica'), this.feed);
+    const body = el('main', 'g-body');
+    body.append(stage, aside);
+    root.append(this.header, body, this.status);
+    this.refreshSpeed();
     this.refresh();
   }
   start(): void {
     this.loop.start();
   }
-  private button(label: string, action: () => void): HTMLButtonElement {
-    const button = document.createElement('button');
-    button.textContent = label;
-    button.addEventListener('click', action);
-    return button;
+  private button(text: string, action: () => void): HTMLButtonElement {
+    const b = el('button', 'g-button', text);
+    b.addEventListener('click', action);
+    return b;
+  }
+  private refreshSpeed(): void {
+    for (const [speed, b] of this.speedButtons)
+      b.setAttribute('aria-pressed', String(speed === this.speed));
+  }
+  private select(id: BeingId): void {
+    this.selected = id;
+    this.refresh();
   }
   private refresh(): void {
-    const living = this.state.beings.filter(alive);
-    this.header.textContent = `Arcadia · Día ${1 + Math.floor(this.state.tick / DAY_TICKS)} · ${living.length} vidas`;
+    const living = this.state.beings.filter(alive),
+      day = 1 + Math.floor(this.state.tick / DAY_TICKS);
+    this.clock.textContent = `Día ${day} · ${living.length} habitantes`;
     const url = rulesetUrl(location.origin, location.pathname, this.state.seed, GENESIS_RULESET);
     if (url !== location.href) history.replaceState(null, '', url);
-    this.cast.replaceChildren(
-      ...this.state.beings.map((b) =>
-        this.button(b.name + (alive(b) ? '' : ' †'), () => {
-          this.selected = b.id;
+    this.focus.textContent = this.follow ? 'Dejar de seguir' : 'Seguir';
+    this.focus.disabled = this.selected === null;
+    const signature =
+      this.state.beings.map((b) => `${b.id}:${b.died}:${this.favorites.has(b.id)}`).join('|') +
+      ';' +
+      this.selected;
+    if (signature !== this.lastCast) {
+      this.lastCast = signature;
+      this.cast.replaceChildren(
+        ...this.state.beings.map((b) => {
+          const tile = el('button', 'g-being');
+          tile.setAttribute('aria-pressed', String(b.id === this.selected));
+          tile.style.setProperty('--being-color', palette(b));
+          tile.append(
+            portrait(b),
+            el(
+              'span',
+              '',
+              b.name + (alive(b) ? '' : ' †') + (this.favorites.has(b.id) ? ' ♥' : ''),
+            ),
+          );
+          tile.addEventListener('click', () => this.select(b.id));
+          return tile;
+        }),
+      );
+    }
+    this.detail.replaceChildren();
+    const b = this.state.beings.find((b) => b.id === this.selected);
+    if (!b) {
+      this.detail.append(
+        el('h2', '', 'Conoce a la comunidad'),
+        el(
+          'p',
+          'g-muted',
+          'Selecciona un habitante para descubrir qué desea, sus vínculos y recuerdos.',
+        ),
+      );
+    } else {
+      const top = el('div', 'g-subject');
+      top.append(portrait(b));
+      const label = el('div');
+      label.append(
+        el('h2', '', b.name),
+        el('p', 'g-muted', TRAIT[b.trait] + ' · ' + b.age + ' ciclos'),
+      );
+      top.append(
+        label,
+        this.button(this.favorites.has(b.id) ? '♥' : '♡', () => {
+          if (this.favorites.has(b.id)) this.favorites.delete(b.id);
+          else this.favorites.add(b.id);
           this.refresh();
         }),
-      ),
-    );
-    const subject = this.state.beings.find((b) => b.id === this.selected);
-    this.detail.replaceChildren();
-    if (subject) {
-      this.detail.textContent = `${subject.name} · ${subject.age} ciclos · ${alive(subject) ? 'Vive' : 'Falleció'}`;
-      for (const event of biography(this.state, subject.id)) {
-        const line = document.createElement('p');
-        line.textContent = `Día ${1 + Math.floor(event.tick / DAY_TICKS)}: ${event.kind} · ${event.detail}`;
-        this.detail.append(line);
+      );
+      this.detail.append(
+        top,
+        el('h3', '', GOAL[b.goal] + ' · ' + Math.round(b.goalProgress) + '%'),
+        el(
+          'p',
+          'g-action',
+          alive(b)
+            ? b.intention
+              ? ACTION[b.intention.kind] +
+                (b.intention.target !== null
+                  ? ' con ' +
+                    (this.state.beings.find((other) => other.id === b.intention?.target)?.name ??
+                      '')
+                  : '') +
+                ' · ' +
+                reasonLabel(b.intention.reason)
+              : 'Observa a su alrededor'
+            : 'Su historia terminó.',
+        ),
+      );
+      const meters = el('div', 'g-meters');
+      for (const [name, value] of [
+        ['Ánimo', b.mood],
+        ['Salud', b.health],
+        ['Saciedad', 100 - b.hunger],
+        ['Energía', b.energy],
+      ] as const) {
+        const line = el('div', 'g-meter');
+        line.append(el('span', '', name));
+        const progress = el('progress');
+        progress.max = 100;
+        progress.value = value;
+        progress.setAttribute('aria-label', name);
+        line.append(progress);
+        meters.append(line);
       }
+      this.detail.append(meters);
+      if (b.relationships.length) {
+        this.detail.append(el('h3', '', 'Sus vínculos'));
+        for (const rel of [...b.relationships]
+          .sort((a, c) => c.affection + c.trust - a.affection - a.trust)
+          .slice(0, 4)) {
+          const other = this.state.beings.find((x) => x.id === rel.other);
+          if (!other) continue;
+          const link = this.button(
+            other.name +
+              ' · ' +
+              (rel.resentment > 25
+                ? 'Tensión'
+                : rel.affection >= 30
+                  ? 'Amistad'
+                  : rel.trust > 20
+                    ? 'Confianza'
+                    : 'Conocido'),
+            () => this.select(other.id),
+          );
+          link.classList.add('g-relation');
+          this.detail.append(link);
+        }
+      }
+      this.detail.append(el('h3', '', 'Recuerdos'));
+      for (const event of biography(this.state, b.id).slice(-5).reverse())
+        this.detail.append(el('p', 'g-memory', eventText(this.state, event)));
     }
+    const events = recentHistory(this.state, 12).reverse();
     this.feed.replaceChildren(
-      ...recentHistory(this.state, 8)
-        .reverse()
-        .map((event) => {
-          const line = document.createElement('p');
-          line.textContent = `${this.state.beings.find((b) => b.id === event.actor)?.name ?? '?'} · ${event.kind} · ${event.detail}`;
-          return line;
-        }),
+      ...events.map((e) => {
+        const article = el('button', 'g-event');
+        article.append(
+          el('small', '', `Día ${1 + Math.floor(e.tick / DAY_TICKS)}`),
+          el('span', '', eventText(this.state, e)),
+        );
+        article.addEventListener('click', () => this.select(e.actor));
+        return article;
+      }),
     );
   }
 }
