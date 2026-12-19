@@ -12,7 +12,7 @@ export function drawScene(c: CanvasRenderingContext2D, event: HistoryEvent): voi
   );
   const strain = ['pressure', 'forecast', 'injury', 'sacrifice'].includes(event.kind);
   const journey = ['departure', 'settled', 'migration', 'separation'].includes(event.kind);
-  const aid = ['help', 'sacrifice', 'refusal'].includes(event.kind);
+  const aid = ['help', 'sacrifice', 'refusal', 'observer-ration'].includes(event.kind);
   const memory = event.kind === 'faith' && event.detail === 'remembrance';
   const p = (x: number, y: number, w: number, h: number, color: string) => px(c, x, y, w, h, color);
   p(0, 0, 240, 112, loss ? '#384150' : conflict ? '#95705c' : strain ? '#9b8861' : '#a9bba2');

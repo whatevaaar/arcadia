@@ -222,6 +222,7 @@ export function meaningfulMemories(s: GenesisState, b: Being, limit = 8) {
           'sacrifice',
           'refusal',
           'reconciliation',
+          'observer-ration',
           'change',
         ].includes(e.kind)
           ? 80

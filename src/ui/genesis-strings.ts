@@ -108,6 +108,8 @@ export function eventText(s: GenesisState, e: HistoryEvent): string {
       return `${a} y ${b} intentaron dejar atrás su rencor.`;
     case 'law':
       return `${a} adoptó una norma de gobierno: ${POLICIES[e.detail as Policy]}.`;
+    case 'observer-ration':
+      return `El observador apartó una ración de ${e.detail} para ${a}.`;
     case 'rationing':
       return `${a} no pudo retirar comida de las reservas de ${e.detail}.`;
     case 'coming-of-age':

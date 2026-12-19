@@ -70,7 +70,8 @@ export type EventKind =
   | 'mentorship'
   | 'separation'
   | 'law'
-  | 'rationing';
+  | 'rationing'
+  | 'observer-ration';
 export interface Point {
   x: number;
   y: number;

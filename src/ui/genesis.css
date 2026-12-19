@@ -638,3 +638,21 @@ body {
   border: 1px solid var(--g-line, #8b826f);
   border-radius: 6px;
 }
+
+.g-intervention {
+  margin: 14px 0;
+  padding: 12px;
+  border: 1px solid #c59d62;
+  background: #514633;
+  border-radius: 6px;
+}
+.g-intervention h3 {
+  margin: 0 0 5px;
+  color: #f5d79f;
+}
+.g-intervention .g-button {
+  width: 100%;
+  white-space: normal;
+  color: #201d19;
+  background: #e8c68e;
+}
