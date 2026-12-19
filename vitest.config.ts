@@ -28,7 +28,7 @@ export default defineConfig({
       all: true,
       include: [
         'src/sim/genesis/**/*.ts',
-        'src/app/{genesis-app,loop,observation,seed}.ts',
+        'src/app/{genesis-*,loop,observation,seed}.ts',
         'src/render/genesis-*.ts',
         'src/ui/genesis-strings.ts',
         'src/engine/{hash,prng,sim-math,time}.ts',
