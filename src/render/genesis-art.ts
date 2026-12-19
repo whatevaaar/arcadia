@@ -250,7 +250,7 @@ export function paintBuilding(
   const deserted = v.abandoned !== null,
     winter = landscape(s) === 'winter' || landscape(s) === 'frost';
   p(-29, 13, 58, 10, '#34372e55');
-  if (b.status === 'ruined' || deserted) {
+  if (b.status === 'ruined') {
     p(-20, 2, 42, 11, '#756d5d');
     p(-17, -13, 6, 24, '#8c7d64');
     p(12, -7, 9, 19, '#9c8c72');
@@ -267,12 +267,13 @@ export function paintBuilding(
     p(-21, 19, 42 * n, 4, '#e9c97d');
     return;
   }
+  if (deserted) p(-30, 19, 60, 3, '#746d61');
   if (b.kind === 'hearth') {
     p(-17, -5, 34, 16, '#6d6557');
     p(-13, -9, 26, 20, '#b4a68b');
     p(-9, -5, 18, 12, '#584639');
-    p(-6, -13, 13, 18, '#c67842');
-    p(-3, -17 + (Math.floor(s.tick / 8) % 3), 6, 16, '#f5d881');
+    p(-6, -13, 13, 18, deserted ? '#726452' : '#c67842');
+    if (!deserted) p(-3, -17 + (Math.floor(s.tick / 8) % 3), 6, 16, '#f5d881');
     p(-14, 11, 9, 5, '#926946');
     return;
   }

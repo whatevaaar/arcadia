@@ -21,3 +21,20 @@ than assume event count implies engagement; production playtest is a separate st
 Old URLs deliberately open the current simulation, not historical replays.
 Existing Genesis checkpoints migrate additive state; legacy v1 checkpoints are
 not supported. Keep historical baselines in Git.
+
+## Validation and playtest handoff
+
+- Run `npm run verify` and `npm run build`. The Genesis suite checks material
+  consequences, meaningful memory retention, save replay, several world seeds,
+  story ranking, crowd layout and observation rules. Historical slow tests remain
+  scheduled; they are not part of the fast merge gate.
+- Open the canonical URL `/?seed=ogfbmuitc2hr`: eight founders, no classic mode.
+- Follow three distinct inhabitants. Verify that the first seasonal warning
+  pauses time; choose Continuar or turn off Pausa en hitos. Confirm that the
+  archive retains significant events, their actors and actual linked facts.
+- In the same run, compare the village after frost, construction, scarcity and
+  loss. Look for distinct poses, resource depletion and the absence of misleading
+  causal claims. Try both mobile and desktop; test save/reload after a loss.
+- Subjective success still requires a production playtest: recall three
+  inhabitants, retell a causal arc, feel tension before a loss, and want to
+  continue watching. Test counts do not prove engagement.
