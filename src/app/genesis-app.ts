@@ -844,7 +844,7 @@ export class GenesisApp {
         el(
           'p',
           'g-memory',
-          `Día ${1 + Math.floor(snapshot.tick / DAY_TICKS)}: ${snapshot.villages.map((v) => v.name + ' · ' + v.population + ' hab. · ' + v.buildings.filter((b) => b.endsWith('complete')).length + ' obras').join(' / ')}`,
+          `Día ${1 + Math.floor(snapshot.tick / DAY_TICKS)}: ${snapshot.villages.map((v) => v.name + ' · ' + v.population + ' hab. · ' + v.food + ' comida · ' + v.buildings.filter((b) => b.endsWith('complete')).length + ' obras').join(' / ')}`,
         ),
       );
     const threads = rankedThreads(this.state, this.favorites);

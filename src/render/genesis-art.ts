@@ -281,11 +281,12 @@ export function paintBuilding(
   s: GenesisState,
   v: Village,
   b: Building,
+  style?: { roof: string; trim: string; crisis: boolean; abandoned: boolean },
 ): void {
   const x = b.x,
     y = b.y,
     p = (a: number, z: number, w: number, h: number, col: string) => px(c, x + a, y + z, w, h, col);
-  const deserted = v.abandoned !== null,
+  const deserted = style?.abandoned ?? v.abandoned !== null,
     winter = landscape(s) === 'winter' || landscape(s) === 'frost';
   p(-29, 13, 58, 10, '#34372e55');
   if (b.status === 'ruined') {
@@ -306,6 +307,9 @@ export function paintBuilding(
     return;
   }
   if (deserted) p(-30, 19, 60, 3, '#746d61');
+  const roof = style?.roof;
+  const trim = style?.trim;
+  const windowColor = deserted || style?.crisis ? '#6c6a62' : '#ebc77e';
   if (b.kind === 'hearth') {
     p(-17, -5, 34, 16, '#6d6557');
     p(-13, -9, 26, 20, '#b4a68b');
@@ -340,9 +344,9 @@ export function paintBuilding(
     p(-20, -12, 4, 26, '#6a4a34');
     p(16, -12, 4, 26, '#6a4a34');
     p(-2, -12, 4, 26, '#6a4a34');
-    p(-26, -21, 52, 11, '#794a3b');
-    p(-19, -28, 38, 9, '#a86b4d');
-    p(-14, -30, 28, 4, winter ? '#e2e6d3' : '#d09b68');
+    p(-26, -21, 52, 11, roof ?? '#794a3b');
+    p(-19, -28, 38, 9, roof ?? '#a86b4d');
+    p(-14, -30, 28, 4, winter ? '#e2e6d3' : (trim ?? '#d09b68'));
     p(-10, 2, 20, 14, '#4b3e32');
     for (let i = 0; i < Math.ceil(v.food / 14); i++) {
       p(-23 + i * 9, 12, 8, 8, '#9c744b');
@@ -353,20 +357,20 @@ export function paintBuilding(
   if (b.kind === 'shelter') {
     p(-25, -5, 50, 25, '#8f644f');
     p(-21, -10, 42, 28, '#d1ac78');
-    p(-30, -15, 60, 9, '#77674a');
-    p(-23, -23, 46, 9, '#a99a65');
-    p(-13, -31, 26, 8, '#c8b77e');
+    p(-30, -15, 60, 9, roof ?? '#77674a');
+    p(-23, -23, 46, 9, roof ?? '#a99a65');
+    p(-13, -31, 26, 8, trim ?? '#c8b77e');
     p(-10, -32, 20, 4, winter ? '#f2f0d9' : '#d5c28a');
     p(-6, 2, 12, 16, '#564437');
-    p(-19, 0, 8, 8, '#f2d491');
-    p(12, 0, 8, 8, '#7b9a98');
+    p(-19, 0, 8, 8, windowColor);
+    p(12, 0, 8, 8, deserted || style?.crisis ? '#6c6a62' : '#7b9a98');
     return;
   }
   if (b.kind === 'workshop') {
     p(-25, -12, 50, 32, '#5f5650');
     p(-22, -10, 44, 27, '#b69268');
-    p(-28, -22, 56, 12, '#73666b');
-    p(-17, -31, 34, 10, '#96918d');
+    p(-28, -22, 56, 12, roof ?? '#73666b');
+    p(-17, -31, 34, 10, trim ?? '#96918d');
     p(13, -36, 10, 15, '#575251');
     p(-16, 2, 28, 15, '#49433e');
     p(-12, 6, 19, 6, '#c48e52');
@@ -377,13 +381,13 @@ export function paintBuilding(
   // Communal hall: tall gable, two warm windows, banner and steps.
   p(-28, -15, 56, 34, '#79573e');
   p(-25, -13, 50, 31, '#cbaa81');
-  p(-32, -22, 64, 12, '#4f596b');
-  p(-24, -31, 48, 11, '#6b7990');
-  p(-12, -38, 24, 9, '#8d9aab');
+  p(-32, -22, 64, 12, roof ?? '#4f596b');
+  p(-24, -31, 48, 11, roof ?? '#6b7990');
+  p(-12, -38, 24, 9, trim ?? '#8d9aab');
   p(-8, -39, 16, 5, winter ? '#ece9d4' : '#b7b6a0');
   p(-9, -1, 18, 20, '#584a3c');
-  p(-21, -6, 10, 9, '#ebc77e');
-  p(11, -6, 10, 9, '#ebc77e');
+  p(-21, -6, 10, 9, windowColor);
+  p(11, -6, 10, 9, windowColor);
   p(
     -4,
     -18,
