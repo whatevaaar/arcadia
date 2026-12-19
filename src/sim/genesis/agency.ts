@@ -1,3 +1,4 @@
+import { debate, valuesIntention } from './values.js';
 import { lessonIntention } from './society.js';
 import { caregiver } from './family.js';
 // Individual intentions survive multiple ticks. The action target, duration and
@@ -152,6 +153,8 @@ export function chooseIntention(state: GenesisState, b: Being): Intention {
     if (b.trait === 'bold' || b.person.guard >= 60)
       return make('argue', rival, 65, 'grudge', rival);
   }
+  const dispute = valuesIntention(state, b, others);
+  if (dispute) return dispute;
   const friend = [...others].sort((a, c) => {
     const interest = (o: Being) => {
       const rel = b.relationships.find((r) => r.other === o.id);
@@ -367,6 +370,8 @@ export function completeIntention(state: GenesisState, b: Being, intent: Intenti
     const e = record(state, 'reconciliation', b, target, 'repair', [cause], context);
     learn(state, b, -12, e.id);
     learn(state, target, -6, e.id);
+  } else if (intent.kind === 'argue' && intent.reason === 'values') {
+    if (!debate(state, b, target)) return;
   } else if (intent.kind === 'argue') {
     const cause = grievance(state, b, target);
     if (cause === undefined) return;
