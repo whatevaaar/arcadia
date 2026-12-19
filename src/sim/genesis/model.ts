@@ -1,3 +1,4 @@
+import type { Personhood } from './personhood.js';
 import type { Civilization } from './civilization.js';
 import type { Culture } from './culture.js';
 import type { Director } from './stories.js';
@@ -53,7 +54,10 @@ export type EventKind =
   | 'agreement'
   | 'trade'
   | 'breach'
-  | 'council';
+  | 'council'
+  | 'commitment'
+  | 'mourning'
+  | 'sacrifice';
 export interface Point {
   x: number;
   y: number;
@@ -85,6 +89,7 @@ export interface Being extends Point {
   deathCause: Cause | null;
   parents: BeingId[];
   trait: Trait;
+  person: Personhood;
   goal: Goal;
   goalProgress: number;
   appearance: number;

@@ -42,19 +42,21 @@ describe('grounded stories', () => {
   });
 });
 
-it('48 days across six worlds create unequal outcomes and actual food crises', async () => {
+it('48 days across eight worlds create unequal outcomes and actual food crises', async () => {
   const { stepWorld } = await import('../src/sim/genesis/life.js');
-  const results = ['ogfbmuitc2hr', 'care', 'winter', 'abc', 'story', 'test'].map((seed) => {
-    const s = createWorld(seed);
-    for (let i = 0; i < 28800; i++) stepWorld(s);
-    expect(s.director.threads.some((t) => t.kind === 'hunger')).toBe(true);
-    return {
-      founders: s.beings.filter((b) => b.died === null && b.parents.length === 0).length,
-      population: s.beings.filter((b) => b.died === null).length,
-      villages: s.economy.villages.length,
-      trade: s.civilization.agreements.filter((a) => a.status === 'fulfilled').length,
-    };
-  });
+  const results = ['ogfbmuitc2hr', 'care', 'winter', 'abc', 'story', 'test', 'mild', 'garden'].map(
+    (seed) => {
+      const s = createWorld(seed);
+      for (let i = 0; i < 28800; i++) stepWorld(s);
+      expect(s.director.threads.some((t) => t.kind === 'hunger')).toBe(true);
+      return {
+        founders: s.beings.filter((b) => b.died === null && b.parents.length === 0).length,
+        population: s.beings.filter((b) => b.died === null).length,
+        villages: s.economy.villages.length,
+        trade: s.civilization.agreements.filter((a) => a.status === 'fulfilled').length,
+      };
+    },
+  );
   const founders = results.map((r) => r.founders);
   expect(new Set(founders).size).toBeGreaterThan(2);
   expect(Math.min(...founders)).toBeGreaterThan(0);

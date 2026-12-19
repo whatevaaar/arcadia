@@ -2,7 +2,7 @@ import { alive, bound, DAY_TICKS, distanceSquared } from './model.js';
 import type { Being, GenesisState, Intention, Point } from './model.js';
 import { noteHarvest } from './civilization.js';
 import { onStoreWithdrawal } from './culture.js';
-import { drySeason } from './stories.js';
+import { drySeason, frostActive } from './stories.js';
 import { record } from './history.js';
 
 export type Resource = 'food' | 'wood';
@@ -276,6 +276,10 @@ export function advanceEconomy(state: GenesisState): void {
         )
       )
         continue;
+      if (frostActive(state) && site.kind === 'food' && !site.building) {
+        site.amount = Math.max(0, site.amount - 3);
+        continue;
+      }
       if (dry && site.kind === 'food' && !site.building) {
         site.amount = Math.max(0, site.amount - 5);
         continue;

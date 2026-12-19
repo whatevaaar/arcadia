@@ -19,7 +19,7 @@ export interface Director {
   nextId: number;
   threads: StoryThread[];
   lastEvent: number;
-  weather: { year: number; dry: boolean; announced: boolean };
+  weather: { year: number; dry: boolean; announced: boolean; frostAnnounced?: boolean };
 }
 export function newDirector(): Director {
   return {
@@ -33,6 +33,14 @@ export function newDirector(): Director {
 export function drought(state: GenesisState, tick = state.tick): boolean {
   const year = Math.floor(tick / (DAY_TICKS * 24));
   return Rng.fromSeed(state.seed + '/weather/' + year).nextInt(0, 3) !== 0;
+}
+/** Early, recoverable crop pressure; some seeds have a mild spring. */
+export function springFrost(state: GenesisState): boolean {
+  return Rng.fromSeed(state.seed + '/spring-frost').nextInt(0, 4) !== 0;
+}
+export function frostActive(state: GenesisState): boolean {
+  const day = Math.floor(state.tick / DAY_TICKS);
+  return day >= 4 && day < 8 && springFrost(state);
 }
 export function drySeason(state: GenesisState): boolean {
   const day = Math.floor(state.tick / DAY_TICKS) % 24;
@@ -86,6 +94,11 @@ export function advanceStories(state: GenesisState): void {
     const b = state.beings.find(alive);
     if (b) record(state, 'forecast', b, null, 'dry');
     d.weather.announced = true;
+  }
+  if (year === 0 && day >= 2 && day < 4 && springFrost(state) && !d.weather.frostAnnounced) {
+    const b = state.beings.find(alive);
+    if (b) record(state, 'forecast', b, null, 'frost');
+    d.weather.frostAnnounced = true;
   }
   const living = state.beings.filter(alive);
   for (const b of living) {

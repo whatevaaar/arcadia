@@ -1,7 +1,7 @@
 import { Loop } from './loop.js';
 import { createWorld, loadWorld, saveWorld } from '../sim/genesis/world.js';
 import { stepWorld } from '../sim/genesis/life.js';
-import { biography } from '../sim/genesis/history.js';
+import { HABITS, meaningfulMemories } from '../sim/genesis/personhood.js';
 import {
   eventWeight,
   rankedHistory,
@@ -64,7 +64,7 @@ export class GenesisApp {
   private readonly speedButtons = new Map<SpeedStep, HTMLButtonElement>();
   private lastCast = '';
   constructor(root: HTMLElement, seed: string) {
-    this.state = createWorld(seed);
+    this.state = createWorld(seed, 8);
     this.selected = this.state.beings[0]?.id ?? null;
     root.classList.add('genesis');
     this.renderer = new GenesisRenderer(this.canvas);
@@ -121,7 +121,7 @@ export class GenesisApp {
       controls.append(b);
     }
     const newWorld = this.button('Nuevo mundo', () => {
-      this.state = createWorld(generateSeedFromEntropy(performance.now() + this.state.tick));
+      this.state = createWorld(generateSeedFromEntropy(performance.now() + this.state.tick), 8);
       this.selected = this.state.beings.find(alive)?.id ?? null;
       this.selectedPlace = null;
       this.favorites.clear();
@@ -242,7 +242,16 @@ export class GenesisApp {
             : risk.status === 'abandoned'
               ? [el('strong', 'g-risk', 'Deshabitada')]
               : risk.forecastDays !== null
-                ? [el('strong', 'g-risk', 'Sequía en ' + risk.forecastDays + ' días')]
+                ? [
+                    el(
+                      'strong',
+                      'g-risk',
+                      (risk.hazard === 'helada' ? 'Helada' : 'Sequía') +
+                        ' en ' +
+                        risk.forecastDays +
+                        ' días',
+                    ),
+                  ]
                 : risk.status === 'watch'
                   ? [el('strong', 'g-risk', 'Reservas bajas')]
                   : []),
@@ -362,7 +371,8 @@ export class GenesisApp {
       );
       this.detail.append(
         top,
-        el('h3', '', GOAL[b.goal] + ' · ' + Math.round(b.goalProgress) + '%'),
+        el('p', 'g-muted', HABITS[b.person.habit]),
+        el('h3', '', GOAL[b.goal]),
         el(
           'p',
           'g-action',
@@ -380,6 +390,25 @@ export class GenesisApp {
             : 'Su historia terminó.',
         ),
       );
+      const attachment = this.state.beings.find((o) => o.id === b.person.attachment);
+      if (attachment)
+        this.detail.append(
+          this.button(
+            'Promesa: cuidar a ' + attachment.name + (alive(attachment) ? '' : ' †'),
+            () => this.select(attachment.id),
+          ),
+        );
+      if (b.person.grief.length)
+        this.detail.append(
+          el(
+            'p',
+            'g-action',
+            'De duelo por ' +
+              b.person.grief
+                .map((g) => this.state.beings.find((o) => o.id === g.about)?.name)
+                .join(', '),
+          ),
+        );
       const meters = el('div', 'g-meters');
       for (const [name, value] of [
         ['Ánimo', b.mood],
@@ -457,10 +486,7 @@ export class GenesisApp {
         }
       }
       this.detail.append(el('h3', '', 'Recuerdos'));
-      for (const event of biography(this.state, b.id)
-        .filter((e) => eventWeight(e) >= 50)
-        .slice(-8)
-        .reverse())
+      for (const event of meaningfulMemories(this.state, b))
         this.detail.append(el('p', 'g-memory', eventText(this.state, event)));
     }
     const snapshots = this.state.civilization.snapshots;
