@@ -68,6 +68,12 @@ export function eventText(s: GenesisState, e: HistoryEvent): string {
       return `${a} inició una obra: ${BUILDING[e.detail] ?? e.detail}.`;
     case 'construction':
       return `${a} terminó de construir: ${BUILDING[e.detail] ?? e.detail}.`;
+    case 'forecast':
+      return 'Se acerca una estación seca: peligran las reservas.';
+    case 'pressure':
+      return `${a} tiene hambre y no encuentra reservas.`;
+    case 'recovery':
+      return `${a} consiguió alimentarse de nuevo.`;
     case 'discovery':
       return `${a} hizo un descubrimiento.`;
   }

@@ -1,5 +1,6 @@
 import { alive, bound, DAY_TICKS, distanceSquared } from './model.js';
 import type { Being, GenesisState, Intention, Point } from './model.js';
+import { drySeason } from './stories.js';
 import { record } from './history.js';
 
 export type Resource = 'food' | 'wood';
@@ -89,8 +90,8 @@ export function newEconomy(): Economy {
         ...p,
         id: i + 1,
         kind: 'food' as const,
-        amount: 30,
-        capacity: 30,
+        amount: 22,
+        capacity: 22,
       })),
       ...WOOD_SITES.map((p, i) => ({
         ...p,
@@ -250,6 +251,19 @@ export function completeWork(state: GenesisState, b: Being, i: Intention): boole
 export function advanceEconomy(state: GenesisState): void {
   if (state.tick % DAY_TICKS === 0) {
     const winter = season(state.tick) === 'winter';
+    const dry = drySeason(state);
+    for (const v of state.economy.villages)
+      if (v.food > 0)
+        v.food = Math.max(
+          0,
+          v.food -
+            Math.ceil(
+              v.food *
+                (v.buildings.some((p) => p.kind === 'granary' && p.status === 'complete')
+                  ? 0.025
+                  : 0.1),
+            ),
+        );
     for (const site of state.economy.sites) {
       if (
         site.building !== undefined &&
@@ -258,10 +272,26 @@ export function advanceEconomy(state: GenesisState): void {
         )
       )
         continue;
+      if (dry && site.kind === 'food' && !site.building) {
+        site.amount = Math.max(0, site.amount - 5);
+        continue;
+      }
       site.amount = Math.min(
         site.capacity,
         site.amount +
-          (site.kind === 'wood' ? 2 : winter ? (site.building ? 3 : 0) : site.building ? 15 : 5),
+          (site.kind === 'wood'
+            ? 2
+            : winter
+              ? site.building
+                ? dry
+                  ? 1
+                  : 3
+                : 0
+              : site.building
+                ? dry
+                  ? 4
+                  : 15
+                : 5),
       );
     }
   }

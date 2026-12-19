@@ -1,0 +1,172 @@
+import { Rng } from '../../engine/prng.js';
+import { alive, DAY_TICKS } from './model.js';
+import type { Being, GenesisState, HistoryEvent } from './model.js';
+import { record } from './history.js';
+
+export interface StoryThread {
+  id: number;
+  kind: 'hunger' | 'rivalry' | 'construction';
+  actor: number;
+  target: number | null;
+  village: number;
+  opened: number;
+  lastChecked: number;
+  events: number[];
+  state: 'pressure' | 'choice' | 'resolved' | 'loss';
+  outcome: string;
+}
+export interface Director {
+  nextId: number;
+  threads: StoryThread[];
+  lastEvent: number;
+  weather: { year: number; dry: boolean; announced: boolean };
+}
+export function newDirector(): Director {
+  return {
+    nextId: 1,
+    threads: [],
+    lastEvent: 0,
+    weather: { year: -1, dry: false, announced: false },
+  };
+}
+/** A season forecast is fixed by seed, not by a narrative outcome or drama score. */
+export function drought(state: GenesisState, tick = state.tick): boolean {
+  const year = Math.floor(tick / (DAY_TICKS * 24));
+  return Rng.fromSeed(state.seed + '/weather/' + year).nextInt(0, 3) !== 0;
+}
+export function drySeason(state: GenesisState): boolean {
+  const day = Math.floor(state.tick / DAY_TICKS) % 24;
+  return day >= 12 && day < 24 && drought(state);
+}
+export function relevantHungerCause(state: GenesisState, target: Being): number[] {
+  const t = state.director.threads.find(
+    (t) => t.kind === 'hunger' && t.actor === target.id && t.state === 'pressure',
+  );
+  return t ? [t.events[0]!] : [];
+}
+function open(
+  state: GenesisState,
+  kind: StoryThread['kind'],
+  actor: Being,
+  target: Being | null,
+  event: HistoryEvent,
+): StoryThread {
+  const t: StoryThread = {
+    id: state.director.nextId++,
+    kind,
+    actor: actor.id,
+    target: target?.id ?? null,
+    village: actor.home,
+    opened: state.tick,
+    lastChecked: state.tick,
+    events: [event.id],
+    state: 'pressure',
+    outcome: '',
+  };
+  state.director.threads.push(t);
+  return t;
+}
+export function advanceStories(state: GenesisState): void {
+  const d = state.director;
+  if (state.tick % 60 !== 0) return;
+  const year = Math.floor(state.tick / (DAY_TICKS * 24));
+  if (d.weather.year !== year) d.weather = { year, dry: drought(state), announced: false };
+  const day = Math.floor(state.tick / DAY_TICKS) % 24;
+  if (day >= 10 && day < 12 && d.weather.dry && !d.weather.announced) {
+    const b = state.beings.find(alive);
+    if (b) record(state, 'forecast', b, null, 'dry');
+    d.weather.announced = true;
+  }
+  const living = state.beings.filter(alive);
+  for (const b of living) {
+    const active = d.threads.some(
+      (t) =>
+        t.kind === 'hunger' && t.actor === b.id && (t.state === 'pressure' || t.state === 'choice'),
+    );
+    if (
+      b.hunger >= 72 &&
+      !active &&
+      !d.threads.some(
+        (t) => t.kind === 'hunger' && t.actor === b.id && state.tick - t.lastChecked < DAY_TICKS,
+      )
+    ) {
+      const v = state.economy.villages.find((v) => v.id === b.home);
+      if (v && v.food < 8 && b.food === 0)
+        open(state, 'hunger', b, null, record(state, 'pressure', b, null, 'hunger'));
+    }
+  }
+  const events = state.history.filter((e) => e.id > d.lastEvent);
+  for (const e of events) {
+    d.lastEvent = e.id;
+    if (e.kind === 'foundation') {
+      const b = state.beings.find((b) => b.id === e.actor);
+      if (b) open(state, 'construction', b, null, e);
+    }
+    if (e.kind === 'argument' && e.target !== null) {
+      const actor = state.beings.find((b) => b.id === e.actor),
+        target = state.beings.find((b) => b.id === e.target);
+      if (
+        actor &&
+        target &&
+        !d.threads.some(
+          (t) =>
+            t.kind === 'rivalry' &&
+            [t.actor, t.target].includes(actor.id) &&
+            [t.actor, t.target].includes(target.id) &&
+            t.state === 'pressure',
+        )
+      )
+        open(state, 'rivalry', actor, target, e);
+    }
+    for (const t of d.threads.filter((t) => t.state === 'pressure' || t.state === 'choice')) {
+      if (e.kind === 'help' && e.target === t.actor && t.kind === 'hunger') {
+        t.events.push(e.id);
+        t.target = e.actor;
+        t.state = 'choice';
+      }
+      if (
+        e.kind === 'construction' &&
+        t.kind === 'construction' &&
+        e.causes.includes(t.events[0]!)
+      ) {
+        t.events.push(e.id);
+        t.state = 'resolved';
+        t.outcome = 'completed';
+      }
+      if (
+        t.kind === 'rivalry' &&
+        e.target !== null &&
+        [t.actor, t.target].includes(e.actor) &&
+        [t.actor, t.target].includes(e.target)
+      ) {
+        if (e.kind === 'argument' && !t.events.includes(e.id)) t.events.push(e.id);
+        if (e.kind === 'help' || e.kind === 'bond' || e.kind === 'play') {
+          t.events.push(e.id);
+          t.state = 'resolved';
+          t.outcome = 'reconciled';
+        }
+      }
+      if (
+        e.kind === 'death' &&
+        (e.actor === t.actor || e.actor === t.target) &&
+        t.kind !== 'construction'
+      ) {
+        t.events.push(e.id);
+        t.state = 'loss';
+        t.outcome = 'death';
+      }
+    }
+  }
+  for (const t of d.threads.filter(
+    (t) => t.kind === 'hunger' && (t.state === 'pressure' || t.state === 'choice'),
+  )) {
+    const b = state.beings.find((b) => b.id === t.actor);
+    if (b && alive(b) && b.hunger < 45) {
+      const e = record(state, 'recovery', b, null, 'hunger', t.events);
+      t.events.push(e.id);
+      t.state = 'resolved';
+      t.outcome = 'recovered';
+    }
+    t.lastChecked = state.tick;
+  }
+}

@@ -5,6 +5,7 @@ import { sqrt } from '../../engine/sim-math.js';
 import { alive, bound, distanceSquared } from './model.js';
 import type { Action, Being, GenesisState, Intention, Point } from './model.js';
 import { relationship, WORLD_SIZE } from './world.js';
+import { relevantHungerCause } from './stories.js';
 import { latestEvent, record } from './history.js';
 
 import { completeWork, foodIntention, workIntention, home } from './economy.js';
@@ -110,7 +111,9 @@ export function completeIntention(state: GenesisState, b: Being, intent: Intenti
     rel.affection = bound(rel.affection + 8);
     back.trust = bound(back.trust + 25);
     b.goalProgress = bound(b.goalProgress + 12);
-    const e = record(state, 'help', b, target, 'food', causes);
+    const e = record(state, 'help', b, target, 'food', [
+      ...new Set([...causes, ...relevantHungerCause(state, target)]),
+    ]);
     target.memories.push({ event: e.id, about: b.id, feeling: 35 });
     b.memories.push({ event: e.id, about: target.id, feeling: 12 });
   } else if (intent.kind === 'comfort') {

@@ -41,6 +41,7 @@ export class GenesisApp {
   private readonly header = el('header', 'g-header');
   private readonly cast = el('section', 'g-cast');
   private readonly detail = el('section', 'g-detail');
+  private readonly stories = el('section', 'g-stories');
   private readonly feed = el('section', 'g-feed');
   private readonly status = el('p', 'g-status');
   private readonly village = el('section', 'g-village');
@@ -102,6 +103,18 @@ export class GenesisApp {
     });
     controls.append(
       newWorld,
+      this.button('Siguiente hito', () => {
+        this.loop.setPaused(true);
+        this.pause.textContent = 'Continuar';
+        const before = this.state.nextEventId;
+        for (let n = 0; n < DAY_TICKS * 3; n++) {
+          stepWorld(this.state);
+          if (this.state.history.some((e) => e.id >= before && !['play', 'birth'].includes(e.kind)))
+            break;
+        }
+        this.refresh();
+        this.status.textContent = 'Tiempo avanzado hasta el siguiente hito o tres días.';
+      }),
       this.button('Guardar', () => {
         try {
           localStorage.setItem(SAVE_KEY, saveWorld(this.state));
@@ -150,7 +163,13 @@ export class GenesisApp {
     canvasWrap.append(this.canvas, mapToolbar);
     stage.append(canvasWrap, this.village, this.cast);
     const aside = el('aside', 'g-aside');
-    aside.append(this.detail, el('h2', 'g-section-title', 'Crónica'), this.feed);
+    aside.append(
+      this.detail,
+      el('h2', 'g-section-title', 'Historias'),
+      this.stories,
+      el('h2', 'g-section-title', 'Crónica'),
+      this.feed,
+    );
     const body = el('main', 'g-body');
     body.append(stage, aside);
     root.append(this.header, body, this.status);
@@ -318,7 +337,51 @@ export class GenesisApp {
       for (const event of biography(this.state, b.id).slice(-5).reverse())
         this.detail.append(el('p', 'g-memory', eventText(this.state, event)));
     }
-    const events = recentHistory(this.state, 12).reverse();
+    const threads = [...this.state.director.threads]
+      .sort(
+        (a, b) =>
+          Number(b.state === 'pressure' || b.state === 'choice') -
+            Number(a.state === 'pressure' || a.state === 'choice') || b.id - a.id,
+      )
+      .slice(0, 4);
+    this.stories.replaceChildren(
+      ...threads.map((t) => {
+        const panel = el('article', 'g-thread');
+        const names = this.state.beings
+          .filter((b) => b.id === t.actor || b.id === t.target)
+          .map((b) => b.name)
+          .join(' y ');
+        const title =
+          t.kind === 'hunger'
+            ? 'Una vida en riesgo'
+            : t.kind === 'rivalry'
+              ? 'Una relación en tensión'
+              : 'El pueblo toma forma';
+        panel.append(
+          this.button(title + ' · ' + names, () => this.select(t.actor)),
+          el(
+            'small',
+            '',
+            t.state === 'resolved'
+              ? 'Resuelta'
+              : t.state === 'loss'
+                ? 'Pérdida'
+                : t.state === 'choice'
+                  ? 'Recibió ayuda'
+                  : 'En desarrollo',
+          ),
+        );
+        for (const id of t.events.slice(-4)) {
+          const e = this.state.history.find((e) => e.id === id);
+          if (e) panel.append(el('p', 'g-memory', eventText(this.state, e)));
+        }
+        return panel;
+      }),
+    );
+    const events = recentHistory(this.state, 30)
+      .filter((e) => e.kind !== 'play')
+      .slice(-12)
+      .reverse();
     this.feed.replaceChildren(
       ...events.map((e) => {
         const article = el('button', 'g-event');
@@ -326,6 +389,11 @@ export class GenesisApp {
           el('small', '', `Día ${1 + Math.floor(e.tick / DAY_TICKS)}`),
           el('span', '', eventText(this.state, e)),
         );
+        if (e.causes.length) {
+          const cause = this.state.history.find((x) => x.id === e.causes[0]);
+          if (cause && !['birth', 'play'].includes(cause.kind))
+            article.append(el('small', '', 'Antes: ' + eventText(this.state, cause)));
+        }
         article.addEventListener('click', () => this.select(e.actor));
         return article;
       }),

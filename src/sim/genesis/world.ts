@@ -11,6 +11,7 @@ import type {
   Relationship,
   Trait,
 } from './model.js';
+import { newDirector, relevantHungerCause } from './stories.js';
 import { newEconomy } from './economy.js';
 import { record, latestEvent } from './history.js';
 
@@ -50,6 +51,7 @@ export function createWorld(seed: string, founders = 16): GenesisState {
     beings: [],
     history: [],
     economy: newEconomy(),
+    director: newDirector(),
   };
   for (let i = 0; i < founders; i++) {
     const rng = Rng.fromSeed(`${seed}/founder/${i}`);
@@ -121,7 +123,9 @@ export function die(state: GenesisState, being: Being, cause: Cause): void {
   being.died = state.tick;
   being.deathCause = cause;
   being.intention = null;
-  const event = record(state, 'death', being, null, cause, latestEvent(state, being.id));
+  const event = record(state, 'death', being, null, cause, [
+    ...new Set([...latestEvent(state, being.id), ...relevantHungerCause(state, being)]),
+  ]);
   for (const survivor of state.beings.filter(alive)) {
     const bond = survivor.relationships.find((r) => r.other === being.id);
     if (bond && bond.affection > 15) {
@@ -212,6 +216,7 @@ export function loadWorld(raw: string): GenesisState {
     throw new Error('Corrupt historical references');
   }
   state.economy ??= newEconomy();
+  state.director ??= newDirector();
   for (const b of state.beings) {
     b.wood ??= 0;
     b.home ??= 1;
