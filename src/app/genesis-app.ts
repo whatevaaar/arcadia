@@ -1,7 +1,7 @@
 import {
   archiveEvents,
   eventParticipants,
-  majorMoment,
+  sceneMoments,
   watchToggle,
   MAX_WATCHED,
 } from './observation.js';
@@ -13,7 +13,6 @@ import {
   eventWeight,
   rankedHistory,
   rankedThreads,
-  isMilestone,
   verifiedCauses,
   villageRisks,
 } from '../sim/genesis/chronicle.js';
@@ -25,6 +24,7 @@ import { ACTION, GOAL, TRAIT, reasonLabel, eventText, BUILDING } from '../ui/gen
 import { faith, OATHS } from '../sim/genesis/culture.js';
 import { capacity, season } from '../sim/genesis/economy.js';
 import type { SpeedStep } from '../engine/time.js';
+import { drawScene } from '../render/genesis-scenes.js';
 import '../ui/genesis.css';
 
 const SAVE_KEY = 'arcadia-genesis-checkpoint-v2';
@@ -60,6 +60,7 @@ export class GenesisApp {
   private eventFocus: HistoryEvent | null = null;
   private autoPause = true;
   private seenEvent = 0;
+  private pendingScenes: HistoryEvent[] = [];
   private archiveFilter: 'all' | 'watched' | 'important' = 'important';
   private archiveLimit = 24;
   private readonly tabs = new Map<string, HTMLButtonElement>();
@@ -127,15 +128,13 @@ export class GenesisApp {
         ),
       afterFrame: (ticks) => {
         if (ticks > 0) {
-          const important =
-            this.state.nextEventId - 1 > this.seenEvent
-              ? majorMoment(this.state.history, this.seenEvent, this.favorites)
-              : undefined;
-          this.seenEvent = this.state.nextEventId - 1;
-          if (important && this.autoPause) {
-            this.inspectEvent(important);
-            return;
+          if (this.autoPause) {
+            this.pendingScenes.push(
+              ...sceneMoments(this.state.history, this.seenEvent, this.favorites),
+            );
           }
+          this.seenEvent = this.state.nextEventId - 1;
+          if (this.nextScene()) return;
           if (this.state.tick % 30 < ticks) this.refresh();
         }
       },
@@ -144,6 +143,7 @@ export class GenesisApp {
     brand.append(el('strong', '', 'ARCADIA'), el('small', '', 'Second Genesis'));
     const controls = el('nav', 'g-controls');
     this.pause.addEventListener('click', () => {
+      if (this.loop.isPaused() && this.nextScene()) return;
       this.loop.setPaused(!this.loop.isPaused());
       if (!this.loop.isPaused()) {
         this.status.textContent = '';
@@ -161,6 +161,7 @@ export class GenesisApp {
     this.autoButton.setAttribute('aria-pressed', 'true');
     this.autoButton.addEventListener('click', () => {
       this.autoPause = !this.autoPause;
+      if (!this.autoPause) this.pendingScenes = [];
       this.autoButton.setAttribute('aria-pressed', String(this.autoPause));
     });
     controls.append(this.autoButton);
@@ -188,21 +189,19 @@ export class GenesisApp {
       this.button('Siguiente hito', () => {
         this.loop.setPaused(true);
         this.pause.textContent = 'Continuar';
-        const before = this.state.history.length;
+        if (this.nextScene()) return;
+        const before = this.state.nextEventId - 1;
         for (let n = 0; n < DAY_TICKS * 3; n++) {
           stepWorld(this.state);
-          if (this.state.history.slice(before).some(isMilestone)) break;
+          if (this.state.nextEventId - 1 === before) continue;
+          this.pendingScenes = sceneMoments(this.state.history, before, this.favorites, true);
+          if (this.pendingScenes.length) break;
         }
         this.seenEvent = this.state.nextEventId - 1;
-        const next = this.state.history
-          .slice(before)
-          .filter(isMilestone)
-          .sort((a, b) => eventWeight(b) - eventWeight(a) || a.id - b.id)[0];
-        if (next) this.inspectEvent(next);
-        else this.refresh();
-        this.status.textContent = next
-          ? eventText(this.state, next)
-          : 'Tres días de vida cotidiana; ningún hito importante.';
+        if (!this.nextScene()) {
+          this.refresh();
+          this.status.textContent = 'Tres días de vida cotidiana; ningún hito importante.';
+        }
       }),
       this.button('Guardar', () => {
         try {
@@ -322,6 +321,7 @@ export class GenesisApp {
     this.refresh();
   }
   private resetObservation(): void {
+    this.pendingScenes = [];
     this.selectedEvent = null;
     this.selectedThread = null;
     this.eventFocus = null;
@@ -334,6 +334,13 @@ export class GenesisApp {
   private changeLens(lens: typeof this.lens): void {
     this.lens = lens;
     this.aside.scrollTop = 0;
+  }
+  private nextScene(): boolean {
+    const next = this.pendingScenes.shift();
+    if (!next) return false;
+    this.inspectEvent(next);
+    this.status.textContent = eventText(this.state, next);
+    return true;
   }
   private inspectEvent(e: HistoryEvent): void {
     this.selectedEvent = e.id;
@@ -360,6 +367,21 @@ export class GenesisApp {
       el('p', 'g-kicker', 'Día ' + (Math.floor(e.tick / DAY_TICKS) + 1)),
       el('h2', '', eventText(this.state, e)),
     );
+    if (e.scene) {
+      const canvas = el('canvas', 'g-scene');
+      canvas.width = 240;
+      canvas.height = 112;
+      canvas.setAttribute('aria-label', 'Ilustración del momento registrado');
+      const ctx = canvas.getContext('2d');
+      if (ctx) drawScene(ctx, e);
+      this.eventDetail.append(canvas);
+    }
+    if (this.pendingScenes.length)
+      this.eventDetail.append(
+        this.button('Siguiente escena (' + this.pendingScenes.length + ')', () => {
+          this.nextScene();
+        }),
+      );
     const participants = el('div', 'g-participants');
     for (const id of eventParticipants(this.state, e)) {
       const b = this.state.beings.find((b) => b.id === id)!;

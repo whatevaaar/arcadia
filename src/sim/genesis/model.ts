@@ -112,6 +112,13 @@ export interface Being extends Point {
   relationships: Relationship[];
   intention: Intention | null;
 }
+export type SceneSubject = Pick<
+  Being,
+  'id' | 'appearance' | 'hue' | 'age' | 'health' | 'hunger' | 'mood' | 'food' | 'wood'
+> & {
+  person: Pick<Personhood, 'keepsake' | 'grief'>;
+  intention: Pick<Intention, 'kind'> | null;
+};
 export interface HistoryEvent {
   id: EventId;
   tick: number;
@@ -121,6 +128,7 @@ export interface HistoryEvent {
   point: Point;
   causes: EventId[];
   context?: EventId[];
+  scene?: { actor: SceneSubject; target: SceneSubject | null };
   detail: string;
 }
 export interface GenesisState {

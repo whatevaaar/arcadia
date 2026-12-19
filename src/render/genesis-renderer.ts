@@ -162,6 +162,7 @@ export class GenesisRenderer {
       const label = village.name + (village.abandoned !== null ? ' · deshabitada' : '');
       const labelWidth = c.measureText(label).width;
       pix(c, village.x - labelWidth / 2 - 6, village.y - 52, labelWidth + 12, 18, '#f4e4be');
+      c.fillStyle = '#252c2a';
       c.fillText(label, village.x, village.y - 39);
     }
     for (const i of state.culture.institutions) {
