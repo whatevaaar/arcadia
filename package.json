@@ -25,12 +25,15 @@
     "test:slow": "vitest run --project slow",
     "test:watch": "vitest",
     "genesis:baseline": "vite-node tools/genesis/baseline.ts",
-    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test:fast",
+    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test:partition && npm run check:architecture && npm run test:coverage",
     "test:coverage": "vitest run --project fast --coverage",
     "test:partition": "node tools/test-partition.js",
     "test:e2e": "playwright test",
     "test:mutation": "node tools/quality/mutation-probes.js",
-    "classic:baseline": "vite-node tools/genesis/classic-baseline.ts"
+    "classic:baseline": "vite-node tools/genesis/classic-baseline.ts",
+    "test:genesis": "node tools/quality/test-track.js genesis",
+    "test:classic": "node tools/quality/test-track.js classic",
+    "check:architecture": "node tools/quality/architecture.js"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

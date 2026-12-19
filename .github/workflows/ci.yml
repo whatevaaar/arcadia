@@ -52,6 +52,9 @@ jobs:
       - name: Verify suite partition
         run: npm run test:partition
 
+      - name: Enforce active/legacy boundary and complexity ratchet
+        run: npm run check:architecture
+
       - name: Vitest (FAST suite and coverage)
         run: npm run test:coverage
 
