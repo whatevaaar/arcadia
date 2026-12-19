@@ -211,9 +211,11 @@ export class GenesisRenderer {
           ? ' · deshabitada'
           : look.mourning
             ? ' · duelo'
-            : look.crisis
-              ? ' · escasez'
-              : '');
+            : look.recovering
+              ? ' · en reconstrucción'
+              : look.crisis
+                ? ' · escasez'
+                : '');
       const labelWidth = c.measureText(label).width;
       labels.push({
         x: village.x - labelWidth / 2 - 6,
@@ -327,6 +329,11 @@ export class GenesisRenderer {
           Number(b.health < 45) - Number(a.health < 45) ||
           a.id - b.id,
       );
+    // Label candidates must avoid other faces, not merely other labels.
+    const bodies = byPriority.map((b) => {
+      const pos = this.positions.get(b.id) ?? b;
+      return { id: b.id, x: pos.x - 17, y: pos.y - 26, w: 34, h: 40 };
+    });
     for (const b of byPriority) {
       const pos = this.positions.get(b.id) ?? b;
       const selectedBeing = b.id === selected;
@@ -334,7 +341,10 @@ export class GenesisRenderer {
       if (!important && this.zoom < 1.55) continue;
       c.font = selectedBeing ? 'bold 12px system-ui' : '10px system-ui';
       const w = c.measureText(b.name).width + 8;
-      const label = placeMapLabel(pos, w, labels);
+      const label = placeMapLabel(pos, w, [
+        ...labels,
+        ...bodies.filter((body) => body.id !== b.id),
+      ]);
       if (!label) continue;
       labels.push(label);
       if (label.y !== pos.y + 18 || label.x !== pos.x - w / 2) {

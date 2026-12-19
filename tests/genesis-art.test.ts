@@ -21,7 +21,7 @@ it('weather changes the actual terrain palette across the year', () => {
   s.tick = DAY_TICKS * 6;
   expect(['summer', 'frost']).toContain(landscape(s));
   s.tick = DAY_TICKS * 21;
-  expect(['winter', 'dry']).toContain(landscape(s));
+  expect(landscape(s)).toBe('winter');
 });
 
 it('uses different stable silhouettes and action-dependent poses without mutating a life', async () => {
@@ -112,4 +112,19 @@ it('settlement in mourning is distinguishable from a living prosperous village a
   s.tick += DAY_TICKS * 6;
   expect(settlementLook(s, v).mourning).toBe(false);
   expect(villageCondition(s, v)).toBe('Campamento');
+});
+
+it('keeps depopulation visually distinguishable from a prosperous village after harvest returns', async () => {
+  const { settlementLook } = await import('../src/render/genesis-settlement-art.js');
+  const { die } = await import('../src/sim/genesis/world.js');
+  const s = createWorld('empty-square', 8);
+  const v = s.economy.villages[0]!;
+  for (const b of s.beings.slice(0, 7)) die(s, b, 'starvation');
+  s.tick = DAY_TICKS * 14;
+  v.food = 60;
+  Object.assign(s.beings[7]!, { hunger: 10, food: 2 });
+  const look = settlementLook(s, v);
+  expect(look.crisis).toBe(false);
+  expect(look.mourning).toBe(false);
+  expect(look.recovering).toBe(true);
 });
