@@ -177,13 +177,13 @@ export function personalIntention(s: GenesisState, b: Being, others: Being[]): I
         reason: 'grief',
       };
   }
-  if (person.habit === 'solitude' && distanceSquared(b, person.anchor) > 20 ** 2)
+  if (person.habit === 'solitude' && distanceSquared(b, quietPlace(s, b)) > 20 ** 2)
     return {
       kind: 'wander',
       target: null,
-      point: { ...person.anchor },
+      point: quietPlace(s, b),
       remaining: 65,
-      reason: 'refuge',
+      reason: 'quiet-moment',
     };
   if (person.habit === 'hearth') {
     const village = s.economy.villages.find((v) => v.id === b.home);
@@ -193,13 +193,49 @@ export function personalIntention(s: GenesisState, b: Being, others: Being[]): I
         target: null,
         point: { x: village.x, y: village.y },
         remaining: 65,
-        reason: 'refuge',
+        reason: 'hearth-moment',
+      };
+  }
+  if (person.habit === 'company' && ready) {
+    const companion = [...others]
+      .filter((o) => o.age >= 4 && o.hunger < 65 && o.energy > 25)
+      .sort((a, c) => familiarity(b, c) - familiarity(b, a) || a.id - c.id)[0];
+    if (companion)
+      return {
+        kind: 'play',
+        target: companion.id,
+        point: { x: companion.x, y: companion.y },
+        remaining: 55,
+        reason: 'company-moment',
+      };
+  }
+  if (person.habit === 'craft') {
+    const village = s.economy.villages.find((v) => v.id === b.home);
+    const place = village?.buildings.find((p) => p.kind === 'workshop' && p.status === 'complete');
+    if (village)
+      return {
+        kind: 'wander',
+        target: null,
+        point: { x: (place ?? village).x, y: (place ?? village).y },
+        remaining: 70,
+        reason: 'craft-moment',
       };
   }
   return null;
 }
+function quietPlace(s: GenesisState, b: Being) {
+  const village = s.economy.villages.find((v) => v.id === b.home);
+  const anchor = b.person.anchor;
+  return village && distanceSquared(village, anchor) > 145 ** 2
+    ? { x: village.x + (b.id % 2 ? 70 : -70), y: village.y + 45 }
+    : { ...anchor };
+}
+function familiarity(b: Being, other: Being): number {
+  const r = b.relationships.find((rel) => rel.other === other.id);
+  return (r?.affection ?? 0) + (r?.trust ?? 0) - (r?.resentment ?? 0);
+}
 export function personalCompletion(s: GenesisState, b: Being, i: Intention): void {
-  if (i.reason === 'refuge' || i.reason === 'grief') {
+  if (i.reason === 'refuge' || i.reason === 'grief' || i.reason.endsWith('-moment')) {
     b.person.lastVisit = s.tick;
     b.mood = bound(b.mood + 8);
   }

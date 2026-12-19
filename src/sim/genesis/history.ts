@@ -21,7 +21,7 @@ function snapshot(b: Being): SceneSubject {
     food,
     wood,
     person: { keepsake: b.person.keepsake, grief: b.person.grief.map((g) => ({ ...g })) },
-    intention: b.intention ? { kind: b.intention.kind } : null,
+    intention: b.intention ? { kind: b.intention.kind, reason: b.intention.reason } : null,
   };
 }
 

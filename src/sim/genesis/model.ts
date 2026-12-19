@@ -132,7 +132,7 @@ export type SceneSubject = Pick<
   'id' | 'appearance' | 'hue' | 'age' | 'health' | 'hunger' | 'mood' | 'food' | 'wood'
 > & {
   person: Pick<Personhood, 'keepsake' | 'grief'>;
-  intention: Pick<Intention, 'kind'> | null;
+  intention: (Pick<Intention, 'kind'> & Partial<Pick<Intention, 'reason'>>) | null;
 };
 export interface HistoryEvent {
   id: EventId;

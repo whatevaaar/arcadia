@@ -4,7 +4,14 @@ import { STAGE } from '../sim/genesis/family.js';
 import type { LifeStage } from '../sim/genesis/family.js';
 import { CREEDS } from '../sim/genesis/culture.js';
 import type { Creed } from '../sim/genesis/culture.js';
-import type { Action, GenesisState, HistoryEvent, Trait, Goal } from '../sim/genesis/model.js';
+import type {
+  Action,
+  Intention,
+  GenesisState,
+  HistoryEvent,
+  Trait,
+  Goal,
+} from '../sim/genesis/model.js';
 export const TRAIT: Record<Trait, string> = {
   kind: 'Bondadoso',
   curious: 'Curioso',
@@ -35,6 +42,15 @@ export const ACTION: Record<Action, string> = {
   migrate: 'Migra',
   trade: 'Transporta un intercambio',
 };
+const ROUTINES: Record<string, string> = {
+  'quiet-moment': 'Se aparta a su rincón',
+  'hearth-moment': 'Se calienta al fogón',
+  'company-moment': 'Busca a alguien familiar',
+  'craft-moment': 'Talla una pequeña figura',
+};
+export function actionLabel(i: Intention): string {
+  return ROUTINES[i.reason] ?? ACTION[i.kind];
+}
 const REASONS: Record<string, string> = {
   hungry: 'Tiene hambre',
   tired: 'Necesita recuperar fuerzas',
@@ -66,6 +82,10 @@ const REASONS: Record<string, string> = {
   sacrifice: 'Entrega su última ración a alguien querido',
   grief: 'Busca el lugar de alguien que perdió',
   refuge: 'Vuelve a su rincón predilecto',
+  'quiet-moment': 'Necesita un rato de silencio',
+  'hearth-moment': 'Le reconforta el fuego',
+  'company-moment': 'Disfruta la compañía de alguien cercano',
+  'craft-moment': 'Trabaja con las manos para tranquilizarse',
 };
 export function reasonLabel(reason: string): string {
   return REASONS[reason] ?? 'Sigue su instinto';

@@ -33,10 +33,23 @@ export function beingColor(b: Being): string {
   return (COLORS[b.hue % 8] ?? COLORS[0])[0];
 }
 export type BeingPose =
-  'sleep' | 'grief' | 'hungry' | 'offer' | 'work' | 'play' | 'travel' | 'calm';
+  | 'sleep'
+  | 'grief'
+  | 'hungry'
+  | 'offer'
+  | 'work'
+  | 'play'
+  | 'travel'
+  | 'calm'
+  | 'quiet'
+  | 'warm'
+  | 'craft';
 export function beingPose(b: SceneSubject): BeingPose {
   if (b.health < 45 || b.hunger >= 85) return 'hungry';
   if (b.person.grief.length) return 'grief';
+  if (b.intention?.reason === 'quiet-moment') return 'quiet';
+  if (b.intention?.reason === 'hearth-moment') return 'warm';
+  if (b.intention?.reason === 'craft-moment') return 'craft';
   switch (b.intention?.kind) {
     case 'rest':
       return 'sleep';
@@ -120,7 +133,7 @@ export function drawBeing(
   p(left + 1, top + 1 + bob, width - 2, 15 - top, base);
   p(left + 3, top + 1 + bob, width - 6, 2, light);
   p(left + 2, 11 + bob, width - 4, 3, light);
-  const blink = pose === 'sleep' || pose === 'grief' || frame === 3;
+  const blink = pose === 'sleep' || pose === 'grief' || pose === 'quiet' || frame === 3;
   const eyeX = skinny ? 9 : broad ? 6 : 8;
   const eyeR = skinny ? 14 : broad ? 16 : 15;
   p(eyeX, 8 + bob, 2, blink ? 1 : 3, INK);
@@ -185,7 +198,14 @@ export function drawBeing(
           : 14 + crouch;
   p(Math.max(0, coatLeft - 3), arm, 4, 4, shade);
   p(Math.min(20, coatLeft + coatWidth - 1), arm, 4, 4, shade);
-  if (pose === 'offer' || b.intention?.kind === 'eat') {
+  if (pose === 'craft') {
+    p(18, 14, 5, 5, '#a7774e');
+    p(19, 15, 3, 2, '#f4d59b');
+    p(22, 11, 1, 5, '#d6d2bf');
+  } else if (pose === 'warm') {
+    p(9, 17, 6, 2, '#ecae67');
+    p(10, 16, 4, 1, '#f9d899');
+  } else if (pose === 'offer' || b.intention?.kind === 'eat') {
     p(19, 12, 4, 4, '#8f533e');
     p(20, 12, 3, 3, '#edbd71');
     p(21, 10, 2, 2, '#77965f');
