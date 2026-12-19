@@ -3,6 +3,8 @@ import {
   POLICY_EFFECT,
   ROLES,
   policyOf,
+  buildingOrder,
+  policyVotes,
   roleOf,
   townStage,
 } from '../sim/genesis/society.js';
@@ -56,6 +58,39 @@ function el<K extends keyof HTMLElementTagNameMap>(
   node.className = className;
   if (text) node.textContent = text;
   return node;
+}
+function villageDeliberation(
+  state: GenesisState,
+  village: GenesisState['economy']['villages'][number],
+): HTMLElement[] {
+  const residents = state.beings.filter((b) => alive(b) && b.home === village.id);
+  const leader = residents.find(
+    (b) => b.id === state.civilization.councils.find((c) => c.village === village.id)?.leader,
+  );
+  if (!leader) return [];
+  const votes = policyVotes(state, village, leader, residents);
+  const pending = buildingOrder(village).find(
+    (kind) => !village.buildings.some((b) => b.kind === kind && b.status !== 'ruined'),
+  );
+  const top = (Object.keys(votes) as (keyof typeof votes)[])
+    .sort((a, b) => votes[b] - votes[a])
+    .filter((p) => votes[p] > 0)
+    .slice(0, 2);
+  return [
+    ...(pending ? [el('span', '', 'Próxima obra: ' + BUILDING[pending])] : []),
+    ...(top.length > 1
+      ? [
+          el(
+            'span',
+            '',
+            'Apoyo en el consejo de ' +
+              leader.name +
+              ': ' +
+              top.map((p) => POLICIES[p] + ' ' + votes[p]).join(' / '),
+          ),
+        ]
+      : []),
+  ];
 }
 function portrait(b: Being): HTMLCanvasElement {
   const canvas = el('canvas', 'g-portrait');
@@ -557,6 +592,7 @@ export class GenesisApp {
             `Comida ${v.food}/${capacity(v)} · Madera ${v.wood} · ${seasons[season(this.state.tick)]}`,
           ),
           el('span', '', '' + living.filter((b) => b.home === v.id).length + ' hab.'),
+          ...villageDeliberation(this.state, v),
           ...this.state.culture.institutions
             .filter((i) => i.village === v.id)
             .map((i) => el('small', '', i.name)),
