@@ -120,3 +120,39 @@ it('exposes the cost of a scarce ration and commits the observer choice only onc
   expect(saved.beings[0]?.food).toBe(1);
   expect(saved.history.filter((e) => e.kind === 'observer-ration')).toHaveLength(1);
 });
+
+it('stepping to a milestone stops at the actual scarce decision window, across lenses', async () => {
+  const { stepWorld } = await import('../src/sim/genesis/life.js');
+  const { rationCandidates } = await import('../src/sim/genesis/observer.js');
+  const { DAY_TICKS } = await import('../src/sim/genesis/model.js');
+  const seed = 'abc';
+  const evolved = createWorld(seed, 8);
+  while (!rationCandidates(evolved).length && evolved.tick < DAY_TICKS * 30) stepWorld(evolved);
+  const candidate = rationCandidates(evolved)[0]!;
+  expect(candidate).toBeDefined();
+  const previous = createWorld(seed, 8);
+  while (previous.tick < evolved.tick - 1) stepWorld(previous);
+  expect(rationCandidates(previous)).toHaveLength(0);
+
+  const { root, storage } = boot(seed, saveWorld(previous));
+  root.find('Continuar guardado').click();
+  root.find('Archivo').click();
+  root.find('Siguiente hito').click();
+  const prompt = root.byClass('g-intervention g-opportunity');
+  expect(prompt.hidden).toBe(false);
+  expect(prompt.find('Una ración, una decisión')).toBeDefined();
+  root.find('Guardar').click();
+  const stopped = loadWorld(storage.get('arcadia-genesis-checkpoint-v2')!);
+  expect(stopped.tick).toBe(evolved.tick);
+  prompt
+    .all()
+    .find((n) => n.textContent.startsWith(candidate.name + ' · Salud'))!
+    .click();
+  root.find('Apartar 1 ración para ' + candidate.name).click();
+  expect(prompt.hidden).toBe(true);
+  root.find('Guardar').click();
+  const after = loadWorld(storage.get('arcadia-genesis-checkpoint-v2')!);
+  expect(after.tick).toBe(stopped.tick);
+  expect(after.economy.villages[0]!.food).toBe(stopped.economy.villages[0]!.food - 1);
+  expect(after.history.filter((e) => e.kind === 'observer-ration')).toHaveLength(1);
+});
