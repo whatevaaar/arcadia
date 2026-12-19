@@ -49,7 +49,10 @@ export function record(
     causes: [...new Set(causes)],
     context: [...new Set(context)].filter((id) => !causes.includes(id)),
   };
-  if (!['play', 'discovery', 'ritual', 'foundation'].includes(kind) && detail !== 'founder')
+  if (
+    !['play', 'discovery', 'ritual', 'foundation', 'request'].includes(kind) &&
+    detail !== 'founder'
+  )
     event.scene = { actor: snapshot(actor), target: target ? snapshot(target) : null };
   state.history.push(event);
   return event;

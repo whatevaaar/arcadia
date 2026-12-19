@@ -166,7 +166,7 @@ export function advanceStories(state: GenesisState): void {
         }
       }
     }
-    if (e.kind === 'argument' && e.target !== null) {
+    if (['argument', 'refusal'].includes(e.kind) && e.target !== null) {
       const actor = state.beings.find((b) => b.id === e.actor),
         target = state.beings.find((b) => b.id === e.target);
       if (
@@ -200,10 +200,10 @@ export function advanceStories(state: GenesisState): void {
       }
       if (t.kind === 'promise') {
         if (t.state === 'loss') continue;
-        if (e.kind === 'sacrifice' && e.causes.includes(t.events[0]!)) {
+        if (['sacrifice', 'refusal'].includes(e.kind) && e.causes.includes(t.events[0]!)) {
           t.events.push(e.id);
           t.state = 'choice';
-          t.outcome = 'sacrifice';
+          t.outcome = e.kind;
           t.lastChecked = state.tick;
         } else if (e.kind === 'death' && (e.actor === t.actor || e.actor === t.target)) {
           t.events.push(e.id);
@@ -238,6 +238,16 @@ export function advanceStories(state: GenesisState): void {
         t.outcome = e.kind;
         t.lastChecked = state.tick;
       }
+      if (
+        t.kind === 'hunger' &&
+        ((e.kind === 'refusal' && e.target === t.actor) ||
+          (e.kind === 'request' && e.actor === t.actor))
+      ) {
+        t.events.push(e.id);
+        t.state = 'choice';
+        t.outcome = e.kind;
+        t.lastChecked = state.tick;
+      }
       if (e.kind === 'help' && e.target === t.actor && t.kind === 'hunger') {
         t.events.push(e.id);
         t.target = e.actor;
@@ -259,8 +269,11 @@ export function advanceStories(state: GenesisState): void {
         [t.actor, t.target].includes(e.actor) &&
         [t.actor, t.target].includes(e.target)
       ) {
-        if (e.kind === 'argument' && !t.events.includes(e.id)) t.events.push(e.id);
-        if (e.kind === 'help' || e.kind === 'bond' || e.kind === 'play') {
+        if (['argument', 'refusal'].includes(e.kind) && !t.events.includes(e.id)) {
+          t.events.push(e.id);
+          t.lastChecked = state.tick;
+        }
+        if (e.kind === 'reconciliation') {
           t.events.push(e.id);
           t.state = 'resolved';
           t.outcome = 'reconciled';
@@ -283,7 +296,10 @@ export function advanceStories(state: GenesisState): void {
   )) {
     const b = state.beings.find((b) => b.id === t.actor);
     if (b && alive(b) && b.hunger < 45) {
-      const e = record(state, 'recovery', b, null, 'hunger', t.events);
+      const causes = t.events.filter((id) =>
+        ['pressure', 'help'].includes(state.history.find((e) => e.id === id)?.kind ?? ''),
+      );
+      const e = record(state, 'recovery', b, null, 'hunger', causes, t.events);
       t.events.push(e.id);
       t.state = 'resolved';
       t.outcome = 'recovered';

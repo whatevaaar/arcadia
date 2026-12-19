@@ -1,3 +1,5 @@
+import { buildingOrder, canWithdraw, policyOf, roleOf } from './society.js';
+import type { Charter } from './society.js';
 import { alive, bound, DAY_TICKS, distanceSquared } from './model.js';
 import type { Being, GenesisState, Intention, Point } from './model.js';
 import { noteHarvest } from './civilization.js';
@@ -6,7 +8,7 @@ import { drySeason, frostActive } from './stories.js';
 import { record } from './history.js';
 
 export type Resource = 'food' | 'wood';
-export type BuildingKind = 'hearth' | 'granary' | 'farm' | 'shelter' | 'hall';
+export type BuildingKind = 'hearth' | 'granary' | 'farm' | 'shelter' | 'hall' | 'workshop';
 export interface ResourceSite extends Point {
   id: number;
   kind: Resource;
@@ -33,6 +35,7 @@ export interface Village extends Point {
   buildings: Building[];
   founded: number;
   abandoned: number | null;
+  charter?: Charter;
 }
 export interface Economy {
   villages: Village[];
@@ -57,6 +60,7 @@ const PROJECTS = [
   { kind: 'farm', wood: 16, labor: 14, x: -90, y: 50 },
   { kind: 'shelter', wood: 18, labor: 15, x: 45, y: 55 },
   { kind: 'hall', wood: 22, labor: 18, x: -55, y: -60 },
+  { kind: 'workshop', wood: 19, labor: 15, x: 95, y: 12 },
 ] as const;
 
 export function newEconomy(founders = 16): Economy {
@@ -151,33 +155,50 @@ export function nearestSite(
     )
     .sort((a, c) => distanceSquared(a, b) - distanceSquared(c, b) || a.id - c.id)[0];
 }
+function nextProject(v: Village) {
+  const kind = buildingOrder(v).find(
+    (kind) => !v.buildings.some((b) => b.kind === kind && b.status !== 'ruined'),
+  );
+  return PROJECTS.find((p) => p.kind === kind);
+}
 export function foodIntention(state: GenesisState, b: Being): Intention {
   const village = home(state, b);
   if (b.food > 0) return work('eat', b, 'hungry');
-  if (village && village.food > 0) return work('eat', village, 'store');
+  if (village && village.food > 0 && canWithdraw(village, b)) return work('eat', village, 'store');
   const spot = nearestSite(state, b, 'food');
-  return spot ? work('forage', spot, 'hungry', spot.id) : work('rest', b, 'shortage');
+  return spot
+    ? work('forage', spot, 'hungry', spot.id)
+    : village && village.food > 0
+      ? work('eat', village, 'store')
+      : work('rest', b, 'shortage');
 }
 export function workIntention(state: GenesisState, b: Being): Intention | null {
   const v = home(state, b);
   if (!v) return null;
-  if (b.wood > 0 || (b.food >= 3 && v.food < capacity(v))) return work('deposit', v, 'supply');
+  const role = roleOf(state, b);
+  if (
+    b.wood > 0 ||
+    (b.food >= (policyOf(v) === 'mutual-aid' && b.hunger < 42 ? 2 : 3) && v.food < capacity(v))
+  )
+    return work('deposit', v, 'supply');
   const project = v.buildings.find((p) => p.status === 'planned');
   if (project && b.hunger < 48 && b.energy > 35) return work('build', project, 'build', project.id);
-  const pending = PROJECTS.find(
-    (p) => !v.buildings.some((b) => b.kind === p.kind && b.status !== 'ruined'),
-  );
+  const pending = nextProject(v);
   if (
     pending &&
     v.wood < pending.wood &&
     b.hunger < 45 &&
     b.energy > 45 &&
-    (b.trait === 'steadfast' || b.goal === 'provide')
+    (b.trait === 'steadfast' || b.goal === 'provide' || role === 'builder')
   ) {
     const site = nearestSite(state, b, 'wood');
     if (site) return work('chop', site, 'wood', site.id);
   }
-  if (v.food < capacity(v) - 2 && b.food < 4 && (b.goal === 'provide' || b.hunger > 36)) {
+  if (
+    v.food < capacity(v) - 2 &&
+    b.food < 4 &&
+    (b.goal === 'provide' || b.hunger > 36 || role === 'grower')
+  ) {
     const site = nearestSite(state, b, 'food');
     if (site) return work('forage', site, 'gather', site.id);
   }
@@ -190,6 +211,15 @@ export function completeWork(state: GenesisState, b: Being, i: Intention): boole
       b.food--;
       b.hunger = bound(b.hunger - 48);
     } else if (v && v.food > 0 && distanceSquared(b, v) <= 24 ** 2) {
+      if (!canWithdraw(v, b)) {
+        if (
+          !state.history.some(
+            (e) => e.kind === 'rationing' && e.actor === b.id && state.tick - e.tick < DAY_TICKS,
+          )
+        )
+          record(state, 'rationing', b, null, v.name, v.charter ? [v.charter.event] : []);
+        return true;
+      }
       onStoreWithdrawal(state, b);
       v.food--;
       b.hunger = bound(b.hunger - 48);
@@ -225,7 +255,11 @@ export function completeWork(state: GenesisState, b: Being, i: Intention): boole
   if (i.kind === 'build') {
     const p = v?.buildings.find((p) => p.id === i.object && p.status === 'planned');
     if (v && p && distanceSquared(b, p) <= 24 ** 2) {
-      p.labor++;
+      const workshop = v.buildings.some((b) => b.kind === 'workshop' && b.status === 'complete');
+      p.labor = Math.min(
+        p.required,
+        p.labor + (workshop && roleOf(state, b) === 'builder' ? 2 : 1),
+      );
       if (!p.builders.includes(b.id)) p.builders.push(b.id);
       b.energy = bound(b.energy - 8);
       if (p.labor >= p.required) {
@@ -328,9 +362,7 @@ export function advanceEconomy(state: GenesisState): void {
     }
     v.abandoned = null;
     if (v.buildings.some((b) => b.status === 'planned')) continue;
-    const project = PROJECTS.find(
-      (p) => !v.buildings.some((b) => b.kind === p.kind && b.status !== 'ruined'),
-    );
+    const project = nextProject(v);
     const builder = members.find(
       (b) => b.age >= 18 && (b.goal === 'provide' || b.trait === 'steadfast'),
     );

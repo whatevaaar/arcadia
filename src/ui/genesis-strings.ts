@@ -1,3 +1,5 @@
+import { POLICIES } from '../sim/genesis/society.js';
+import type { Policy } from '../sim/genesis/society.js';
 import { STAGE } from '../sim/genesis/family.js';
 import type { LifeStage } from '../sim/genesis/family.js';
 import { CREEDS } from '../sim/genesis/culture.js';
@@ -22,6 +24,7 @@ export const ACTION: Record<Action, string> = {
   play: 'Juega',
   comfort: 'Consuela',
   argue: 'Discute',
+  request: 'Pide comida',
   refuse: 'Se niega a compartir',
   reconcile: 'Intenta reconciliarse',
   eat: 'Come',
@@ -39,6 +42,7 @@ const REASONS: Record<string, string> = {
   provide: 'Quiere cuidar a su comunidad',
   grudge: 'Guarda un resentimiento por un hecho concreto',
   repair: 'Quiere reparar la relación',
+  'ask-food': 'No encuentra comida y pide ayuda',
   'protect-self': 'Teme quedarse sin su última ración',
   lonely: 'Busca compañía',
   gather: 'Busca alimento',
@@ -56,6 +60,7 @@ const REASONS: Record<string, string> = {
   child: 'Alimenta a un menor a su cuidado',
   dependent: 'Permanece cerca de su cuidador',
   childhood: 'Juega con otros menores',
+  lesson: 'Acude a la casa comunal para transmitir conocimientos',
   'care-provision': 'Busca comida para un menor',
   promise: 'Cumple una promesa personal',
   sacrifice: 'Entrega su última ración a alguien querido',
@@ -93,10 +98,18 @@ export function eventText(s: GenesisState, e: HistoryEvent): string {
       return e.detail === 'rejected'
         ? `${a} rechazó la compañía de ${b}.`
         : `${a} reprochó a ${b} una ofensa anterior.`;
+    case 'request':
+      return `${a} pidió comida a ${b}.`;
     case 'refusal':
-      return `${a} decidió guardar su última ración en vez de alimentar a ${b}.`;
+      return e.detail === 'last-ration'
+        ? `${a} decidió guardar su última ración en vez de alimentar a ${b}.`
+        : `${a} tenía comida, pero rechazó la petición de ${b}.`;
     case 'reconciliation':
       return `${a} y ${b} intentaron dejar atrás su rencor.`;
+    case 'law':
+      return `${a} adoptó una norma de gobierno: ${POLICIES[e.detail as Policy]}.`;
+    case 'rationing':
+      return `${a} no pudo retirar comida de las reservas de ${e.detail}.`;
     case 'coming-of-age':
       return `${a} entró en una nueva etapa: ${STAGE[e.detail as LifeStage].toLowerCase()}.`;
     case 'adoption':
@@ -166,4 +179,5 @@ export const BUILDING: Record<string, string> = {
   farm: 'Huerto',
   shelter: 'Refugio',
   hall: 'Casa comunal',
+  workshop: 'Taller',
 };

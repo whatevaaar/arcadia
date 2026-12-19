@@ -1,3 +1,4 @@
+import { lessonIntention } from './society.js';
 import { caregiver } from './family.js';
 // Individual intentions survive multiple ticks. The action target, duration and
 // reason are authoritative data; the renderer does not invent personality.
@@ -14,7 +15,7 @@ import { alive, bound, distanceSquared, DAY_TICKS } from './model.js';
 import type { Action, Being, GenesisState, Intention, Point } from './model.js';
 import { relationship, WORLD_SIZE } from './world.js';
 import { completeTravel, travelIntention } from './civilization.js';
-import { culturalIntention, performRitual } from './culture.js';
+import { culturalIntention, performRitual, faith } from './culture.js';
 import { relevantHungerCause } from './stories.js';
 import { latestEvent, record } from './history.js';
 
@@ -36,9 +37,36 @@ function nearest(b: Being, candidates: readonly Being[]): Being | undefined {
   )[0];
 }
 
+function refuses(s: GenesisState, donor: Being, recipient: Being): boolean {
+  const r = donor.relationships.find((r) => r.other === recipient.id);
+  const attachment = donor.person.attachment === recipient.id ? 18 : 0;
+  const affinity = (r?.affection ?? 0) * 0.6 + (r?.trust ?? 0) * 0.35 - (r?.resentment ?? 0);
+  const values =
+    (donor.trait === 'kind' ? 28 : donor.goal === 'provide' ? 12 : 0) +
+    (faith(s, donor)?.creed === 'open-hand' ? 15 : 0);
+  const risk = donor.hunger * 0.45 + donor.person.guard * 0.65 + (donor.food === 1 ? 20 : 0);
+  return attachment + affinity + values + recipient.hunger * 0.35 < risk;
+}
+function refuse(
+  s: GenesisState,
+  donor: Being,
+  recipient: Being,
+  detail: string,
+  causes: number[],
+  context: number[],
+): void {
+  const e = record(s, 'refusal', donor, recipient, detail, causes, context);
+  const r = relationship(recipient, donor.id);
+  r.trust = bound(r.trust - 15);
+  r.resentment = bound(r.resentment + 25);
+  recipient.mood = bound(recipient.mood - 12);
+  recipient.memories.push({ event: e.id, about: donor.id, feeling: -35 });
+  learn(s, recipient, 18, e.id);
+  constrainMood(recipient);
+}
 export function chooseIntention(state: GenesisState, b: Being): Intention {
   const rng = Rng.fromSeed(`${state.seed}/intention/${state.tick}/${b.id}`);
-  const others = state.beings.filter((a) => alive(a) && a.id !== b.id);
+  const others = state.beings.filter((a) => alive(a) && a.id !== b.id && a.home === b.home);
   if (b.age < 12) {
     const guardian = caregiver(state, b);
     if (b.hunger >= 58 && (b.food > 0 || b.age >= 4)) return foodIntention(state, b);
@@ -71,8 +99,29 @@ export function chooseIntention(state: GenesisState, b: Being): Intention {
   const personal = personalIntention(state, b, others);
   if (personal && ['promise', 'sacrifice', 'protect-self'].includes(personal.reason))
     return personal;
+  if (b.age >= 12 && b.hunger >= 65 && b.food === 0 && (home(state, b)?.food ?? 0) < 8) {
+    const donor = nearest(
+      b,
+      others.filter(
+        (a) =>
+          a.age >= 18 &&
+          a.food > 0 &&
+          distanceSquared(b, a) <= 110 ** 2 &&
+          !state.history.some(
+            (e) =>
+              e.kind === 'request' &&
+              e.actor === b.id &&
+              e.target === a.id &&
+              state.tick - e.tick < DAY_TICKS * 2,
+          ),
+      ),
+    );
+    if (donor) return make('request', donor, 25, 'ask-food', donor);
+  }
   if (b.hunger >= 58) return foodIntention(state, b);
   if (b.energy <= 21) return make('rest', b, 130, 'tired');
+  const lesson = lessonIntention(state, b);
+  if (lesson) return lesson;
   const travel = b.age >= 18 ? travelIntention(state, b) : null;
   if (travel) return travel;
   const ritual = b.age >= 18 ? culturalIntention(state, b) : null;
@@ -198,27 +247,71 @@ export function completeIntention(state: GenesisState, b: Being, intent: Intenti
       (b.person.lastDilemma >= 0 && state.tick - b.person.lastDilemma < DAY_TICKS * 3)
     )
       return;
-    const e = record(
+    refuse(
       state,
-      'refusal',
       b,
       target,
       'last-ration',
       [
         ...relevantHungerCause(state, target),
-        ...(b.person.promise === null ? [] : [b.person.promise]),
+        ...(b.person.promise !== null && b.person.attachment === target.id
+          ? [b.person.promise]
+          : []),
       ],
       context,
     );
     b.person.lastDilemma = state.tick;
-    back.trust = bound(back.trust - 15);
-    back.resentment = bound(back.resentment + 25);
-    target.mood = bound(target.mood - 12);
-    target.memories.push({ event: e.id, about: b.id, feeling: -35 });
-    learn(state, target, 18, e.id);
+  } else if (intent.kind === 'request') {
+    if (
+      b.food > 0 ||
+      b.hunger < 65 ||
+      target.food === 0 ||
+      state.history.some(
+        (e) =>
+          e.kind === 'request' &&
+          e.actor === b.id &&
+          e.target === target.id &&
+          state.tick - e.tick < DAY_TICKS * 2,
+      )
+    )
+      return;
+    const request = record(
+      state,
+      'request',
+      b,
+      target,
+      'food',
+      relevantHungerCause(state, b),
+      context,
+    );
+    if (refuses(state, target, b)) {
+      refuse(
+        state,
+        target,
+        b,
+        target.food === 1 ? 'last-ration' : 'request',
+        [
+          request.id,
+          ...(target.person.promise !== null && target.person.attachment === b.id
+            ? [target.person.promise]
+            : []),
+        ],
+        context,
+      );
+    } else {
+      completeIntention(state, target, {
+        kind: 'share',
+        point: b,
+        target: b.id,
+        remaining: 0,
+        reason: 'asked',
+        object: request.id,
+      });
+    }
+    return;
   } else if (intent.kind === 'share' && b.food > 0 && target.hunger > 35) {
     const costly =
-      b.food === 1 && b.hunger >= 48 && (intent.reason === 'sacrifice' || intent.reason === 'oath');
+      b.food === 1 && b.hunger >= 48 && ['sacrifice', 'oath', 'asked'].includes(intent.reason);
     b.food--;
     target.hunger = bound(target.hunger - 40);
     b.mood = bound(b.mood + 7);
@@ -226,7 +319,18 @@ export function completeIntention(state: GenesisState, b: Being, intent: Intenti
     rel.affection = bound(rel.affection + 8);
     back.trust = bound(back.trust + 25);
     if (b.goal === 'provide') b.goalProgress = bound(b.goalProgress + 12);
-    const e = record(state, 'help', b, target, 'food', relevantHungerCause(state, target), context);
+    const e = record(
+      state,
+      'help',
+      b,
+      target,
+      'food',
+      [
+        ...relevantHungerCause(state, target),
+        ...(intent.reason === 'asked' && intent.object !== undefined ? [intent.object] : []),
+      ],
+      context,
+    );
     if (costly && state.tick - b.person.lastDilemma >= 600) {
       const choice = record(state, 'sacrifice', b, target, 'food', [
         e.id,
@@ -310,7 +414,7 @@ export function advanceIntentions(state: GenesisState): void {
     if (
       b.intention === null ||
       !ageAllows(b, b.intention) ||
-      (b.hunger >= 90 && !['forage', 'eat', 'rest'].includes(b.intention.kind))
+      (b.hunger >= 90 && !['forage', 'eat', 'rest', 'request'].includes(b.intention.kind))
     )
       b.intention = chooseIntention(state, b);
     const intent = b.intention;
