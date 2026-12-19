@@ -45,6 +45,8 @@ export function sceneMoments(
               'adoption',
               'mentorship',
               'separation',
+              'law',
+              'rationing',
               'departure',
             ].includes(e.kind))),
     )

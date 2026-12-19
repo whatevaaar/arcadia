@@ -6,9 +6,11 @@ export function drawScene(c: CanvasRenderingContext2D, event: HistoryEvent): voi
   if (!event.scene) return;
   const { actor, target } = event.scene;
   const loss = event.kind === 'death' || event.kind === 'mourning';
-  const conflict = ['argument', 'schism', 'breach', 'apostasy'].includes(event.kind);
+  const conflict = ['argument', 'schism', 'breach', 'apostasy', 'refusal', 'rationing'].includes(
+    event.kind,
+  );
   const strain = ['pressure', 'forecast', 'injury', 'sacrifice'].includes(event.kind);
-  const journey = ['departure', 'settled', 'migration'].includes(event.kind);
+  const journey = ['departure', 'settled', 'migration', 'separation'].includes(event.kind);
   const p = (x: number, y: number, w: number, h: number, color: string) => px(c, x, y, w, h, color);
   p(0, 0, 240, 112, loss ? '#4b5362' : conflict ? '#8f6558' : strain ? '#8c805c' : '#8ca997');
   p(0, 75, 240, 37, loss ? '#555c64' : '#6e8069');
@@ -29,6 +31,17 @@ export function drawScene(c: CanvasRenderingContext2D, event: HistoryEvent): voi
       p(117, 15, 6, 19, '#f5d080');
       p(111, 30, 18, 6, '#f5d080');
       p(117, 36, 6, 15, '#f5d080');
+    } else if (event.kind === 'law' || event.kind === 'council') {
+      p(170, 18, 4, 54, '#584c3b');
+      p(
+        174,
+        18,
+        33,
+        23,
+        event.detail === 'reserve' ? '#d5b55b' : event.detail === 'memory' ? '#b398cf' : '#c16d50',
+      );
+      p(179, 24, 22, 4, '#f4dba2');
+      p(179, 31, 14, 4, '#f4dba2');
     } else if (event.kind === 'birth') {
       p(103, 64, 34, 15, '#9c6245');
       p(108, 57, 24, 12, '#f1d6b0');

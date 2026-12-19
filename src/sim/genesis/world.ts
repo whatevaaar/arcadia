@@ -310,6 +310,10 @@ export function loadWorld(raw: string): GenesisState {
       (v) =>
         !validAmount(v.food) ||
         !validAmount(v.wood) ||
+        (v.charter !== undefined &&
+          (!['commons', 'mutual-aid', 'reserve', 'memory'].includes(v.charter.policy) ||
+            !events.has(v.charter.event) ||
+            !Number.isFinite(v.charter.since))) ||
         !Array.isArray(v.buildings) ||
         v.buildings.some(
           (b) =>

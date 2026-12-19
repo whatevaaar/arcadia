@@ -1,3 +1,4 @@
+import { policyOf } from '../sim/genesis/society.js';
 // Original pixel-sprite and meadow renderer for Second Genesis. Reads state only.
 import { alive, DAY_TICKS, distanceSquared } from '../sim/genesis/model.js';
 import type { BeingId, GenesisState, Point } from '../sim/genesis/model.js';
@@ -162,6 +163,16 @@ export class GenesisRenderer {
       const label = village.name + (village.abandoned !== null ? ' · deshabitada' : '');
       const labelWidth = c.measureText(label).width;
       pix(c, village.x - labelWidth / 2 - 6, village.y - 52, labelWidth + 12, 18, '#f4e4be');
+      const charter = policyOf(village);
+      if (charter !== 'commons')
+        pix(
+          c,
+          village.x - labelWidth / 2 - 6,
+          village.y - 52,
+          4,
+          18,
+          charter === 'reserve' ? '#a88743' : charter === 'memory' ? '#8472a2' : '#537f63',
+        );
       c.fillStyle = '#252c2a';
       c.fillText(label, village.x, village.y - 39);
     }

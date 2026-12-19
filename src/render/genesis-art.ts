@@ -1,3 +1,4 @@
+import { policyOf } from '../sim/genesis/society.js';
 // Original illustrated miniature artwork. No external assets or simulation mutations.
 import { Rng } from '../engine/prng.js';
 import { alive, distanceSquared } from '../sim/genesis/model.js';
@@ -328,6 +329,18 @@ export function paintBuilding(
     p(12, 0, 8, 8, '#7b9a98');
     return;
   }
+  if (b.kind === 'workshop') {
+    p(-25, -12, 50, 32, '#5f5650');
+    p(-22, -10, 44, 27, '#b69268');
+    p(-28, -22, 56, 12, '#73666b');
+    p(-17, -31, 34, 10, '#96918d');
+    p(13, -36, 10, 15, '#575251');
+    p(-16, 2, 28, 15, '#49433e');
+    p(-12, 6, 19, 6, '#c48e52');
+    p(0, 2, 5, 10, '#d8ccab');
+    p(17, 11, 9, 6, '#6d5946');
+    return;
+  }
   // Communal hall: tall gable, two warm windows, banner and steps.
   p(-28, -15, 56, 34, '#79573e');
   p(-25, -13, 50, 31, '#cbaa81');
@@ -338,7 +351,13 @@ export function paintBuilding(
   p(-9, -1, 18, 20, '#584a3c');
   p(-21, -6, 10, 9, '#ebc77e');
   p(11, -6, 10, 9, '#ebc77e');
-  p(-4, -18, 8, 12, '#c16d50');
+  p(
+    -4,
+    -18,
+    8,
+    12,
+    policyOf(v) === 'memory' ? '#b398cf' : policyOf(v) === 'reserve' ? '#d5b55b' : '#c16d50',
+  );
   p(-15, 19, 30, 4, '#9e8a70');
 }
 

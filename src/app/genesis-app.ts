@@ -1,3 +1,11 @@
+import {
+  POLICIES,
+  POLICY_EFFECT,
+  ROLES,
+  policyOf,
+  roleOf,
+  townStage,
+} from '../sim/genesis/society.js';
 import { lifeStage, STAGE, caregiver } from '../sim/genesis/family.js';
 import {
   archiveEvents,
@@ -498,6 +506,15 @@ export class GenesisApp {
         panel.dataset.risk = risk.status;
         panel.append(
           el('strong', '', v.name),
+          el('small', '', townStage(v) + ' · ' + POLICIES[policyOf(v)]),
+          ...(v.charter
+            ? [
+                this.button('Norma: ' + POLICY_EFFECT[policyOf(v)], () => {
+                  const e = this.state.history.find((e) => e.id === v.charter?.event);
+                  if (e) this.inspectEvent(e);
+                }),
+              ]
+            : []),
           ...(risk.status === 'critical'
             ? [el('strong', 'g-risk', 'Escasez grave')]
             : risk.status === 'abandoned'
@@ -653,6 +670,7 @@ export class GenesisApp {
           'g-muted',
           STAGE[lifeStage(b.age)] + ' · ' + HABITS[b.person.habit] + ' · ' + disposition(b),
         ),
+        el('p', 'g-muted', ROLES[roleOf(this.state, b)]),
         ...(caregiver(this.state, b)
           ? [
               this.button('Al cuidado de ' + caregiver(this.state, b)!.name, () =>
