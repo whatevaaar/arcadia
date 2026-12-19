@@ -33,6 +33,7 @@ import {
   rankedThreads,
   verifiedCauses,
   threadTimeline,
+  threadHighlights,
   threadQuestion,
   villageRisks,
 } from '../sim/genesis/chronicle.js';
@@ -1050,12 +1051,7 @@ export class GenesisApp {
         const question = threadQuestion(t);
         if (question) panel.append(el('p', 'g-action', question));
         const timeline = threadTimeline(this.state, t);
-        const beats =
-          this.selectedThread === t.id
-            ? timeline
-            : timeline.length <= 5
-              ? timeline
-              : [timeline[0]!, ...timeline.slice(-4)];
+        const beats = this.selectedThread === t.id ? timeline : threadHighlights(this.state, t);
         for (const e of beats)
           panel.append(
             this.button(
@@ -1066,7 +1062,9 @@ export class GenesisApp {
         if (timeline.length > 5)
           panel.append(
             this.button(
-              this.selectedThread === t.id ? 'Contraer historia' : 'Ver historia completa',
+              this.selectedThread === t.id
+                ? 'Ver momentos clave'
+                : 'Ver todos los hechos (' + timeline.length + ')',
               () => {
                 this.selectedThread = this.selectedThread === t.id ? null : t.id;
                 this.refresh();

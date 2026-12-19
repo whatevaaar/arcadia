@@ -145,3 +145,29 @@ it('separated family without a prior promise gets an arc with a real loss', asyn
   die(s, a!, 'age');
   expect(thread.state).toBe('loss');
 });
+
+it('keeps the costly choice and intervention visible despite repetitive hunger beats', async () => {
+  const { threadHighlights, threadTimeline } = await import('../src/sim/genesis/chronicle.js');
+  const s = createWorld('editorial-milo', 2);
+  const [a, b] = s.beings;
+  const promise = record(s, 'commitment', a!, b!, 'stay');
+  const sacrifice = record(s, 'sacrifice', a!, b!, 'food', [promise.id]);
+  const ration = record(s, 'observer-ration', b!, null, 'food');
+  for (let i = 0; i < 12; i++) {
+    record(s, 'pressure', b!, null, 'hunger');
+    record(s, 'recovery', b!, null, 'hunger');
+  }
+  s.tick = 60;
+  advanceStories(s);
+  die(s, b!, 'starvation');
+  const t = s.director.threads.find((t) => t.kind === 'promise')!;
+  const facts = threadTimeline(s, t);
+  const key = threadHighlights(s, t);
+  expect(facts.length).toBeGreaterThan(20);
+  expect(key.length).toBeLessThanOrEqual(5);
+  expect(key.map((e) => e.id)).toEqual(
+    expect.arrayContaining([promise.id, sacrifice.id, ration.id]),
+  );
+  expect(key.at(-1)?.kind).toBe('death');
+  expect(threadTimeline(s, t)).toEqual(facts);
+});

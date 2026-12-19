@@ -248,6 +248,10 @@ export function consumeStoryEvents(state: GenesisState): void {
           t.state = 'loss';
           t.outcome = 'death';
           t.lastChecked = state.tick;
+        } else if (e.kind === 'observer-ration' && (e.actor === t.actor || e.actor === t.target)) {
+          // A real observer intervention is part of this life, without implying that it saved them.
+          t.events.push(e.id);
+          t.lastChecked = state.tick;
         } else if (e.kind === 'pressure' && (e.actor === t.actor || e.actor === t.target)) {
           t.events.push(e.id);
           if (!['refusal', 'separated'].includes(t.outcome)) {

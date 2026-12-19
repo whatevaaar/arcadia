@@ -160,6 +160,35 @@ export function threadTimeline(s: GenesisState, t: StoryThread): HistoryEvent[] 
   if (origin && t.kind === 'faith') for (const id of origin.causes) ids.add(id);
   return s.history.filter((e) => ids.has(e.id)).sort((a, b) => a.id - b.id);
 }
+/** A compact arc preserves choices and endings before routine status updates.
+ * The full timeline stays available; this projection never alters history.
+ */
+export function threadHighlights(s: GenesisState, t: StoryThread, limit = 5): HistoryEvent[] {
+  const timeline = threadTimeline(s, t);
+  if (timeline.length <= limit) return timeline;
+  const selected = new Set([timeline[0]!.id, timeline.at(-1)!.id]);
+  const significance = (e: HistoryEvent) =>
+    ['sacrifice', 'refusal', 'reconciliation', 'observer-ration', 'death', 'separation'].includes(
+      e.kind,
+    )
+      ? 200
+      : ['pressure', 'recovery', 'request'].includes(e.kind)
+        ? 0
+        : eventWeight(e);
+  const candidates = [...timeline].sort((a, b) => significance(b) - significance(a) || b.id - a.id);
+  for (const e of candidates) {
+    if (selected.size >= limit) break;
+    if (
+      ['pressure', 'recovery'].includes(e.kind) &&
+      timeline.some(
+        (other) => selected.has(other.id) && other.kind === e.kind && other.actor === e.actor,
+      )
+    )
+      continue;
+    selected.add(e.id);
+  }
+  return timeline.filter((e) => selected.has(e.id));
+}
 export function threadQuestion(t: StoryThread): string | null {
   if (t.state === 'loss' || t.state === 'resolved') return null;
   switch (t.kind) {
