@@ -40,7 +40,9 @@ it('uses different stable silhouettes and action-dependent poses without mutatin
     return JSON.stringify(calls);
   };
   const before = worldDigest(s);
-  expect(new Set([0, 1, 2, 3].map((appearance) => art({ ...b, appearance }))).size).toBe(4);
+  expect(
+    new Set(Array.from({ length: 8 }, (_, appearance) => art({ ...b, appearance }))).size,
+  ).toBe(8);
   expect(beingPose({ ...b, hunger: 95 })).toBe('hungry');
   expect(art({ ...b, hunger: 95 })).not.toEqual(art(b));
   expect(art(b, 1)).not.toEqual(art(b, 0));

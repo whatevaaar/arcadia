@@ -9,6 +9,7 @@ export type Habit = 'hearth' | 'solitude' | 'company' | 'craft';
 export interface Personhood {
   habit: Habit;
   keepsake: number;
+  crafted: number;
   anchor: { x: number; y: number };
   attachment: number | null;
   promise: number | null;
@@ -32,6 +33,7 @@ export function makePersonhood(
   return {
     habit: rng.pick(['hearth', 'solitude', 'company', 'craft']),
     keepsake: (id - 1) % 8,
+    crafted: 0,
     anchor: { x: point.x, y: point.y },
     attachment: null,
     promise: null,
@@ -41,6 +43,20 @@ export function makePersonhood(
     guard: rng.nextInt(10, 36),
   };
 }
+export const KEEPSAKES = [
+  'Cinta roja',
+  'Broche de cobre',
+  'Bufanda',
+  'Horquilla de madera',
+  'Sombrero azul',
+  'Medallón de barro',
+  'Bolsa bordada',
+  'Amuleto de hueso',
+] as const;
+export function keepsakeLabel(b: Being): string {
+  return KEEPSAKES[b.person.keepsake % KEEPSAKES.length] ?? KEEPSAKES[0];
+}
+
 export function disposition(b: Being): string {
   return b.person.guard >= 60
     ? 'Le cuesta confiar'
@@ -237,6 +253,7 @@ function familiarity(b: Being, other: Being): number {
 export function personalCompletion(s: GenesisState, b: Being, i: Intention): void {
   if (i.reason === 'refuge' || i.reason === 'grief' || i.reason.endsWith('-moment')) {
     b.person.lastVisit = s.tick;
+    if (i.reason === 'craft-moment') b.person.crafted++;
     b.mood = bound(b.mood + 8);
   }
 }

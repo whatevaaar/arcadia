@@ -85,11 +85,13 @@ export function drawBeing(
   const [base, light, shade, cloth] = COLORS[b.hue % 8] ?? COLORS[0];
   const p = (a: number, z: number, w: number, h: number, t: string) =>
     px(c, x + a * s, y + z * s, w * s, h * s, t);
-  const morph = b.appearance % 4;
+  const morph = b.appearance % 8;
   const crouch = pose === 'sleep' ? 4 : pose === 'grief' || pose === 'hungry' ? 2 : 0;
-  const bob = crouch - (pose === 'play' ? frame % 3 : frame % 2);
-  const broad = morph === 3;
-  const skinny = morph === 2;
+  // The same idle frame has a stable individual rhythm, even in the cast.
+  const idleFrame = pose === 'calm' ? (frame + (b.id % 3)) % 4 : frame;
+  const bob = crouch - (pose === 'play' ? frame % 3 : idleFrame % 2);
+  const broad = morph === 3 || morph === 6;
+  const skinny = morph === 2 || morph === 5;
   const left = broad ? 2 : skinny ? 7 : 5;
   const width = broad ? 20 : skinny ? 11 : 15;
   const coatLeft = broad ? 4 : skinny ? 9 : 6;
@@ -106,7 +108,7 @@ export function drawBeing(
     b.age > 80 || pose === 'grief' ? '#75697a' : cloth,
   );
   p(coatLeft + 2, 14 + crouch, 3, 3, light);
-  // Four silhouettes, not merely recolored ears: rounded, crested, tall and broad.
+  // Inherited silhouettes: ear, crest and body proportions change the outline.
   if (morph === 0) {
     p(3, 1 + bob, 6, 8, INK);
     p(15, 1 + bob, 6, 8, INK);
@@ -122,6 +124,25 @@ export function drawBeing(
     p(15, -2 + bob, 3, 11, INK);
     p(9, -1 + bob, 1, 7, light);
     p(16, -1 + bob, 1, 7, light);
+  } else if (morph === 4) {
+    p(1, 0 + bob, 7, 7, INK);
+    p(16, 0 + bob, 7, 7, INK);
+    p(3, 1 + bob, 4, 5, light);
+    p(17, 1 + bob, 4, 5, light);
+  } else if (morph === 5) {
+    p(3, 2 + bob, 5, 11, INK);
+    p(16, 2 + bob, 5, 11, INK);
+    p(4, 3 + bob, 3, 7, shade);
+    p(17, 3 + bob, 3, 7, shade);
+  } else if (morph === 6) {
+    p(1, 3 + bob, 22, 5, INK);
+    p(3, 1 + bob, 5, 5, base);
+    p(16, 1 + bob, 5, 5, base);
+  } else if (morph === 7) {
+    p(3, 5 + bob, 5, 6, shade);
+    p(17, 5 + bob, 5, 6, shade);
+    p(8, -2 + bob, 8, 7, INK);
+    p(10, -1 + bob, 4, 5, light);
   } else {
     p(0, 5 + bob, 5, 8, INK);
     p(19, 5 + bob, 5, 8, INK);
