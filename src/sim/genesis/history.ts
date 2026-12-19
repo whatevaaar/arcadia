@@ -8,8 +8,9 @@ export function record(
   target: Being | null,
   detail: string,
   causes: readonly EventId[] = [],
+  context: readonly EventId[] = [],
 ): HistoryEvent {
-  if (causes.some((id) => !state.history.some((event) => event.id === id))) {
+  if ([...causes, ...context].some((id) => !state.history.some((event) => event.id === id))) {
     throw new Error('History cause must reference an existing event');
   }
   const event: HistoryEvent = {
@@ -20,7 +21,8 @@ export function record(
     target: target?.id ?? null,
     point: { x: actor.x, y: actor.y },
     detail,
-    causes: [...causes],
+    causes: [...new Set(causes)],
+    context: [...new Set(context)].filter((id) => !causes.includes(id)),
   };
   state.history.push(event);
   return event;

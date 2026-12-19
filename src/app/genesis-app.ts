@@ -1,7 +1,15 @@
 import { Loop } from './loop.js';
 import { createWorld, loadWorld, saveWorld } from '../sim/genesis/world.js';
 import { stepWorld } from '../sim/genesis/life.js';
-import { biography, recentHistory } from '../sim/genesis/history.js';
+import { biography } from '../sim/genesis/history.js';
+import {
+  eventWeight,
+  rankedHistory,
+  rankedThreads,
+  isMilestone,
+  verifiedCauses,
+  villageRisks,
+} from '../sim/genesis/chronicle.js';
 import { alive, DAY_TICKS } from '../sim/genesis/model.js';
 import type { Being, BeingId, GenesisState } from '../sim/genesis/model.js';
 import { buildWorldUrl, generateSeedFromEntropy } from './seed.js';
@@ -128,10 +136,13 @@ export class GenesisApp {
         const before = this.state.nextEventId;
         for (let n = 0; n < DAY_TICKS * 3; n++) {
           stepWorld(this.state);
-          if (this.state.history.some((e) => e.id >= before && e.kind !== 'play')) break;
+          if (this.state.history.some((e) => e.id >= before && isMilestone(e))) break;
         }
         this.refresh();
-        this.status.textContent = 'Tiempo avanzado hasta el siguiente hito o tres días.';
+        const next = this.state.history.find((e) => e.id >= before && isMilestone(e));
+        this.status.textContent = next
+          ? eventText(this.state, next)
+          : 'Tres días de vida cotidiana; ningún hito importante.';
       }),
       this.button('Guardar', () => {
         try {
@@ -218,11 +229,23 @@ export class GenesisApp {
     const living = this.state.beings.filter(alive),
       day = 1 + Math.floor(this.state.tick / DAY_TICKS);
     const seasons = { spring: 'Primavera', summer: 'Verano', autumn: 'Otoño', winter: 'Invierno' };
+    const risks = villageRisks(this.state);
     this.village.replaceChildren(
       ...this.state.economy.villages.map((v) => {
         const panel = el('div', 'g-village-panel');
+        const risk = risks.find((r) => r.village === v.id)!;
+        panel.dataset.risk = risk.status;
         panel.append(
           el('strong', '', v.name),
+          ...(risk.status === 'critical'
+            ? [el('strong', 'g-risk', 'Escasez grave')]
+            : risk.status === 'abandoned'
+              ? [el('strong', 'g-risk', 'Deshabitada')]
+              : risk.forecastDays !== null
+                ? [el('strong', 'g-risk', 'Sequía en ' + risk.forecastDays + ' días')]
+                : risk.status === 'watch'
+                  ? [el('strong', 'g-risk', 'Reservas bajas')]
+                  : []),
           el(
             'span',
             '',
@@ -434,7 +457,10 @@ export class GenesisApp {
         }
       }
       this.detail.append(el('h3', '', 'Recuerdos'));
-      for (const event of biography(this.state, b.id).slice(-5).reverse())
+      for (const event of biography(this.state, b.id)
+        .filter((e) => eventWeight(e) >= 50)
+        .slice(-8)
+        .reverse())
         this.detail.append(el('p', 'g-memory', eventText(this.state, event)));
     }
     const snapshots = this.state.civilization.snapshots;
@@ -454,13 +480,7 @@ export class GenesisApp {
           `Día ${1 + Math.floor(snapshot.tick / DAY_TICKS)}: ${snapshot.villages.map((v) => v.name + ' · ' + v.population + ' hab. · ' + v.buildings.filter((b) => b.endsWith('complete')).length + ' obras').join(' / ')}`,
         ),
       );
-    const threads = [...this.state.director.threads]
-      .sort(
-        (a, b) =>
-          Number(b.state === 'pressure' || b.state === 'choice') -
-            Number(a.state === 'pressure' || a.state === 'choice') || b.id - a.id,
-      )
-      .slice(0, 4);
+    const threads = rankedThreads(this.state, this.favorites);
     this.stories.replaceChildren(
       ...threads.map((t) => {
         const panel = el('article', 'g-thread');
@@ -468,12 +488,14 @@ export class GenesisApp {
           .filter((b) => b.id === t.actor || b.id === t.target)
           .map((b) => b.name)
           .join(' y ');
-        const title =
-          t.kind === 'hunger'
-            ? 'Una vida en riesgo'
-            : t.kind === 'rivalry'
-              ? 'Una relación en tensión'
-              : 'El pueblo toma forma';
+        const title = {
+          hunger: 'Una vida en riesgo',
+          rivalry: 'Una relación en tensión',
+          construction: 'El pueblo toma forma',
+          migration: 'Un nuevo hogar',
+          exchange: 'Provisiones en camino',
+          faith: 'Una tradición nace',
+        }[t.kind];
         panel.append(
           this.button(title + ' · ' + names, () => this.select(t.actor)),
           el(
@@ -496,10 +518,7 @@ export class GenesisApp {
       }),
     );
     this.stories.append(timeline);
-    const events = recentHistory(this.state, 30)
-      .filter((e) => e.kind !== 'play')
-      .slice(-12)
-      .reverse();
+    const events = rankedHistory(this.state, this.favorites);
     this.feed.replaceChildren(
       ...events.map((e) => {
         const article = el('button', 'g-event');
@@ -507,10 +526,11 @@ export class GenesisApp {
           el('small', '', `Día ${1 + Math.floor(e.tick / DAY_TICKS)}`),
           el('span', '', eventText(this.state, e)),
         );
+        article.dataset.weight = String(eventWeight(e));
         if (e.causes.length) {
-          const cause = this.state.history.find((x) => x.id === e.causes[0]);
+          const cause = verifiedCauses(this.state, e)[0];
           if (cause && !['birth', 'play'].includes(cause.kind))
-            article.append(el('small', '', 'Antes: ' + eventText(this.state, cause)));
+            article.append(el('small', '', 'Vinculado: ' + eventText(this.state, cause)));
         }
         article.addEventListener('click', () => this.select(e.actor));
         return article;

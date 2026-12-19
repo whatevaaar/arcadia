@@ -17,7 +17,7 @@ export function stepWorld(state: GenesisState): void {
     if (state.tick % DAY_TICKS === 0) b.age++;
     if (state.tick % 30 === 0) {
       if (b.goalProgress >= 100) {
-        record(state, 'goal', b, null, b.goal, latestEvent(state, b.id));
+        record(state, 'goal', b, null, b.goal, [], latestEvent(state, b.id));
         b.goal = b.goal === 'belong' ? 'provide' : b.goal === 'provide' ? 'discover' : 'belong';
         b.goalProgress = 0;
       }

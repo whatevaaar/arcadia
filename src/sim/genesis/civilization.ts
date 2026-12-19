@@ -113,6 +113,7 @@ export function launchExpedition(
     leader,
     sponsor ?? null,
     String(v.id),
+    [],
     council?.event ? [council.event] : [],
   );
   const exp: Expedition = {
@@ -158,13 +159,21 @@ export function launchTrade(
   if (sourceLeader && faith(s, sourceLeader)?.creed === 'keepers' && from.food < 28)
     return undefined;
   from.food -= 8;
-  const event = record(s, 'agreement', actor, recipient ?? null, to.name, [
-    ...new Set(
-      [sourceCouncil?.event, targetCouncil?.event].filter(
-        (id): id is number => typeof id === 'number',
+  const event = record(
+    s,
+    'agreement',
+    actor,
+    recipient ?? null,
+    to.name,
+    [],
+    [
+      ...new Set(
+        [sourceCouncil?.event, targetCouncil?.event].filter(
+          (id): id is number => typeof id === 'number',
+        ),
       ),
-    ),
-  ]);
+    ],
+  );
   const a: Agreement = {
     id: s.civilization.nextAgreement++,
     from: from.id,
@@ -354,6 +363,7 @@ export function advanceCivilization(s: GenesisState): void {
           leader,
           null,
           v.name,
+          [],
           council.event === null ? [] : [council.event],
         ).id;
     }

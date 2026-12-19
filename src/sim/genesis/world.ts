@@ -150,9 +150,16 @@ export function die(state: GenesisState, being: Being, cause: Cause): void {
   being.died = state.tick;
   being.deathCause = cause;
   being.intention = null;
-  const event = record(state, 'death', being, null, cause, [
-    ...new Set([...latestEvent(state, being.id), ...relevantHungerCause(state, being)]),
-  ]);
+  const injury = [...state.history]
+    .reverse()
+    .find((e) => e.kind === 'injury' && e.target === being.id);
+  const causes =
+    cause === 'starvation'
+      ? relevantHungerCause(state, being)
+      : cause === 'injury' && injury
+        ? [injury.id]
+        : [];
+  const event = record(state, 'death', being, null, cause, causes, latestEvent(state, being.id));
   for (const survivor of state.beings.filter(alive)) {
     const bond = survivor.relationships.find((r) => r.other === being.id);
     if (bond && bond.affection > 15) {
@@ -178,7 +185,7 @@ export function injure(state: GenesisState, actor: Being, target: Being, damage:
   )
     return false;
   target.health = bound(target.health - damage);
-  record(state, 'injury', actor, target, 'injury', latestEvent(state, target.id));
+  record(state, 'injury', actor, target, 'injury', [], latestEvent(state, target.id));
   if (target.health === 0) die(state, target, 'injury');
   return true;
 }
@@ -237,7 +244,9 @@ export function loadWorld(raw: string): GenesisState {
         !ids.has(e.actor) ||
         (e.target !== null && !ids.has(e.target)) ||
         !Array.isArray(e.causes) ||
-        e.causes.some((id) => !events.has(id) || id >= e.id),
+        e.causes.some((id) => !events.has(id) || id >= e.id) ||
+        (e.context !== undefined &&
+          (!Array.isArray(e.context) || e.context.some((id) => !events.has(id) || id >= e.id))),
     )
   ) {
     throw new Error('Corrupt historical references');
