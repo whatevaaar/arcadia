@@ -21,6 +21,8 @@ export default tseslint.config(
       '.vite/**',
       '.claude/**',
       'tests/fixtures/**',
+      'playwright-report/**',
+      'test-results/**',
     ],
   },
 
@@ -52,7 +54,14 @@ export default tseslint.config(
 
   // Tooling / config / tests run in Node.
   {
-    files: ['tests/**/*.ts', 'tools/**/*.js', '*.config.ts', '*.config.js', 'eslint.config.js'],
+    files: [
+      'e2e/**/*.ts',
+      'tests/**/*.ts',
+      'tools/**/*.js',
+      '*.config.ts',
+      '*.config.js',
+      'eslint.config.js',
+    ],
     languageOptions: {
       globals: { ...globals.node },
     },
