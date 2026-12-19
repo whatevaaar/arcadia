@@ -150,3 +150,31 @@ export function verifiedCauses(s: GenesisState, event: HistoryEvent): HistoryEve
   if (event.context === undefined) return [];
   return s.history.filter((e) => event.causes.includes(e.id));
 }
+
+/** Editorial chronology combines explicitly linked facts with an arc, without inventing causality. */
+export function threadTimeline(s: GenesisState, t: StoryThread): HistoryEvent[] {
+  const events = s.history.filter((e) => t.events.includes(e.id));
+  const origin = events[0];
+  const ids = new Set(t.events);
+  if (origin && t.kind === 'faith') for (const id of origin.causes) ids.add(id);
+  return s.history.filter((e) => ids.has(e.id)).sort((a, b) => a.id - b.id);
+}
+export function threadQuestion(t: StoryThread): string | null {
+  if (t.state === 'loss' || t.state === 'resolved') return null;
+  switch (t.kind) {
+    case 'promise':
+      return '¿Podrán cumplir su promesa cuando más importe?';
+    case 'hunger':
+      return '¿Encontrará alimento antes de perder la salud?';
+    case 'rivalry':
+      return '¿Podrán reparar su relación?';
+    case 'migration':
+      return '¿Encontrarán un hogar sin romper sus vínculos?';
+    case 'construction':
+      return '¿Lograrán terminar la obra?';
+    case 'exchange':
+      return '¿Llegarán las provisiones?';
+    default:
+      return null;
+  }
+}

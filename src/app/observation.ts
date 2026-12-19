@@ -1,3 +1,4 @@
+import { DAY_TICKS } from '../sim/genesis/model.js';
 import type { GenesisState, HistoryEvent } from '../sim/genesis/model.js';
 import { eventWeight, isMilestone } from '../sim/genesis/chronicle.js';
 export const MAX_WATCHED = 3;
@@ -22,35 +23,84 @@ export function sceneMoments(
     eventWeight(e) +
     (isWatched(e, watched) ? 35 : 0) +
     (e.kind === 'death' && isWatched(e, watched) ? 100 : 0);
-  return events
-    .filter(
-      (e) =>
-        e.id > after &&
-        e.detail !== 'founder' &&
-        ((manual && isMilestone(e)) ||
-          ['death', 'forecast', 'birth', 'settled', 'schism', 'sacrifice'].includes(e.kind) ||
-          (isWatched(e, watched) &&
-            [
-              'pressure',
-              'recovery',
-              'commitment',
-              'mourning',
-              'goal',
-              'help',
-              'argument',
-              'refusal',
-              'reconciliation',
-              'change',
-              'coming-of-age',
-              'adoption',
-              'mentorship',
-              'separation',
-              'law',
-              'rationing',
-              'departure',
-            ].includes(e.kind))),
+  const selected: HistoryEvent[] = [];
+  const pair = (e: HistoryEvent) => [e.actor, e.target ?? -1].sort((a, b) => a - b).join(':');
+  for (const e of events) {
+    if (e.id <= after || e.detail === 'founder') continue;
+    const watchedBeat = isWatched(e, watched);
+    const major = [
+      'death',
+      'forecast',
+      'birth',
+      'settled',
+      'schism',
+      'faith',
+      'departure',
+      'law',
+      'commitment',
+      'reconciliation',
+      'refusal',
+    ].includes(e.kind);
+    const sacrifice =
+      e.kind === 'sacrifice' &&
+      ((e.scene?.actor.hunger ?? 0) >= 72 || (e.scene?.target?.hunger ?? 0) >= 35);
+    // Routine sharing belongs in the archive, even for followed lives.
+    const help =
+      e.kind === 'help' &&
+      watchedBeat &&
+      e.causes.some((id) =>
+        events.some((c) => c.id === id && ['pressure', 'request'].includes(c.kind)),
+      );
+    const supporting =
+      watchedBeat &&
+      [
+        'pressure',
+        'recovery',
+        'goal',
+        'argument',
+        'change',
+        'coming-of-age',
+        'adoption',
+        'mentorship',
+        'separation',
+      ].includes(e.kind);
+    const civic =
+      manual &&
+      isMilestone(e) &&
+      [
+        'construction',
+        'discovery',
+        'trade',
+        'breach',
+        'apostasy',
+        'injury',
+        'coming-of-age',
+      ].includes(e.kind);
+    if (!(major || sacrifice || help || supporting || civic)) continue;
+    // Reciprocal promises and recurring refusals are readable once; every loss survives.
+    if (
+      ['commitment', 'refusal', 'sacrifice'].includes(e.kind) &&
+      events.some(
+        (previous) =>
+          previous.id < e.id &&
+          previous.kind === e.kind &&
+          pair(previous) === pair(e) &&
+          e.tick - previous.tick < DAY_TICKS * (e.kind === 'commitment' ? 3 : 1),
+      )
     )
-    .sort((a, b) => score(b) - score(a) || a.id - b.id);
+      continue;
+    // A recorded cause must be shown before its dependent beat.
+    selected.push(e);
+  }
+  const ordered: HistoryEvent[] = [];
+  const remaining = selected.sort((a, b) => score(b) - score(a) || a.id - b.id);
+  while (remaining.length) {
+    const index = remaining.findIndex(
+      (e) => !e.causes.some((id) => remaining.some((other) => other.id === id)),
+    );
+    ordered.push(remaining.splice(Math.max(0, index), 1)[0]!);
+  }
+  return ordered;
 }
 export function majorMoment(
   events: readonly HistoryEvent[],

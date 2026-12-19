@@ -23,6 +23,8 @@ import {
   rankedHistory,
   rankedThreads,
   verifiedCauses,
+  threadTimeline,
+  threadQuestion,
   villageRisks,
 } from '../sim/genesis/chronicle.js';
 import { alive, DAY_TICKS } from '../sim/genesis/model.js';
@@ -199,12 +201,13 @@ export class GenesisApp {
         this.loop.setPaused(true);
         this.pause.textContent = 'Continuar';
         if (this.nextScene()) return;
-        const before = this.state.nextEventId - 1;
+        let before = this.state.nextEventId - 1;
         for (let n = 0; n < DAY_TICKS * 3; n++) {
           stepWorld(this.state);
           if (this.state.nextEventId - 1 === before) continue;
           this.pendingScenes = sceneMoments(this.state.history, before, this.favorites, true);
           if (this.pendingScenes.length) break;
+          before = this.state.nextEventId - 1;
         }
         this.seenEvent = this.state.nextEventId - 1;
         if (!this.nextScene()) {
@@ -347,17 +350,24 @@ export class GenesisApp {
   private nextScene(): boolean {
     const next = this.pendingScenes.shift();
     if (!next) return false;
-    this.inspectEvent(next);
+    this.inspectEvent(next, true);
     this.status.textContent = eventText(this.state, next);
     return true;
   }
-  private inspectEvent(e: HistoryEvent): void {
+  private inspectEvent(e: HistoryEvent, automatic = false): void {
     this.selectedEvent = e.id;
-    this.selected = e.actor;
-    this.selectedPlace = null;
-    this.eventFocus = e;
-    this.follow = true;
-    this.renderer.setZoom(1.85);
+    if (
+      !automatic ||
+      !this.follow ||
+      this.selected === null ||
+      !this.favorites.has(this.selected)
+    ) {
+      this.selected = e.actor;
+      this.selectedPlace = null;
+      this.eventFocus = e;
+      this.follow = true;
+      this.renderer.setZoom(1.85);
+    } else this.eventFocus = null;
     this.loop.setPaused(true);
     this.pause.textContent = 'Continuar';
     this.changeLens('event');
@@ -864,7 +874,9 @@ export class GenesisApp {
             '',
             t.state === 'resolved'
               ? t.kind === 'promise'
-                ? 'Promesa viva'
+                ? t.outcome === 'reconciled'
+                  ? 'Reconciliación'
+                  : 'Promesa viva'
                 : t.kind === 'faith'
                   ? 'Tradición viva'
                   : 'Resuelta'
@@ -877,18 +889,32 @@ export class GenesisApp {
                   : 'En desarrollo',
           ),
         );
-        for (const id of this.selectedThread === t.id
-          ? t.events
-          : [...new Set([t.events[0]!, ...t.events.slice(-2)])]) {
-          const e = this.state.history.find((e) => e.id === id);
-          if (e)
-            panel.append(
-              this.button(
-                'Día ' + (Math.floor(e.tick / DAY_TICKS) + 1) + ' · ' + eventText(this.state, e),
-                () => this.inspectEvent(e),
-              ),
-            );
-        }
+        const question = threadQuestion(t);
+        if (question) panel.append(el('p', 'g-action', question));
+        const timeline = threadTimeline(this.state, t);
+        const beats =
+          this.selectedThread === t.id
+            ? timeline
+            : timeline.length <= 5
+              ? timeline
+              : [timeline[0]!, ...timeline.slice(-4)];
+        for (const e of beats)
+          panel.append(
+            this.button(
+              'Día ' + (Math.floor(e.tick / DAY_TICKS) + 1) + ' · ' + eventText(this.state, e),
+              () => this.inspectEvent(e),
+            ),
+          );
+        if (timeline.length > 5)
+          panel.append(
+            this.button(
+              this.selectedThread === t.id ? 'Contraer historia' : 'Ver historia completa',
+              () => {
+                this.selectedThread = this.selectedThread === t.id ? null : t.id;
+                this.refresh();
+              },
+            ),
+          );
         return panel;
       }),
     );
