@@ -171,7 +171,7 @@ it('draws distinct historical scenes for the event families and details', async 
   const calls: unknown[] = [];
   const context = {
     fillStyle: '',
-    fillRect(...args: number[]) {
+    fillRect(this: { fillStyle: string }, ...args: number[]) {
       calls.push([this.fillStyle, ...args]);
     },
   } as unknown as CanvasRenderingContext2D;
@@ -214,7 +214,7 @@ it('renders every building kind, ruin, construction and winter palette', async (
   const calls: unknown[] = [];
   const context = {
     fillStyle: '',
-    fillRect(...args: number[]) {
+    fillRect(this: { fillStyle: string }, ...args: number[]) {
       calls.push([this.fillStyle, ...args]);
     },
   } as unknown as CanvasRenderingContext2D;
