@@ -32,6 +32,30 @@ const COLORS = [
 export function beingColor(b: Being): string {
   return (COLORS[b.hue % 8] ?? COLORS[0])[0];
 }
+export type BeingPose =
+  'sleep' | 'grief' | 'hungry' | 'offer' | 'work' | 'play' | 'travel' | 'calm';
+export function beingPose(b: SceneSubject): BeingPose {
+  if (b.health < 45 || b.hunger >= 85) return 'hungry';
+  if (b.person.grief.length) return 'grief';
+  switch (b.intention?.kind) {
+    case 'rest':
+      return 'sleep';
+    case 'share':
+    case 'comfort':
+      return 'offer';
+    case 'build':
+    case 'chop':
+    case 'forage':
+      return 'work';
+    case 'play':
+      return 'play';
+    case 'migrate':
+    case 'trade':
+      return 'travel';
+    default:
+      return 'calm';
+  }
+}
 export function drawBeing(
   c: CanvasRenderingContext2D,
   b: SceneSubject,
@@ -39,133 +63,142 @@ export function drawBeing(
   y: number,
   s: number,
   frame = 0,
+  pose = beingPose(b),
 ): void {
-  const size = b.age < 4 ? 0.54 : b.age < 12 ? 0.72 : b.age < 18 ? 0.88 : 1;
+  const size = b.age < 4 ? 0.57 : b.age < 12 ? 0.76 : b.age < 18 ? 0.9 : 1;
   x += 12 * s * (1 - size);
   y += 22 * s * (1 - size);
   s *= size;
   const [base, light, shade, cloth] = COLORS[b.hue % 8] ?? COLORS[0];
   const p = (a: number, z: number, w: number, h: number, t: string) =>
     px(c, x + a * s, y + z * s, w * s, h * s, t);
-  const young = b.age < 12,
-    old = b.age > 80,
-    sick = b.health < 45 || b.hunger > 88,
-    rest = b.intention?.kind === 'rest';
-  const bob = rest ? 1 : frame % 2,
-    head = young ? 0 : -1,
-    wide = b.appearance % 4 === 3;
-  p(3, 21, 18, 2, '#292b3150');
-  // Legs, coat, scarf, hands. Children have a rounder profile; elders a silver shawl.
-  p(7, 19 - bob, 4, 3, INK);
-  p(14, 18 + bob, 4, 3, INK);
-  p(6, 13, 13, 7, INK);
-  p(7, 13, 11, 6, old ? '#a5aaa6' : cloth);
-  p(8, 14, 4, 4, light);
-  p(3, 13 + bob, 4, 4, shade);
-  p(18, 13 - bob, 4, 4, shade);
-  if (b.appearance % 4 === 0) {
-    p(4, 1 + bob, 5, 7, INK);
-    p(15, 1 + bob, 5, 7, INK);
-    p(5, 2 + bob, 3, 4, light);
-    p(16, 2 + bob, 3, 4, light);
+  const morph = b.appearance % 4;
+  const crouch = pose === 'sleep' ? 4 : pose === 'grief' || pose === 'hungry' ? 2 : 0;
+  const bob = crouch - (pose === 'play' ? frame % 3 : frame % 2);
+  const broad = morph === 3;
+  const skinny = morph === 2;
+  const left = broad ? 2 : skinny ? 7 : 5;
+  const width = broad ? 20 : skinny ? 11 : 15;
+  const coatLeft = broad ? 4 : skinny ? 9 : 6;
+  const coatWidth = broad ? 16 : skinny ? 8 : 12;
+  p(2, 21, 20, 2, '#292b3150');
+  p(coatLeft, 18, 4, pose === 'sleep' ? 2 : 4 - (frame % 2), INK);
+  p(coatLeft + coatWidth - 4, 18 + (frame % 2), 4, pose === 'sleep' ? 2 : 4 - (frame % 2), INK);
+  p(coatLeft, 12 + crouch, coatWidth, 8 - crouch, INK);
+  p(
+    coatLeft + 1,
+    13 + crouch,
+    coatWidth - 2,
+    6 - crouch,
+    b.age > 80 || pose === 'grief' ? '#75697a' : cloth,
+  );
+  p(coatLeft + 2, 14 + crouch, 3, 3, light);
+  // Four silhouettes, not merely recolored ears: rounded, crested, tall and broad.
+  if (morph === 0) {
+    p(3, 1 + bob, 6, 8, INK);
+    p(15, 1 + bob, 6, 8, INK);
+    p(4, 2 + bob, 4, 5, light);
+    p(16, 2 + bob, 4, 5, light);
+  } else if (morph === 1) {
+    p(11, -1 + bob, 4, 7, INK);
+    p(12, 0 + bob, 2, 5, light);
+    p(1, 6 + bob, 7, 4, shade);
+    p(17, 6 + bob, 6, 4, shade);
+  } else if (morph === 2) {
+    p(8, -2 + bob, 3, 11, INK);
+    p(15, -2 + bob, 3, 11, INK);
+    p(9, -1 + bob, 1, 7, light);
+    p(16, -1 + bob, 1, 7, light);
+  } else {
+    p(0, 5 + bob, 5, 8, INK);
+    p(19, 5 + bob, 5, 8, INK);
+    p(1, 6 + bob, 3, 5, light);
+    p(20, 6 + bob, 3, 5, light);
   }
-  if (b.appearance % 4 === 1) {
-    p(2, 5 + bob, 5, 5, shade);
-    p(18, 5 + bob, 5, 5, shade);
-    p(10, 0 + bob, 5, 5, INK);
-    p(11, 1 + bob, 3, 4, light);
-  }
-  if (b.appearance % 4 === 2) {
-    p(6, 0 + bob, 4, 7, INK);
-    p(14, 0 + bob, 4, 7, INK);
-    p(7, 1 + bob, 2, 4, light);
-    p(15, 1 + bob, 2, 4, light);
-  }
-  if (wide) {
-    p(1, 5 + bob, 6, 5, INK);
-    p(18, 5 + bob, 6, 5, INK);
-    p(2, 6 + bob, 4, 3, light);
-    p(19, 6 + bob, 4, 3, light);
-  }
-  p(5 + head, 4 + bob, 15 - head * 2, 11, INK);
-  p(6 + head, 5 + bob, 13 - head * 2, 9, base);
-  p(8, 5 + bob, 8, 2, light);
-  p(7, 11 + bob, 11, 3, light);
-  const eyes = rest || sick ? 1 : young ? 3 : 2;
-  p(8, 8 + bob, 2, eyes, INK);
-  p(15, 8 + bob, 2, eyes, INK);
-  if (young && !sick && !rest) {
-    p(8, 8 + bob, 1, 1, '#fff8dd');
-    p(15, 8 + bob, 1, 1, '#fff8dd');
+  const top = skinny ? 2 : broad ? 6 : 4;
+  p(left, top + bob, width, 13 - top + 4, INK);
+  p(left + 1, top + 1 + bob, width - 2, 15 - top, base);
+  p(left + 3, top + 1 + bob, width - 6, 2, light);
+  p(left + 2, 11 + bob, width - 4, 3, light);
+  const blink = pose === 'sleep' || pose === 'grief' || frame === 3;
+  const eyeX = skinny ? 9 : broad ? 6 : 8;
+  const eyeR = skinny ? 14 : broad ? 16 : 15;
+  p(eyeX, 8 + bob, 2, blink ? 1 : 3, INK);
+  p(eyeR, 8 + bob, 2, blink ? 1 : 3, INK);
+  if (!blink && pose !== 'hungry') {
+    p(eyeX, 8 + bob, 1, 1, '#fff8dd');
+    p(eyeR, 8 + bob, 1, 1, '#fff8dd');
   }
   p(11, 11 + bob, 2, 1, shade);
-  if (sick || b.mood < 35) {
-    p(10, 13 + bob, 1, 1, INK);
-    p(14, 13 + bob, 1, 1, INK);
-    p(11, 12 + bob, 3, 1, INK);
-  } else if (b.mood > 60) {
+  if (pose === 'grief' || pose === 'hungry' || b.mood < 35) {
+    p(10, 14 + bob, 1, 1, INK);
+    p(14, 14 + bob, 1, 1, INK);
+    p(11, 13 + bob, 3, 1, INK);
+    if (pose === 'grief') p(eyeR + 1, 10 + bob, 1, 3, '#9ac6d1');
+  } else if (pose === 'play' || b.mood > 60) {
     p(10, 12 + bob, 1, 1, INK);
     p(11, 13 + bob, 3, 1, INK);
     p(14, 12 + bob, 1, 1, INK);
   } else p(11, 13 + bob, 3, 1, INK);
-  // Keepsakes are personal silhouettes, retained throughout life.
+  // Personal keepsakes are large, stable silhouettes across childhood and adulthood.
   switch (b.person.keepsake % 8) {
     case 0:
-      p(4, 4 + bob, 6, 2, '#b95642');
-      p(4, 6 + bob, 3, 5, '#b95642');
+      p(3, 4 + bob, 5, 3, '#c95a48');
+      p(3, 7 + bob, 2, 5, '#c95a48');
       break;
     case 1:
-      p(16, 4 + bob, 4, 4, '#dcb45f');
-      p(17, 5 + bob, 2, 2, '#fff0b3');
+      p(16, 3 + bob, 5, 5, '#dcb45f');
+      p(17, 4 + bob, 2, 2, '#fff0b3');
       break;
     case 2:
-      p(8, 14, 10, 2, '#b95d50');
-      p(15, 16, 3, 5, '#b95d50');
+      p(5, 15 + crouch, 14, 2, '#bf594d');
+      p(15, 17 + crouch, 4, 4, '#bf594d');
       break;
     case 3:
-      p(4, 6 + bob, 4, 2, '#e6cd85');
-      p(5, 5 + bob, 2, 4, '#e6cd85');
+      p(4, 5 + bob, 5, 2, '#f0cd80');
+      p(5, 4 + bob, 2, 5, '#f0cd80');
       break;
     case 4:
-      p(10, 2 + bob, 8, 3, '#556c82');
-      p(8, 5 + bob, 12, 2, '#556c82');
+      p(5, 1 + bob, 14, 4, '#526b83');
+      p(3, 5 + bob, 18, 2, '#526b83');
       break;
     case 5:
-      p(17, 10 + bob, 4, 4, '#f0b16a');
-      p(18, 11 + bob, 2, 2, '#7b5949');
+      p(17, 9 + bob, 5, 5, '#e9a460');
+      p(18, 10 + bob, 2, 2, '#7b5949');
       break;
     case 6:
-      p(6, 15, 4, 5, '#74543f');
-      p(7, 16, 2, 2, '#e3c383');
+      p(4, 14 + crouch, 5, 6, '#74543f');
+      p(5, 15 + crouch, 3, 3, '#e3c383');
       break;
     case 7:
-      p(10, 2 + bob, 3, 4, '#e9c579');
-      p(12, 1 + bob, 3, 3, '#a86450');
+      p(10, 0 + bob, 4, 5, '#e9c579');
+      p(13, 1 + bob, 3, 3, '#a86450');
       break;
   }
-  if (b.person.grief.length) p(6, 15, 12, 2, '#4f4658');
-  if (b.age > 80) {
-    p(8, 7 + bob, 2, 1, '#e6e0d0');
-    p(15, 7 + bob, 2, 1, '#e6e0d0');
+  const arm =
+    pose === 'play'
+      ? 10 - (frame % 2) * 3
+      : pose === 'offer'
+        ? 13
+        : pose === 'work'
+          ? 12 - (frame % 2) * 3
+          : 14 + crouch;
+  p(Math.max(0, coatLeft - 3), arm, 4, 4, shade);
+  p(Math.min(20, coatLeft + coatWidth - 1), arm, 4, 4, shade);
+  if (pose === 'offer' || b.intention?.kind === 'eat') {
+    p(19, 12, 4, 4, '#8f533e');
+    p(20, 12, 3, 3, '#edbd71');
+    p(21, 10, 2, 2, '#77965f');
+  } else if (pose === 'work' && b.intention?.kind !== 'forage') {
+    p(21, 7 + (frame % 2) * 3, 2, 10, '#806046');
+    p(18, 6 + (frame % 2) * 3, 6, 3, '#d3d2be');
+  } else if (pose === 'travel' || b.wood > 0) {
+    p(18, 12, 6, 8, '#79553f');
+    p(19, 13, 4, 2, '#d6b17a');
   }
-  if (
-    b.intention?.kind === 'share' ||
-    b.intention?.kind === 'eat' ||
-    (b.food > 0 && b.intention?.kind === 'forage')
-  ) {
-    p(18, 14, 5, 4, '#8f533e');
-    p(19, 14, 3, 3, '#d89d52');
-    p(20, 12, 2, 2, '#77965f');
-  } else if (b.intention?.kind === 'build' || b.intention?.kind === 'chop') {
-    p(20, 8 - bob, 2, 10, '#806046');
-    p(18, 7 - bob, 6, 3, '#b8b7a2');
-  } else if (b.intention?.kind === 'trade' || b.wood > 0) {
-    p(17, 13, 6, 7, '#79553f');
-    p(18, 14, 4, 2, '#d6b17a');
-  }
-  if (sick) {
-    p(7, 10 + bob, 2, 1, '#a56b6b');
-    p(16, 10 + bob, 2, 1, '#a56b6b');
+  if (pose === 'hungry') {
+    p(7, 11 + bob, 2, 1, '#ad7371');
+    p(16, 11 + bob, 2, 1, '#ad7371');
   }
 }
 export type Landscape = 'spring' | 'summer' | 'autumn' | 'winter' | 'dry' | 'frost';

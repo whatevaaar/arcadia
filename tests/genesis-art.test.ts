@@ -23,3 +23,26 @@ it('weather changes the actual terrain palette across the year', () => {
   s.tick = DAY_TICKS * 21;
   expect(['winter', 'dry']).toContain(landscape(s));
 });
+
+it('uses different stable silhouettes and action-dependent poses without mutating a life', async () => {
+  const { drawBeing, beingPose } = await import('../src/render/genesis-art.js');
+  const s = createWorld('visual', 2);
+  const b = s.beings[0]!;
+  const art = (subject: typeof b, frame = 0) => {
+    const calls: unknown[] = [];
+    const ctx = {
+      fillStyle: '',
+      fillRect(...coords: number[]) {
+        calls.push([this.fillStyle, ...coords]);
+      },
+    };
+    drawBeing(ctx as unknown as CanvasRenderingContext2D, subject, 0, 0, 2, frame);
+    return JSON.stringify(calls);
+  };
+  const before = worldDigest(s);
+  expect(new Set([0, 1, 2, 3].map((appearance) => art({ ...b, appearance }))).size).toBe(4);
+  expect(beingPose({ ...b, hunger: 95 })).toBe('hungry');
+  expect(art({ ...b, hunger: 95 })).not.toEqual(art(b));
+  expect(art(b, 1)).not.toEqual(art(b, 0));
+  expect(worldDigest(s)).toBe(before);
+});
