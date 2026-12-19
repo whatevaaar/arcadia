@@ -1,19 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { GENESIS_RULESET, LEGACY_RULESET, parseRuleset, rulesetUrl } from '../src/app/ruleset.js';
+import { buildWorldUrl, parseSeedFromSearch } from '../src/app/seed.js';
 
-describe('versioned Arcadia links', () => {
-  it('preserves existing seed links and unsupported rulesets', () => {
-    expect(parseRuleset('?seed=ogfbmuitc2hr')).toBe(LEGACY_RULESET);
-    expect(parseRuleset('?ruleset=unknown')).toBe(LEGACY_RULESET);
+describe('Arcadia world links', () => {
+  it('accepts old classic and Genesis URLs as seed inputs, not engine selectors', () => {
+    expect(parseSeedFromSearch('?seed=ogfbmuitc2hr&ruleset=v1')).toBe('ogfbmuitc2hr');
+    expect(parseSeedFromSearch('?seed=ogfbmuitc2hr&ruleset=genesis-v2')).toBe('ogfbmuitc2hr');
   });
-
-  it('opens fresh worlds in Second Genesis', () => {
-    expect(parseRuleset('')).toBe(GENESIS_RULESET);
-    expect(parseRuleset('?ruleset=v1')).toBe(LEGACY_RULESET);
-  });
-  it('roundtrips a versioned experimental link with an escaped seed', () => {
-    const url = new URL(rulesetUrl('https://example.com', '/', 'café & río', GENESIS_RULESET));
-    expect(parseRuleset(url.search)).toBe(GENESIS_RULESET);
-    expect(url.searchParams.get('seed')).toBe('café & río');
+  it('writes only the canonical seed URL', () => {
+    const url = new URL(buildWorldUrl('https://example.com', '/', 'café & río'));
+    expect(url.searchParams.has('ruleset')).toBe(false);
+    expect(parseSeedFromSearch(url.search)).toBe('café & río');
   });
 });

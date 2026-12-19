@@ -4,8 +4,7 @@ import { stepWorld } from '../sim/genesis/life.js';
 import { biography, recentHistory } from '../sim/genesis/history.js';
 import { alive, DAY_TICKS } from '../sim/genesis/model.js';
 import type { Being, BeingId, GenesisState } from '../sim/genesis/model.js';
-import { GENESIS_RULESET, rulesetUrl } from './ruleset.js';
-import { generateSeedFromEntropy } from './seed.js';
+import { buildWorldUrl, generateSeedFromEntropy } from './seed.js';
 import { GenesisRenderer, drawPortrait, palette } from '../render/genesis-renderer.js';
 import { ACTION, GOAL, TRAIT, reasonLabel, eventText, BUILDING } from '../ui/genesis-strings.js';
 import { faith, OATHS } from '../sim/genesis/culture.js';
@@ -158,9 +157,6 @@ export class GenesisApp {
         }
       }),
     );
-    const legacy = el('a', 'g-legacy', 'Clásico');
-    legacy.href = '?ruleset=v1&seed=' + encodeURIComponent(seed);
-    controls.append(legacy);
     this.header.append(brand, this.clock, controls);
     const stage = el('div', 'g-stage');
     const canvasWrap = el('div', 'g-canvas-wrap');
@@ -250,7 +246,7 @@ export class GenesisApp {
       }),
     );
     this.clock.textContent = `Día ${day} · ${living.length} habitantes`;
-    const url = rulesetUrl(location.origin, location.pathname, this.state.seed, GENESIS_RULESET);
+    const url = buildWorldUrl(location.origin, location.pathname, this.state.seed);
     if (url !== location.href) history.replaceState(null, '', url);
     this.focus.textContent = this.follow ? 'Dejar de seguir' : 'Seguir';
     this.focus.disabled = this.selected === null && this.selectedPlace === null;

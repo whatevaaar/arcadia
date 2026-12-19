@@ -10,8 +10,6 @@
 // src/sim/** and src/engine/**. From the resolved seed string onward, everything
 // the sim does is fully deterministic (ADR-0002).
 
-import { App } from './app/app.js';
-import { GENESIS_RULESET, parseRuleset } from './app/ruleset.js';
 import { GenesisApp } from './app/genesis-app.js';
 import { generateSeedFromEntropy, parseSeedFromSearch } from './app/seed.js';
 
@@ -35,14 +33,9 @@ function gatherEntropy(): number {
 function main(): void {
   const container = document.getElementById('app');
   if (container === null) throw new Error('Missing #app container');
-  if (parseRuleset(window.location.search) === GENESIS_RULESET) {
-    const seed =
-      parseSeedFromSearch(window.location.search) ?? generateSeedFromEntropy(gatherEntropy());
-    new GenesisApp(container, seed).start();
-    return;
-  }
-  const app = new App(container, { entropy: gatherEntropy() });
-  app.start();
+  const seed =
+    parseSeedFromSearch(window.location.search) ?? generateSeedFromEntropy(gatherEntropy());
+  new GenesisApp(container, seed).start();
 }
 
 main();
