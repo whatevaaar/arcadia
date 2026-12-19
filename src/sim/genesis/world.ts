@@ -271,6 +271,8 @@ export function loadWorld(raw: string): GenesisState {
     b.person ??= makePersonhood(state.seed, b.id, b);
     b.guardian ??= null;
     if (b.guardian !== null && !ids.has(b.guardian)) throw new Error('Unknown guardian');
+    b.person.lastMemorial ??= -3600;
+    if (!Number.isFinite(b.person.lastMemorial)) throw new Error('Invalid memorial time');
     b.person.crafted ??= 0;
     if (!Number.isSafeInteger(b.person.crafted) || b.person.crafted < 0)
       throw new Error('Invalid personal craft count');

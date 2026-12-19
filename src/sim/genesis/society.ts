@@ -87,7 +87,26 @@ export function villageCondition(s: GenesisState, v: Village): string {
   if (!living) return 'Deshabitada';
   if (loss > 0 && loss >= living / 2) return 'Aldea diezmada';
   if (loss > 0) return 'Aldea en duelo';
+  if (living === 1) return 'Último habitante';
+  if (catastropheUnrecovered(s, v, living)) return 'Aldea en reconstrucción';
   return townStage(v);
+}
+/** A disaster is not erased by a full granary or the passage of six days.
+ * The lost population must actually be replaced before recovery is declared.
+ * Consecutive natural deaths across generations do not constitute a disaster.
+ */
+export function catastropheUnrecovered(s: GenesisState, v: Village, living: number): boolean {
+  const deaths = s.beings
+    .filter((b) => b.home === v.id && b.deathCause === 'starvation' && b.died !== null)
+    .map((b) => b.died!)
+    .sort((a, b) => a - b);
+  let first = 0;
+  for (let last = 0; last < deaths.length; last++) {
+    while (deaths[last]! - deaths[first]! >= DAY_TICKS * 6) first++;
+    const count = last - first + 1;
+    if (count >= 3 && count >= living) return true;
+  }
+  return false;
 }
 const CREED_POLICY = {
   'open-hand': 'mutual-aid',

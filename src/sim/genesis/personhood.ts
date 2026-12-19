@@ -15,6 +15,7 @@ export interface Personhood {
   promise: number | null;
   grief: { event: number; about: number; until: number }[];
   lastVisit: number;
+  lastMemorial: number;
   lastDilemma: number;
   guard: number;
 }
@@ -39,6 +40,7 @@ export function makePersonhood(
     promise: null,
     grief: [],
     lastVisit: -DAY_TICKS,
+    lastMemorial: -DAY_TICKS * 6,
     lastDilemma: -DAY_TICKS,
     guard: rng.nextInt(10, 36),
   };
@@ -99,6 +101,12 @@ export function grievance(s: GenesisState, b: Being, other: Being): number | und
   return wound.event;
 }
 
+export function rememberedLosses(s: GenesisState, b: Being) {
+  return s.history
+    .filter((event) => event.kind === 'mourning' && event.actor === b.id)
+    .map((event) => s.beings.find((person) => person.id === event.target))
+    .filter((person): person is Being => person !== undefined);
+}
 export function emotionalCeiling(b: Being): number {
   return Math.min(
     100,
@@ -193,6 +201,16 @@ export function personalIntention(s: GenesisState, b: Being, others: Being[]): I
         reason: 'grief',
       };
   }
+  const memorial =
+    s.tick - person.lastMemorial >= DAY_TICKS * 6 ? rememberedLosses(s, b).at(-1) : undefined;
+  if (memorial && memorial.home === b.home && distanceSquared(b, memorial) > 15 ** 2)
+    return {
+      kind: 'rest',
+      target: null,
+      point: { x: memorial.x, y: memorial.y },
+      remaining: 90,
+      reason: 'memorial',
+    };
   if (person.habit === 'solitude' && distanceSquared(b, quietPlace(s, b)) > 20 ** 2)
     return {
       kind: 'wander',
@@ -251,7 +269,13 @@ function familiarity(b: Being, other: Being): number {
   return (r?.affection ?? 0) + (r?.trust ?? 0) - (r?.resentment ?? 0);
 }
 export function personalCompletion(s: GenesisState, b: Being, i: Intention): void {
-  if (i.reason === 'refuge' || i.reason === 'grief' || i.reason.endsWith('-moment')) {
+  if (i.reason === 'memorial') b.person.lastMemorial = s.tick;
+  if (
+    i.reason === 'refuge' ||
+    i.reason === 'grief' ||
+    i.reason === 'memorial' ||
+    i.reason.endsWith('-moment')
+  ) {
     b.person.lastVisit = s.tick;
     if (i.reason === 'craft-moment') b.person.crafted++;
     b.mood = bound(b.mood + 8);

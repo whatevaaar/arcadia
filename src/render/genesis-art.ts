@@ -46,7 +46,7 @@ export type BeingPose =
   | 'craft';
 export function beingPose(b: SceneSubject): BeingPose {
   if (b.health < 45 || b.hunger >= 85) return 'hungry';
-  if (b.person.grief.length) return 'grief';
+  if (b.person.grief.length || b.intention?.reason === 'memorial') return 'grief';
   if (b.intention?.reason === 'quiet-moment') return 'quiet';
   if (b.intention?.reason === 'hearth-moment') return 'warm';
   if (b.intention?.reason === 'craft-moment') return 'craft';

@@ -47,6 +47,7 @@ const ROUTINES: Record<string, string> = {
   'hearth-moment': 'Se calienta al fogón',
   'company-moment': 'Busca a alguien familiar',
   'craft-moment': 'Talla una pequeña figura',
+  memorial: 'Visita una tumba',
 };
 export function actionLabel(i: Intention): string {
   return ROUTINES[i.reason] ?? ACTION[i.kind];
@@ -86,6 +87,7 @@ const REASONS: Record<string, string> = {
   'hearth-moment': 'Le reconforta el fuego',
   'company-moment': 'Disfruta la compañía de alguien cercano',
   'craft-moment': 'Trabaja con las manos para tranquilizarse',
+  memorial: 'Recuerda a quien perdió',
 };
 export function reasonLabel(reason: string): string {
   return REASONS[reason] ?? 'Sigue su instinto';

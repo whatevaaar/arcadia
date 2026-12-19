@@ -168,3 +168,23 @@ it('preserves personal craft across checkpoints and upgrades older saves', async
   delete older.beings[0].person.crafted;
   expect(loadWorld(JSON.stringify(older)).beings[0]!.person.crafted).toBe(0);
 });
+
+it('grief becomes a memory and a voluntary, repeatable memorial visit after mourning ends', async () => {
+  const { rememberedLosses, personalIntention, personalCompletion } =
+    await import('../src/sim/genesis/personhood.js');
+  const s = createWorld('memorial', 2);
+  const [a, b] = s.beings;
+  relationship(a!, b!.id).affection = 80;
+  die(s, b!, 'starvation');
+  s.tick = DAY_TICKS * 8;
+  Object.assign(a!, { x: b!.x + 60, y: b!.y, hunger: 10, energy: 80 });
+  advancePersonhood(s, a!);
+  expect(a!.person.grief).toHaveLength(0);
+  expect(rememberedLosses(s, a!).map((p) => p.id)).toEqual([b!.id]);
+  const i = personalIntention(s, a!, [])!;
+  expect(i.reason).toBe('memorial');
+  personalCompletion(s, a!, i);
+  expect(a!.person.lastMemorial).toBe(s.tick);
+  expect(personalIntention(s, a!, [])).toBeNull();
+  expect(loadWorld(saveWorld(s)).beings[0]!.person.lastMemorial).toBe(s.tick);
+});
