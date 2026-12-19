@@ -11,6 +11,7 @@ import type {
   Relationship,
   Trait,
 } from './model.js';
+import { newCivilization } from './civilization.js';
 import { newCulture } from './culture.js';
 import { newDirector, relevantHungerCause } from './stories.js';
 import { newEconomy } from './economy.js';
@@ -54,6 +55,7 @@ export function createWorld(seed: string, founders = 16): GenesisState {
     economy: newEconomy(),
     director: newDirector(),
     culture: newCulture(),
+    civilization: newCivilization(),
   };
   for (let i = 0; i < founders; i++) {
     const rng = Rng.fromSeed(`${seed}/founder/${i}`);
@@ -77,7 +79,7 @@ export function birth(state: GenesisState, point: Point, parents: readonly Being
     died: null,
     deathCause: null,
     parents: [...parents],
-    trait: rng.pick(TRAITS),
+    trait: parent && rng.nextFloat() < 0.4 ? parent.trait : rng.pick(TRAITS),
     goal: rng.pick(GOALS),
     goalProgress: 0,
     appearance: parent && rng.nextFloat() < 0.7 ? parent.appearance : rng.nextInt(0, 4),
@@ -90,6 +92,9 @@ export function birth(state: GenesisState, point: Point, parents: readonly Being
     social: rng.nextInt(40, 75),
     lastSocial: -240,
     lastRitual: 0,
+    lastBirth: -6000,
+    harvestSkill: 0,
+    explored: [],
     food: 2,
     wood: 0,
     home: parent?.home ?? 1,
@@ -100,7 +105,26 @@ export function birth(state: GenesisState, point: Point, parents: readonly Being
     y: bound(point.y, 8, WORLD_SIZE.y - 8),
   };
   state.beings.push(being);
-  record(state, 'birth', being, parent ?? null, parents.length ? 'child' : 'founder');
+  const bond =
+    parents.length > 1
+      ? [...state.history]
+          .reverse()
+          .find(
+            (e) =>
+              e.target !== null &&
+              parents.includes(e.actor) &&
+              parents.includes(e.target) &&
+              ['bond', 'help', 'play'].includes(e.kind),
+          )
+      : undefined;
+  record(
+    state,
+    'birth',
+    being,
+    parent ?? null,
+    parents.length ? 'child' : 'founder',
+    bond ? [bond.id] : [],
+  );
   for (const parentId of parents) {
     const p = state.beings.find((b) => b.id === parentId);
     if (p) {
@@ -221,12 +245,66 @@ export function loadWorld(raw: string): GenesisState {
   state.economy ??= newEconomy();
   state.director ??= newDirector();
   state.culture ??= newCulture();
+  state.civilization ??= newCivilization();
   for (const b of state.beings) {
     b.wood ??= 0;
     b.home ??= 1;
     b.lastRitual ??= 0;
+    b.lastBirth ??= -6000;
+    b.harvestSkill ??= 0;
+    b.explored ??= [];
     b.social ??= 50;
     b.lastSocial ??= -240;
   }
+  const validAmount = (n: number) => Number.isFinite(n) && n >= 0;
+  if (
+    !Array.isArray(state.economy.villages) ||
+    !Array.isArray(state.economy.sites) ||
+    !Array.isArray(state.culture.institutions) ||
+    !Array.isArray(state.director.threads) ||
+    !Array.isArray(state.civilization.expeditions) ||
+    !Array.isArray(state.civilization.agreements) ||
+    !Array.isArray(state.civilization.knowledge) ||
+    !Array.isArray(state.civilization.snapshots)
+  )
+    throw new Error('Invalid domain checkpoint');
+  const villages = new Set(state.economy.villages.map((v) => v.id));
+  if (
+    state.beings.some(
+      (b) => !villages.has(b.home) || !validAmount(b.food) || !validAmount(b.wood),
+    ) ||
+    state.economy.villages.some(
+      (v) =>
+        !validAmount(v.food) ||
+        !validAmount(v.wood) ||
+        !Array.isArray(v.buildings) ||
+        v.buildings.some(
+          (b) =>
+            !Array.isArray(b.builders) ||
+            b.builders.some((id) => !ids.has(id)) ||
+            (b.event !== null && !events.has(b.event)),
+        ),
+    ) ||
+    state.economy.sites.some(
+      (s) => !validAmount(s.amount) || !validAmount(s.capacity) || s.amount > s.capacity,
+    ) ||
+    state.culture.institutions.some(
+      (i) =>
+        !events.has(i.origin) ||
+        !villages.has(i.village) ||
+        i.membership.some((id) => !ids.has(id)),
+    ) ||
+    state.director.threads.some(
+      (t) => !ids.has(t.actor) || t.events.some((id) => !events.has(id)),
+    ) ||
+    state.civilization.agreements.some(
+      (a) =>
+        !ids.has(a.actor) || !villages.has(a.from) || !villages.has(a.to) || !events.has(a.event),
+    ) ||
+    state.civilization.expeditions.some(
+      (e) => !villages.has(e.from) || !events.has(e.event) || e.members.some((id) => !ids.has(id)),
+    )
+  )
+    throw new Error('Invalid economic or institutional references');
   return state;
 }

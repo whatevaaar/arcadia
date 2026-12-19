@@ -5,6 +5,7 @@ import { sqrt } from '../../engine/sim-math.js';
 import { alive, bound, distanceSquared } from './model.js';
 import type { Action, Being, GenesisState, Intention, Point } from './model.js';
 import { relationship, WORLD_SIZE } from './world.js';
+import { completeTravel, travelIntention } from './civilization.js';
 import { culturalIntention, performRitual } from './culture.js';
 import { relevantHungerCause } from './stories.js';
 import { latestEvent, record } from './history.js';
@@ -32,6 +33,14 @@ export function chooseIntention(state: GenesisState, b: Being): Intention {
   const others = state.beings.filter((a) => alive(a) && a.id !== b.id);
   if (b.hunger >= 58) return foodIntention(state, b);
   if (b.energy <= 21) return make('rest', b, 130, 'tired');
+  const child = nearest(
+    b,
+    others.filter((a) => a.age < 12 && a.parents.includes(b.id) && a.hunger > 52),
+  );
+  if (child && b.food > 0 && b.hunger < 58 && state.tick - b.lastSocial >= 120)
+    return make('share', child, 40, 'child', child);
+  const travel = travelIntention(state, b);
+  if (travel) return travel;
   const ritual = culturalIntention(state, b);
   if (ritual) return ritual;
   const ready = state.tick - b.lastSocial >= 180;
@@ -75,7 +84,7 @@ export function chooseIntention(state: GenesisState, b: Being): Intention {
     );
     return make('rest', shelter ?? b, 95, 'tired');
   }
-  const task = workIntention(state, b);
+  const task = b.age >= 12 ? workIntention(state, b) : null;
   if (task) return task;
   return make(
     'wander',
@@ -95,13 +104,23 @@ export function completeIntention(state: GenesisState, b: Being, intent: Intenti
     b.mood = bound(b.mood + 3);
     return;
   }
+  if (intent.kind === 'migrate' || intent.kind === 'trade') {
+    completeTravel(state, b, intent);
+    return;
+  }
   if (intent.kind === 'ritual') {
     performRitual(state, b, intent);
     return;
   }
   if (completeWork(state, b, intent)) return;
   if (intent.kind === 'wander') {
-    if (b.trait === 'curious') b.goalProgress = bound(b.goalProgress + 3);
+    const region = Math.floor(b.x / 120) + 8 * Math.floor(b.y / 120);
+    if (!b.explored.includes(region)) {
+      b.explored.push(region);
+      if (b.goal === 'discover') b.goalProgress = bound(b.goalProgress + 8);
+      if (b.trait === 'curious' && b.explored.length % 4 === 0)
+        record(state, 'discovery', b, null, 'landmark');
+    }
     return;
   }
   if (!target || distanceSquared(b, target) > 32 ** 2) return;
@@ -117,7 +136,7 @@ export function completeIntention(state: GenesisState, b: Being, intent: Intenti
     target.mood = bound(target.mood + 15);
     rel.affection = bound(rel.affection + 8);
     back.trust = bound(back.trust + 25);
-    b.goalProgress = bound(b.goalProgress + 12);
+    if (b.goal === 'provide') b.goalProgress = bound(b.goalProgress + 12);
     const e = record(state, 'help', b, target, 'food', [
       ...new Set([...causes, ...relevantHungerCause(state, target)]),
     ]);
@@ -162,7 +181,7 @@ export function completeIntention(state: GenesisState, b: Being, intent: Intenti
         causes,
       );
       b.memories.push({ event: e.id, about: target.id, feeling: 10 });
-      b.goalProgress = bound(b.goalProgress + 7);
+      if (b.goal === 'belong') b.goalProgress = bound(b.goalProgress + 7);
     }
   }
   b.social = bound(b.social - 36);

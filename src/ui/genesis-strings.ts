@@ -25,6 +25,8 @@ export const ACTION: Record<Action, string> = {
   deposit: 'Lleva provisiones',
   build: 'Construye',
   ritual: 'Hace un ritual',
+  migrate: 'Migra',
+  trade: 'Transporta un intercambio',
 };
 const REASONS: Record<string, string> = {
   hungry: 'Tiene hambre',
@@ -43,6 +45,9 @@ const REASONS: Record<string, string> = {
   build: 'Trabaja en una obra colectiva',
   oath: 'Respeta su voto',
   remember: 'Honra a quienes ya no están',
+  migrate: 'Busca un nuevo hogar',
+  trade: 'Cumple un acuerdo entre aldeas',
+  child: 'Cuida a su descendiente',
 };
 export function reasonLabel(reason: string): string {
   return REASONS[reason] ?? 'Sigue su instinto';
@@ -85,14 +90,36 @@ export function eventText(s: GenesisState, e: HistoryEvent): string {
       return `${a} realizó un rito de recuerdo.`;
     case 'taboo':
       return `${a} tomó una ración reservada, rompiendo un voto.`;
+    case 'goal':
+      return `${a} logró cumplir su propósito: ${GOAL[e.detail as Goal]}.`;
+    case 'schism':
+      return `${a} rompió con los votos de ${CREEDS[e.detail as Creed]} y fundó una tradición disidente.`;
     case 'apostasy':
       return `${a} abandonó ${CREEDS[e.detail as Creed]}.`;
     case 'succession':
       return `${a} asumió el liderazgo de ${CREEDS[e.detail as Creed]}.`;
     case 'conversion':
       return `${a} aprendió de ${b} la tradición de ${CREEDS[e.detail as Creed]}.`;
+    case 'departure':
+      return `${a} partió con provisiones para fundar otra aldea.`;
+    case 'settled':
+      return `${a} encendió el primer fogón de ${e.detail}.`;
+    case 'migration':
+      return `${a} llegó a su nuevo hogar en ${e.detail}.`;
+    case 'agreement':
+      return `${a} aceptó llevar comida a ${e.detail} a cambio de madera.`;
+    case 'trade':
+      return `${a} entregó las provisiones y recibió madera de ${e.detail}.`;
+    case 'breach':
+      return `${a} no logró cumplir el intercambio.`;
+    case 'council':
+      return `${a} asumió la coordinación de ${e.detail}.`;
     case 'discovery':
-      return `${a} hizo un descubrimiento.`;
+      return e.detail === 'irrigation'
+        ? `${a} descubrió cómo regar el huerto; aumentó su cosecha futura.`
+        : e.detail === 'landmark'
+          ? `${a} exploró una zona que no conocía.`
+          : `${a} hizo un descubrimiento.`;
   }
 }
 

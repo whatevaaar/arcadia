@@ -1,6 +1,6 @@
 # Arcadia: Second Genesis — recovery roadmap
 
-**Status:** Proposed / ready for phased implementation.
+**Status:** Experimental implementation in progress; independent playtest gates pending. See [implementation notes](second-genesis-implementation.md).
 
 **Scope:** Replace the v1 product roadmap, not the deployed v1 yet. This is a
 design reset; no engine or gameplay changes are included in this proposal.

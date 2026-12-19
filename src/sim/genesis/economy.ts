@@ -1,5 +1,6 @@
 import { alive, bound, DAY_TICKS, distanceSquared } from './model.js';
 import type { Being, GenesisState, Intention, Point } from './model.js';
+import { noteHarvest } from './civilization.js';
 import { onStoreWithdrawal } from './culture.js';
 import { drySeason } from './stories.js';
 import { record } from './history.js';
@@ -199,6 +200,7 @@ export function completeWork(state: GenesisState, b: Being, i: Intention): boole
       const amount = Math.min(site.amount, kind === 'food' ? 4 - b.food : 4 - b.wood, 3);
       site.amount -= amount;
       b[kind] += amount;
+      if (kind === 'food') noteHarvest(state, b, amount, site.building);
       if (kind === 'food' && b.hunger >= 45 && b.food > 0) {
         b.food--;
         b.hunger = bound(b.hunger - 48);
@@ -278,9 +280,21 @@ export function advanceEconomy(state: GenesisState): void {
         site.amount = Math.max(0, site.amount - 5);
         continue;
       }
+      const village = state.economy.villages.find((v) =>
+        v.buildings.some((b) => b.id === site.building),
+      );
+      const technology =
+        site.building &&
+        village &&
+        state.civilization.knowledge.some((k) => k.village === village.id)
+          ? winter
+            ? 2
+            : 4
+          : 0;
       site.amount = Math.min(
         site.capacity,
         site.amount +
+          technology +
           (site.kind === 'wood'
             ? 2
             : winter

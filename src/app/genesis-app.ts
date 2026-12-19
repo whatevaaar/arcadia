@@ -37,6 +37,8 @@ export class GenesisApp {
   private state: GenesisState;
   private selected: BeingId | null = null;
   private follow = false;
+  private selectedPlace: number | null = null;
+  private timelineOpen = false;
   private readonly favorites = new Set<BeingId>();
   private readonly loop: Loop;
   private readonly header = el('header', 'g-header');
@@ -56,12 +58,20 @@ export class GenesisApp {
   private lastCast = '';
   constructor(root: HTMLElement, seed: string) {
     this.state = createWorld(seed);
+    this.selected = this.state.beings[0]?.id ?? null;
     root.classList.add('genesis');
     this.renderer = new GenesisRenderer(this.canvas);
     this.canvas.setAttribute('aria-label', 'Mapa de la comunidad. Selecciona un habitante.');
     this.canvas.addEventListener('click', (event) => {
       const id = this.renderer.pick(event, this.state);
       if (id !== null) this.select(id);
+      else {
+        const point = this.renderer.pointAt(event);
+        const place = this.state.economy.villages
+          .flatMap((v) => v.buildings)
+          .find((b) => (b.x - point.x) ** 2 + (b.y - point.y) ** 2 < 32 ** 2);
+        if (place) this.selectPlace(place.id);
+      }
     });
     this.canvas.addEventListener(
       'wheel',
@@ -73,7 +83,15 @@ export class GenesisApp {
     );
     this.loop = new Loop({
       tick: () => stepWorld(this.state),
-      render: () => this.renderer.render(this.state, this.selected, this.follow),
+      render: () =>
+        this.renderer.render(
+          this.state,
+          this.selected,
+          this.follow,
+          this.state.economy.villages
+            .flatMap((v) => v.buildings)
+            .find((b) => b.id === this.selectedPlace),
+        ),
       afterFrame: (ticks) => {
         if (ticks > 0 && this.state.tick % 30 < ticks) this.refresh();
       },
@@ -97,7 +115,8 @@ export class GenesisApp {
     }
     const newWorld = this.button('Nuevo mundo', () => {
       this.state = createWorld(generateSeedFromEntropy(performance.now() + this.state.tick));
-      this.selected = null;
+      this.selected = this.state.beings.find(alive)?.id ?? null;
+      this.selectedPlace = null;
       this.favorites.clear();
       this.follow = false;
       this.refresh();
@@ -110,8 +129,7 @@ export class GenesisApp {
         const before = this.state.nextEventId;
         for (let n = 0; n < DAY_TICKS * 3; n++) {
           stepWorld(this.state);
-          if (this.state.history.some((e) => e.id >= before && !['play', 'birth'].includes(e.kind)))
-            break;
+          if (this.state.history.some((e) => e.id >= before && e.kind !== 'play')) break;
         }
         this.refresh();
         this.status.textContent = 'Tiempo avanzado hasta el siguiente hito o tres días.';
@@ -129,7 +147,8 @@ export class GenesisApp {
           const raw = localStorage.getItem(SAVE_KEY);
           if (!raw) throw Error();
           this.state = loadWorld(raw);
-          this.selected = null;
+          this.selected = this.state.beings.find(alive)?.id ?? null;
+          this.selectedPlace = null;
           this.favorites.clear();
           this.follow = false;
           this.refresh();
@@ -190,7 +209,13 @@ export class GenesisApp {
       b.setAttribute('aria-pressed', String(speed === this.speed));
   }
   private select(id: BeingId): void {
+    this.selectedPlace = null;
     this.selected = id;
+    this.refresh();
+  }
+  private selectPlace(id: number): void {
+    this.selected = null;
+    this.selectedPlace = id;
     this.refresh();
   }
   private refresh(): void {
@@ -207,11 +232,17 @@ export class GenesisApp {
             '',
             `Comida ${v.food}/${capacity(v)} · Madera ${v.wood} · ${seasons[season(this.state.tick)]}`,
           ),
+          el('span', '', '' + living.filter((b) => b.home === v.id).length + ' hab.'),
+          ...this.state.culture.institutions
+            .filter((i) => i.village === v.id)
+            .map((i) => el('small', '', i.name)),
+          ...this.state.civilization.knowledge
+            .filter((k) => k.village === v.id)
+            .map(() => el('small', '', 'Riego aprendido')),
           ...v.buildings.map((b) =>
-            el(
-              'small',
-              '',
+            this.button(
               `${BUILDING[b.kind]} ${b.status === 'complete' ? '✓' : b.status === 'ruined' ? 'Ruina' : b.labor + '/' + b.required}`,
+              () => this.selectPlace(b.id),
             ),
           ),
         );
@@ -222,7 +253,7 @@ export class GenesisApp {
     const url = rulesetUrl(location.origin, location.pathname, this.state.seed, GENESIS_RULESET);
     if (url !== location.href) history.replaceState(null, '', url);
     this.focus.textContent = this.follow ? 'Dejar de seguir' : 'Seguir';
-    this.focus.disabled = this.selected === null;
+    this.focus.disabled = this.selected === null && this.selectedPlace === null;
     const signature =
       this.state.beings.map((b) => `${b.id}:${b.died}:${this.favorites.has(b.id)}`).join('|') +
       ';' +
@@ -249,7 +280,43 @@ export class GenesisApp {
     }
     this.detail.replaceChildren();
     const b = this.state.beings.find((b) => b.id === this.selected);
-    if (!b) {
+    const place = this.state.economy.villages
+      .flatMap((v) => v.buildings)
+      .find((b) => b.id === this.selectedPlace);
+    if (place) {
+      const village = this.state.economy.villages.find((v) => v.buildings.includes(place));
+      this.detail.append(
+        el('h2', '', BUILDING[place.kind] ?? place.kind),
+        el('p', 'g-muted', village?.name ?? ''),
+        el(
+          'p',
+          '',
+          place.status === 'complete'
+            ? 'Terminada'
+            : place.status === 'ruined'
+              ? 'En ruinas'
+              : 'En construcción: ' + place.labor + '/' + place.required,
+        ),
+        el('p', 'g-muted', 'Iniciada el día ' + (1 + Math.floor(place.created / DAY_TICKS))),
+      );
+      if (place.completed !== null)
+        this.detail.append(
+          el('p', 'g-muted', 'Terminada el día ' + (1 + Math.floor(place.completed / DAY_TICKS))),
+        );
+      if (place.builders.length) this.detail.append(el('h3', '', 'Quienes la construyeron'));
+      for (const id of place.builders) {
+        const builder = this.state.beings.find((b) => b.id === id);
+        if (builder) this.detail.append(this.button(builder.name, () => this.select(id)));
+      }
+      if (place.event !== null) {
+        const event = this.state.history.find((e) => e.id === place.event);
+        if (event) this.detail.append(el('p', 'g-memory', eventText(this.state, event)));
+      }
+      const council = this.state.civilization.councils.find((c) => c.village === village?.id);
+      const leader = this.state.beings.find((b) => b.id === council?.leader);
+      if (leader)
+        this.detail.append(this.button('Coordina: ' + leader.name, () => this.select(leader.id)));
+    } else if (!b) {
       this.detail.append(
         el('h2', '', 'Conoce a la comunidad'),
         el(
@@ -330,6 +397,23 @@ export class GenesisApp {
             ),
           );
       }
+      const villagers = this.state.economy.villages.find((v) => v.id === b.home);
+      if (villagers) this.detail.append(el('p', 'g-muted', 'Hogar: ' + villagers.name));
+      const family = this.state.beings.filter(
+        (o) => b.parents.includes(o.id) || o.parents.includes(b.id),
+      );
+      if (family.length) {
+        this.detail.append(el('h3', '', 'Familia'));
+        for (const o of family)
+          this.detail.append(
+            this.button(
+              o.name +
+                (b.parents.includes(o.id) ? ' · progenitor' : ' · descendiente') +
+                (alive(o) ? '' : ' †'),
+              () => this.select(o.id),
+            ),
+          );
+      }
       if (b.relationships.length) {
         this.detail.append(el('h3', '', 'Sus vínculos'));
         for (const rel of [...b.relationships]
@@ -357,6 +441,23 @@ export class GenesisApp {
       for (const event of biography(this.state, b.id).slice(-5).reverse())
         this.detail.append(el('p', 'g-memory', eventText(this.state, event)));
     }
+    const snapshots = this.state.civilization.snapshots;
+    const timeline = el('details', 'g-timeline');
+    timeline.open = this.timelineOpen;
+    timeline.addEventListener('toggle', () => {
+      this.timelineOpen = timeline.open;
+    });
+    timeline.append(
+      el('summary', '', 'Historia de los asentamientos · ' + snapshots.length + ' épocas'),
+    );
+    for (const snapshot of snapshots.slice(-6).reverse())
+      timeline.append(
+        el(
+          'p',
+          'g-memory',
+          `Día ${1 + Math.floor(snapshot.tick / DAY_TICKS)}: ${snapshot.villages.map((v) => v.name + ' · ' + v.population + ' hab. · ' + v.buildings.filter((b) => b.endsWith('complete')).length + ' obras').join(' / ')}`,
+        ),
+      );
     const threads = [...this.state.director.threads]
       .sort(
         (a, b) =>
@@ -398,6 +499,7 @@ export class GenesisApp {
         return panel;
       }),
     );
+    this.stories.append(timeline);
     const events = recentHistory(this.state, 30)
       .filter((e) => e.kind !== 'play')
       .slice(-12)

@@ -174,7 +174,7 @@ export class GenesisRenderer {
         .find((b) => distanceSquared(b, point) < 28 ** 2)?.id ?? null
     );
   }
-  render(state: GenesisState, selected: BeingId | null, follow: boolean): void {
+  render(state: GenesisState, selected: BeingId | null, follow: boolean, place?: Point): void {
     const rect = this.canvas.getBoundingClientRect();
     const width = Math.max(1, Math.round(rect.width)),
       height = Math.max(1, Math.round(rect.height));
@@ -194,7 +194,10 @@ export class GenesisRenderer {
     const subject = state.beings.find((b) => b.id === selected && alive(b));
     const fit = Math.min(width / WORLD_SIZE.x, height / WORLD_SIZE.y);
     const scale = fit * this.zoom;
-    const target = follow && subject ? subject : { x: WORLD_SIZE.x / 2, y: WORLD_SIZE.y / 2 };
+    const target =
+      follow && (subject || place)
+        ? (subject ?? place!)
+        : { x: WORLD_SIZE.x / 2, y: WORLD_SIZE.y / 2 };
     this.center.x += (target.x - this.center.x) * 0.12;
     this.center.y += (target.y - this.center.y) * 0.12;
     const tx = width / 2 - this.center.x * scale,
@@ -225,10 +228,31 @@ export class GenesisRenderer {
         }
       }
     }
+    for (const route of [
+      ...state.civilization.expeditions.filter((x) => x.founded),
+      ...state.civilization.agreements.filter((a) => a.status === 'fulfilled'),
+    ]) {
+      const from = state.economy.villages.find((v) => v.id === route.from),
+        to = state.economy.villages.find((v) => v.id === route.to);
+      if (!from || !to) continue;
+      c.strokeStyle = '#a59a71';
+      c.lineWidth = 5;
+      c.setLineDash([9, 5]);
+      c.beginPath();
+      c.moveTo(from.x, from.y);
+      c.lineTo(to.x, to.y);
+      c.stroke();
+      c.setLineDash([]);
+    }
     for (const village of state.economy.villages) {
       for (const b of village.buildings) {
         const x = b.x,
           y = b.y;
+        if (place && place.x === x && place.y === y) {
+          c.strokeStyle = '#f3dda3';
+          c.lineWidth = 2;
+          c.strokeRect(x - 30, y - 33, 60, 57);
+        }
         pix(c, x - 25, y + 9, 50, 13, '#485f4860');
         if (b.status === 'ruined') {
           pix(c, x - 17, y, 31, 8, '#625348');
@@ -302,7 +326,15 @@ export class GenesisRenderer {
         c.stroke();
       }
       const moving = b.intention && distanceSquared(b, b.intention.point) > 14 ** 2;
-      drawPortrait(c, b, b.x - 16, b.y - 20, 2, moving ? Math.floor(state.tick / 7) % 2 : 0);
+      const size = b.age < 12 ? 1.3 : 2;
+      drawPortrait(
+        c,
+        b,
+        b.x - 8 * size,
+        b.y - 10 * size,
+        size,
+        moving ? Math.floor(state.tick / 7) % 2 : 0,
+      );
       const creed = faith(state, b)?.creed;
       if (creed)
         pix(
@@ -327,6 +359,8 @@ export class GenesisRenderer {
           deposit: '▣',
           build: '‡',
           ritual: '✦',
+          migrate: '→',
+          trade: '⇄',
         }[b.intention.kind];
         if (symbol) {
           pix(c, b.x - 8, b.y - 31, 16, 12, '#f4e7cc');

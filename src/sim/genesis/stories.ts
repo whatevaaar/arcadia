@@ -40,7 +40,10 @@ export function drySeason(state: GenesisState): boolean {
 }
 export function relevantHungerCause(state: GenesisState, target: Being): number[] {
   const t = state.director.threads.find(
-    (t) => t.kind === 'hunger' && t.actor === target.id && t.state === 'pressure',
+    (t) =>
+      t.kind === 'hunger' &&
+      t.actor === target.id &&
+      (t.state === 'pressure' || t.state === 'choice'),
   );
   return t ? [t.events[0]!] : [];
 }
@@ -148,7 +151,7 @@ export function advanceStories(state: GenesisState): void {
       }
       if (
         e.kind === 'death' &&
-        (e.actor === t.actor || e.actor === t.target) &&
+        (e.actor === t.actor || (t.kind === 'rivalry' && e.actor === t.target)) &&
         t.kind !== 'construction'
       ) {
         t.events.push(e.id);
