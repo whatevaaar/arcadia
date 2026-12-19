@@ -14,7 +14,7 @@ import type {
 } from './model.js';
 import { newCivilization } from './civilization.js';
 import { newCulture } from './culture.js';
-import { newDirector, relevantHungerCause } from './stories.js';
+import { newDirector, relevantHungerCause, consumeStoryEvents } from './stories.js';
 import { newEconomy } from './economy.js';
 import { record, latestEvent } from './history.js';
 
@@ -175,6 +175,7 @@ export function die(state: GenesisState, being: Being, cause: Cause): void {
       rememberLoss(state, survivor, being, event.id, bond.affection);
     }
   }
+  consumeStoryEvents(state);
 }
 
 /** No distant damage: an actual adjacent actor is required. */

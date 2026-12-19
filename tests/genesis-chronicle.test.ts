@@ -89,3 +89,59 @@ it('keeps reconciliation in a promise rather than hiding it in a separate rivalr
   expect(t.events).toEqual([promise.id, refusal.id, reconciliation.id]);
   expect(t.outcome).toBe('reconciled');
 });
+
+it('does not ask whether a dead character will survive, even between director ticks', async () => {
+  const { threadQuestion } = await import('../src/sim/genesis/chronicle.js');
+  const s = createWorld('immediate-loss', 2);
+  const [a, b] = s.beings;
+  record(s, 'commitment', a!, b!, 'stay');
+  s.tick = 60;
+  advanceStories(s);
+  const thread = s.director.threads.find((t) => t.kind === 'promise')!;
+  s.tick = 61;
+  die(s, b!, 'age');
+  expect(thread.state).toBe('loss');
+  expect(threadQuestion(thread)).toBeNull();
+  expect(s.history.find((e) => e.id === thread.events.at(-1))?.kind).toBe('death');
+  s.tick = 120;
+  advanceStories(s);
+  expect(thread.events).toHaveLength(2);
+});
+
+it('food does not erase a refusal, and separation remains part of the same promise', async () => {
+  const { threadQuestion } = await import('../src/sim/genesis/chronicle.js');
+  const s = createWorld('tension', 2);
+  const [a, b] = s.beings;
+  const promise = record(s, 'commitment', a!, b!, 'stay');
+  const refusal = record(s, 'refusal', b!, a!, 'last-ration');
+  record(s, 'pressure', a!, null, 'hunger');
+  record(s, 'recovery', a!, null, 'hunger');
+  s.tick = 60;
+  advanceStories(s);
+  const thread = s.director.threads.find((t) => t.kind === 'promise')!;
+  expect(thread.events).toContain(refusal.id);
+  expect(thread.outcome).toBe('refusal');
+  expect(threadQuestion(thread)).toContain('confianza');
+  record(s, 'reconciliation', a!, b!, 'repair', [refusal.id]);
+  const separation = record(s, 'separation', b!, a!, 'distance', [promise.id]);
+  s.tick = 120;
+  advanceStories(s);
+  expect(thread.events).toContain(separation.id);
+  expect(thread.outcome).toBe('separated');
+  expect(threadQuestion(thread)).toContain('distancia');
+  expect(s.director.threads.filter((t) => t.kind === 'separation')).toHaveLength(0);
+});
+
+it('separated family without a prior promise gets an arc with a real loss', async () => {
+  const { threadQuestion } = await import('../src/sim/genesis/chronicle.js');
+  const s = createWorld('family-distance', 2);
+  const [a, b] = s.beings;
+  const separation = record(s, 'separation', a!, b!, 'distance');
+  s.tick = 60;
+  advanceStories(s);
+  const thread = s.director.threads.find((t) => t.kind === 'separation')!;
+  expect(thread.events).toEqual([separation.id]);
+  expect(threadQuestion(thread)).toContain('encontrarse');
+  die(s, a!, 'age');
+  expect(thread.state).toBe('loss');
+});

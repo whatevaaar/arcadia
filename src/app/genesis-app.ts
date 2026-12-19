@@ -922,6 +922,7 @@ export class GenesisApp {
           exchange: 'Provisiones en camino',
           faith: 'Una tradición nace',
           promise: 'Una promesa entre dos vidas',
+          separation: 'Vidas separadas',
         }[t.kind];
         panel.append(
           this.button(title + ' · ' + names, () => {

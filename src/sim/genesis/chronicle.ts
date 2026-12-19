@@ -163,7 +163,12 @@ export function threadTimeline(s: GenesisState, t: StoryThread): HistoryEvent[] 
 export function threadQuestion(t: StoryThread): string | null {
   if (t.state === 'loss' || t.state === 'resolved') return null;
   switch (t.kind) {
+    case 'separation':
+      return '¿Volverán a encontrarse quienes quedaron separados?';
     case 'promise':
+      if (t.outcome === 'refusal') return '¿Podrán recuperar la confianza después de la negativa?';
+      if (t.outcome === 'separated') return '¿Resistirá su promesa la distancia?';
+      if (t.outcome === 'sacrifice') return '¿Podrán sobrevivir al costo de esa decisión?';
       return '¿Podrán cumplir su promesa cuando más importe?';
     case 'hunger':
       return '¿Encontrará alimento antes de perder la salud?';
