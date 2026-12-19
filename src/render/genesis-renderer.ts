@@ -2,7 +2,7 @@
 import { Rng } from '../engine/prng.js';
 import { alive, DAY_TICKS, distanceSquared } from '../sim/genesis/model.js';
 import type { Being, BeingId, GenesisState, Point } from '../sim/genesis/model.js';
-import { FOOD_SPOTS } from '../sim/genesis/agency.js';
+import { season } from '../sim/genesis/economy.js';
 import { WORLD_SIZE } from '../sim/genesis/world.js';
 
 const PALETTES = [
@@ -203,16 +203,76 @@ export class GenesisRenderer {
     c.translate(tx, ty);
     c.scale(scale, scale);
     c.drawImage(this.ground(state.seed), 0, 0);
-    for (const p of FOOD_SPOTS) {
+    for (const p of state.economy.sites) {
+      if (p.building) continue;
+      if (p.kind === 'wood') {
+        for (let i = 0; i < Math.ceil(p.amount / 12); i++) {
+          pix(c, p.x + i * 12 - 18, p.y - 8, 14, 12, '#78563c');
+          pix(c, p.x + i * 12 - 15, p.y - 6, 6, 7, '#c0a177');
+        }
+        continue;
+      }
       pix(c, p.x - 22, p.y - 5, 44, 18, '#546e4b66');
       for (let a = 0; a < 3; a++) {
         const x = p.x - 19 + a * 14,
           y = p.y - 8 + (a % 2) * 4;
         pix(c, x, y, 17, 14, '#4f744a');
         pix(c, x + 2, y - 3, 13, 11, '#6f9858');
-        pix(c, x + 4, y, 3, 3, '#d87c67');
-        pix(c, x + 10, y + 4, 3, 3, '#efac76');
+        if (p.amount > a * 10) {
+          pix(c, x + 4, y, 3, 3, '#d87c67');
+          pix(c, x + 10, y + 4, 3, 3, '#efac76');
+        }
       }
+    }
+    for (const village of state.economy.villages) {
+      for (const b of village.buildings) {
+        const x = b.x,
+          y = b.y;
+        pix(c, x - 25, y + 9, 50, 13, '#485f4860');
+        if (b.status === 'ruined') {
+          pix(c, x - 17, y, 31, 8, '#625348');
+          pix(c, x - 10, y - 7, 5, 17, '#816a52');
+          continue;
+        }
+        if (b.status === 'planned') {
+          pix(c, x - 20, y - 15, 40, 30, '#c8ae79');
+          pix(c, x - 20, y - 15, 4, 30, '#735b40');
+          pix(c, x + 16, y - 15, 4, 30, '#735b40');
+          pix(c, x - 20, y + 16, (40 * b.labor) / b.required, 4, '#eee2a4');
+          continue;
+        }
+        if (b.kind === 'hearth') {
+          pix(c, x - 14, y - 8, 28, 17, '#a4a49a');
+          pix(c, x - 7, y - 11, 14, 18, '#995336');
+          pix(c, x - 4, y - 15, 8, 16, '#f5cd7b');
+        } else if (b.kind === 'farm') {
+          pix(c, x - 28, y - 20, 56, 40, '#806044');
+          for (let i = 0; i < 5; i++) {
+            pix(c, x - 22 + i * 10, y - 15, 5, 30, '#c29964');
+            if (season(state.tick) !== 'winter') pix(c, x - 22 + i * 10, y - 13, 5, 22, '#a5b55e');
+          }
+        } else {
+          pix(c, x - 22, y - 14, 44, 30, '#c0a276');
+          pix(
+            c,
+            x - 25,
+            y - 24,
+            50,
+            15,
+            b.kind === 'granary' ? '#9b6248' : b.kind === 'hall' ? '#736d8a' : '#b6a16a',
+          );
+          pix(c, x - 20, y - 29, 40, 8, '#dfc89b');
+          pix(c, x - 5, y + 1, 10, 15, '#614d3a');
+          pix(c, x + 10, y - 6, 7, 7, '#e8ce87');
+          if (b.kind === 'granary')
+            for (let i = 0; i < Math.ceil(village.food / 17); i++)
+              pix(c, x - 19 + i * 8, y + 7, 6, 7, '#e2c074');
+        }
+      }
+      c.font = 'bold 13px system-ui';
+      c.textAlign = 'center';
+      c.fillStyle = '#263e2a';
+      c.fillText(village.name, village.x, village.y - 38);
     }
     for (const b of [...state.beings].filter(alive).sort((a, b) => a.y - b.y)) {
       const selectedBeing = b.id === selected;
@@ -234,6 +294,10 @@ export class GenesisRenderer {
           comfort: '♡',
           argue: '!',
           wander: '',
+          eat: 'o',
+          chop: '/',
+          deposit: '▣',
+          build: '‡',
         }[b.intention.kind];
         if (symbol) {
           pix(c, b.x - 8, b.y - 31, 16, 12, '#f4e7cc');
@@ -247,6 +311,10 @@ export class GenesisRenderer {
       c.font = selectedBeing ? 'bold 12px system-ui' : '10px system-ui';
       c.fillStyle = '#293c2e';
       c.fillText(b.name, b.x, b.y + 19);
+    }
+    if (season(state.tick) === 'winter') {
+      c.fillStyle = '#ccdbe550';
+      c.fillRect(0, 0, WORLD_SIZE.x, WORLD_SIZE.y);
     }
     const cycle = (state.tick % DAY_TICKS) / DAY_TICKS;
     if (cycle > 0.76) {

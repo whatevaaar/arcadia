@@ -314,3 +314,21 @@
     min-height: 15px;
   }
 }
+.g-village {
+  padding: 7px 13px;
+  background: #e7dfcd;
+  color: #34483a;
+  overflow: auto;
+}
+.g-village-panel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.g-village-panel small {
+  background: #f5eddb;
+  padding: 4px 7px;
+  border-radius: 3px;
+}

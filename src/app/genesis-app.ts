@@ -7,7 +7,8 @@ import type { Being, BeingId, GenesisState } from '../sim/genesis/model.js';
 import { GENESIS_RULESET, rulesetUrl } from './ruleset.js';
 import { generateSeedFromEntropy } from './seed.js';
 import { GenesisRenderer, drawPortrait, palette } from '../render/genesis-renderer.js';
-import { ACTION, GOAL, TRAIT, reasonLabel, eventText } from '../ui/genesis-strings.js';
+import { ACTION, GOAL, TRAIT, reasonLabel, eventText, BUILDING } from '../ui/genesis-strings.js';
+import { capacity, season } from '../sim/genesis/economy.js';
 import type { SpeedStep } from '../engine/time.js';
 import '../ui/genesis.css';
 
@@ -42,6 +43,7 @@ export class GenesisApp {
   private readonly detail = el('section', 'g-detail');
   private readonly feed = el('section', 'g-feed');
   private readonly status = el('p', 'g-status');
+  private readonly village = el('section', 'g-village');
   private readonly clock = el('span', 'g-clock');
   private readonly canvas = el('canvas', 'g-world');
   private readonly renderer: GenesisRenderer;
@@ -146,7 +148,7 @@ export class GenesisApp {
       this.refresh();
     });
     canvasWrap.append(this.canvas, mapToolbar);
-    stage.append(canvasWrap, this.cast);
+    stage.append(canvasWrap, this.village, this.cast);
     const aside = el('aside', 'g-aside');
     aside.append(this.detail, el('h2', 'g-section-title', 'Crónica'), this.feed);
     const body = el('main', 'g-body');
@@ -174,6 +176,28 @@ export class GenesisApp {
   private refresh(): void {
     const living = this.state.beings.filter(alive),
       day = 1 + Math.floor(this.state.tick / DAY_TICKS);
+    const seasons = { spring: 'Primavera', summer: 'Verano', autumn: 'Otoño', winter: 'Invierno' };
+    this.village.replaceChildren(
+      ...this.state.economy.villages.map((v) => {
+        const panel = el('div', 'g-village-panel');
+        panel.append(
+          el('strong', '', v.name),
+          el(
+            'span',
+            '',
+            `Comida ${v.food}/${capacity(v)} · Madera ${v.wood} · ${seasons[season(this.state.tick)]}`,
+          ),
+          ...v.buildings.map((b) =>
+            el(
+              'small',
+              '',
+              `${BUILDING[b.kind]} ${b.status === 'complete' ? '✓' : b.status === 'ruined' ? 'Ruina' : b.labor + '/' + b.required}`,
+            ),
+          ),
+        );
+        return panel;
+      }),
+    );
     this.clock.textContent = `Día ${day} · ${living.length} habitantes`;
     const url = rulesetUrl(location.origin, location.pathname, this.state.seed, GENESIS_RULESET);
     if (url !== location.href) history.replaceState(null, '', url);
@@ -266,7 +290,7 @@ export class GenesisApp {
         line.append(progress);
         meters.append(line);
       }
-      this.detail.append(meters);
+      this.detail.append(meters, el('p', 'g-muted', `Lleva ${b.food} comida · ${b.wood} madera`));
       if (b.relationships.length) {
         this.detail.append(el('h3', '', 'Sus vínculos'));
         for (const rel of [...b.relationships]

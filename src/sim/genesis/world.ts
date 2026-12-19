@@ -11,6 +11,7 @@ import type {
   Relationship,
   Trait,
 } from './model.js';
+import { newEconomy } from './economy.js';
 import { record, latestEvent } from './history.js';
 
 const NAMES = [
@@ -48,6 +49,7 @@ export function createWorld(seed: string, founders = 16): GenesisState {
     nextEventId: 1,
     beings: [],
     history: [],
+    economy: newEconomy(),
   };
   for (let i = 0; i < founders; i++) {
     const rng = Rng.fromSeed(`${seed}/founder/${i}`);
@@ -84,6 +86,8 @@ export function birth(state: GenesisState, point: Point, parents: readonly Being
     social: rng.nextInt(40, 75),
     lastSocial: -240,
     food: 2,
+    wood: 0,
+    home: parent?.home ?? 1,
     memories: [],
     relationships: [],
     intention: null,
@@ -207,7 +211,10 @@ export function loadWorld(raw: string): GenesisState {
   ) {
     throw new Error('Corrupt historical references');
   }
+  state.economy ??= newEconomy();
   for (const b of state.beings) {
+    b.wood ??= 0;
+    b.home ??= 1;
     b.social ??= 50;
     b.lastSocial ??= -240;
   }

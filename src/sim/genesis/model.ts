@@ -1,3 +1,4 @@
+import type { Economy } from './economy.js';
 // Second Genesis — persistent domain state. No ECS slot is a historical identity.
 export const GENESIS_VERSION = 'genesis-v2' as const;
 export const DAY_TICKS = 600;
@@ -5,10 +6,30 @@ export type BeingId = number;
 export type EventId = number;
 export type Trait = 'kind' | 'curious' | 'steadfast' | 'bold';
 export type Goal = 'belong' | 'provide' | 'discover';
-export type Action = 'wander' | 'rest' | 'forage' | 'share' | 'play' | 'comfort' | 'argue';
+export type Action =
+  | 'wander'
+  | 'rest'
+  | 'forage'
+  | 'share'
+  | 'play'
+  | 'comfort'
+  | 'argue'
+  | 'eat'
+  | 'chop'
+  | 'deposit'
+  | 'build';
 export type Cause = 'age' | 'starvation' | 'injury';
 export type EventKind =
-  'birth' | 'death' | 'injury' | 'bond' | 'help' | 'argument' | 'play' | 'discovery';
+  | 'birth'
+  | 'death'
+  | 'injury'
+  | 'bond'
+  | 'help'
+  | 'argument'
+  | 'play'
+  | 'discovery'
+  | 'foundation'
+  | 'construction';
 export interface Point {
   x: number;
   y: number;
@@ -27,6 +48,7 @@ export interface Relationship {
 export interface Intention {
   kind: Action;
   target: BeingId | null;
+  object?: number;
   point: Point;
   remaining: number;
   reason: string;
@@ -51,6 +73,8 @@ export interface Being extends Point {
   social: number;
   lastSocial: number;
   food: number;
+  wood: number;
+  home: number;
   memories: Memory[];
   relationships: Relationship[];
   intention: Intention | null;
@@ -73,6 +97,7 @@ export interface GenesisState {
   nextEventId: number;
   beings: Being[];
   history: HistoryEvent[];
+  economy: Economy;
 }
 export const alive = (being: Being): boolean => being.died === null;
 export const bound = (value: number, min = 0, max = 100): number =>
