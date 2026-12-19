@@ -98,3 +98,21 @@ it('the actual eight-founder worlds generate varied charters, requests, and mate
   expect(results.some((r) => r.deaths === 0)).toBe(true);
   expect(results.some((r) => r.deaths >= 3)).toBe(true);
 });
+
+it('an early founder consensus changes the first investment before a religion dominates the vote', async () => {
+  const { stepWorld } = await import('../src/sim/genesis/life.js');
+  const paths = ['ogfbmuitc2hr', 'mild'].map((seed) => {
+    const s = createWorld(seed, 8);
+    for (let i = 0; i < DAY_TICKS * 6; i++) stepWorld(s);
+    const law = s.history.find((e) => e.kind === 'law')!;
+    expect(law.tick).toBeLessThan(DAY_TICKS * 6);
+    expect(law.causes.some((id) => s.history.find((e) => e.id === id)?.kind === 'council')).toBe(
+      true,
+    );
+    return { policy: law.detail, first: s.economy.villages[0]!.buildings[1]?.kind };
+  });
+  expect(paths).toEqual([
+    { policy: 'reserve', first: 'granary' },
+    { policy: 'mutual-aid', first: 'farm' },
+  ]);
+});

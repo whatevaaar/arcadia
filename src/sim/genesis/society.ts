@@ -81,30 +81,43 @@ const CREED_POLICY = {
   keepers: 'reserve',
   remembrance: 'memory',
 } as const;
+export function policyVotes(
+  s: GenesisState,
+  v: Village,
+  leader: Being,
+  residents: Being[],
+): Record<Policy, number> {
+  const votes: Record<Policy, number> = { commons: 0, 'mutual-aid': 0, reserve: 0, memory: 0 };
+  for (const b of residents.filter((b) => b.age >= 18)) {
+    const institution = faith(s, b);
+    if (institution && s.tick - v.founded >= DAY_TICKS * 6)
+      votes[CREED_POLICY[institution.creed]] += b.id === leader.id ? 4 : 1.5;
+    const early = s.tick - v.founded < DAY_TICKS * 6;
+    const preference = b.person.grief.length
+      ? 'memory'
+      : early && (b.trait === 'kind' || (b.person.habit === 'company' && b.goal === 'belong'))
+        ? 'mutual-aid'
+        : b.person.guard >= 55 ||
+            b.hunger > 60 ||
+            b.trait === 'steadfast' ||
+            b.person.habit === 'craft'
+          ? 'reserve'
+          : b.trait === 'kind' || caregiverRole(s, b)
+            ? 'mutual-aid'
+            : 'commons';
+    votes[preference]++;
+  }
+  // Actual scarcity changes the political appetite for a buffer, not an arbitrary seed flag.
+  if (v.food < 6 && residents.some((b) => b.age >= 18 && b.hunger >= 65)) votes.reserve += 2;
+  return votes;
+}
 export function selectPolicy(
   s: GenesisState,
   v: Village,
   leader: Being,
   residents: Being[],
 ): Policy {
-  const votes: Record<Policy, number> = { commons: 0, 'mutual-aid': 0, reserve: 0, memory: 0 };
-  for (const b of residents.filter((b) => b.age >= 18)) {
-    const institution = faith(s, b);
-    if (institution) votes[CREED_POLICY[institution.creed]] += b.id === leader.id ? 4 : 1.5;
-    const preference = b.person.grief.length
-      ? 'memory'
-      : b.person.guard >= 55 ||
-          b.hunger > 60 ||
-          b.trait === 'steadfast' ||
-          b.person.habit === 'craft'
-        ? 'reserve'
-        : b.trait === 'kind' || caregiverRole(s, b)
-          ? 'mutual-aid'
-          : 'commons';
-    votes[preference]++;
-  }
-  // Actual scarcity changes the political appetite for a buffer, not an arbitrary seed flag.
-  if (v.food < 6 && residents.some((b) => b.age >= 18 && b.hunger >= 65)) votes.reserve += 2;
+  const votes = policyVotes(s, v, leader, residents);
   return (Object.keys(votes) as Policy[]).sort(
     (a, b) => votes[b] - votes[a] || Number(b === policyOf(v)) - Number(a === policyOf(v)),
   )[0]!;
@@ -115,8 +128,17 @@ function caregiverRole(s: GenesisState, b: Being): boolean {
   );
 }
 export function govern(s: GenesisState, v: Village, leader: Being, residents: Being[]): void {
-  if (s.tick < DAY_TICKS * 6) return;
+  if (s.tick - v.founded < DAY_TICKS) return;
   const next = selectPolicy(s, v, leader, residents);
+  // A clear early consensus can shape the first public investment. Close votes
+  // remain a commons until the settlement has had time to deliberate.
+  if (s.tick - v.founded < DAY_TICKS * 6) {
+    const votes = policyVotes(s, v, leader, residents);
+    const runnerUp = Math.max(
+      ...(Object.keys(votes) as Policy[]).filter((p) => p !== next).map((p) => votes[p]),
+    );
+    if (votes[next] < runnerUp + 1) return;
+  }
   if (policyOf(v) === next || (v.charter && s.tick - v.charter.since < DAY_TICKS * 6)) return;
   const council = s.civilization.councils.find((c) => c.village === v.id);
   const institution = s.culture.institutions.find(
