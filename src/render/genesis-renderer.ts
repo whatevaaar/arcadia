@@ -89,7 +89,7 @@ export class GenesisRenderer {
     const scale = fit * this.zoom;
     const target =
       follow && (subject || place)
-        ? (subject ?? place!)
+        ? (place ?? subject!)
         : { x: WORLD_SIZE.x / 2, y: WORLD_SIZE.y / 2 };
     this.center.x += (target.x - this.center.x) * 0.12;
     this.center.y += (target.y - this.center.y) * 0.12;
@@ -265,6 +265,14 @@ export class GenesisRenderer {
           c.fillText(glyph, pos.x, pos.y - 22);
         }
       }
+    }
+    if (place) {
+      c.strokeStyle = '#fff1bd';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.arc(place.x, place.y, 15, 0, Math.PI * 2);
+      c.stroke();
+      pix(c, place.x - 3, place.y - 3, 6, 6, '#f3d99a');
     }
     const cycle = (state.tick % DAY_TICKS) / DAY_TICKS;
     if (cycle > 0.76) {
