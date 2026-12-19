@@ -1,0 +1,43 @@
+import type { Being, BeingId, GenesisState, HistoryEvent, EventId, EventKind } from './model.js';
+
+/** Store committed facts, not generated prose. A recent feed is just a projection. */
+export function record(
+  state: GenesisState,
+  kind: EventKind,
+  actor: Being,
+  target: Being | null,
+  detail: string,
+  causes: readonly EventId[] = [],
+): HistoryEvent {
+  if (causes.some((id) => !state.history.some((event) => event.id === id))) {
+    throw new Error('History cause must reference an existing event');
+  }
+  const event: HistoryEvent = {
+    id: state.nextEventId++,
+    tick: state.tick,
+    kind,
+    actor: actor.id,
+    target: target?.id ?? null,
+    point: { x: actor.x, y: actor.y },
+    detail,
+    causes: [...causes],
+  };
+  state.history.push(event);
+  return event;
+}
+
+export function biography(state: GenesisState, id: BeingId): HistoryEvent[] {
+  return state.history.filter((e) => e.actor === id || e.target === id);
+}
+
+export function recentHistory(state: GenesisState, limit = 20): HistoryEvent[] {
+  return state.history.slice(-Math.max(1, limit));
+}
+
+export function latestEvent(state: GenesisState, id: BeingId): EventId[] {
+  for (let i = state.history.length - 1; i >= 0; i--) {
+    const event = state.history[i];
+    if (event && (event.actor === id || event.target === id)) return [event.id];
+  }
+  return [];
+}
