@@ -332,3 +332,23 @@
   padding: 4px 7px;
   border-radius: 3px;
 }
+.g-stories {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+}
+.g-thread {
+  padding: 9px 8px;
+  border-left: 3px solid #cbb47b;
+  background: #2e4033;
+  display: grid;
+  gap: 4px;
+}
+.g-thread .g-button {
+  white-space: normal;
+  text-align: left;
+}
+.g-thread small {
+  color: #d8c095;
+}

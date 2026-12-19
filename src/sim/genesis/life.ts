@@ -1,5 +1,6 @@
 import { alive, DAY_TICKS, bound } from './model.js';
 import type { GenesisState } from './model.js';
+import { advanceStories } from './stories.js';
 import { die } from './world.js';
 import { advanceEconomy, home } from './economy.js';
 import { advanceIntentions } from './agency.js';
@@ -12,7 +13,7 @@ export function stepWorld(state: GenesisState): void {
   for (const b of state.beings.filter(alive)) {
     if (state.tick % DAY_TICKS === 0) b.age++;
     if (state.tick % 30 === 0) {
-      b.hunger = bound(b.hunger + 1.1);
+      b.hunger = bound(b.hunger + 2.2);
       b.energy = bound(
         b.energy -
           (home(state, b)?.buildings.some((p) => p.kind === 'shelter' && p.status === 'complete')
@@ -29,4 +30,5 @@ export function stepWorld(state: GenesisState): void {
     }
     if (b.age >= 110) die(state, b, 'age');
   }
+  advanceStories(state);
 }
