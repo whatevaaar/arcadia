@@ -28,7 +28,8 @@
     "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test:fast",
     "test:coverage": "vitest run --project fast --coverage",
     "test:partition": "node tools/test-partition.js",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:mutation": "node tools/quality/mutation-probes.js"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
