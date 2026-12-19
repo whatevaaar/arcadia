@@ -8,7 +8,7 @@ import {
 import { Loop } from './loop.js';
 import { createWorld, loadWorld, saveWorld } from '../sim/genesis/world.js';
 import { stepWorld } from '../sim/genesis/life.js';
-import { HABITS, meaningfulMemories } from '../sim/genesis/personhood.js';
+import { HABITS, meaningfulMemories, disposition } from '../sim/genesis/personhood.js';
 import {
   eventWeight,
   rankedHistory,
@@ -645,7 +645,7 @@ export class GenesisApp {
       top.append(label, watchButton);
       this.detail.append(
         top,
-        el('p', 'g-muted', HABITS[b.person.habit]),
+        el('p', 'g-muted', HABITS[b.person.habit] + ' · ' + disposition(b)),
         el(
           'h3',
           '',

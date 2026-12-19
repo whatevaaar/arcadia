@@ -18,6 +18,8 @@ export type Action =
   | 'play'
   | 'comfort'
   | 'argue'
+  | 'refuse'
+  | 'reconcile'
   | 'eat'
   | 'chop'
   | 'deposit'
@@ -57,7 +59,10 @@ export type EventKind =
   | 'council'
   | 'commitment'
   | 'mourning'
-  | 'sacrifice';
+  | 'sacrifice'
+  | 'refusal'
+  | 'reconciliation'
+  | 'change';
 export interface Point {
   x: number;
   y: number;

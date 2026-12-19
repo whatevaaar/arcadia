@@ -15,6 +15,7 @@ export interface Personhood {
   grief: { event: number; about: number; until: number }[];
   lastVisit: number;
   lastDilemma: number;
+  guard: number;
 }
 export const HABITS: Record<Habit, string> = {
   hearth: 'Busca el calor del fogón',
@@ -37,8 +38,51 @@ export function makePersonhood(
     grief: [],
     lastVisit: -DAY_TICKS,
     lastDilemma: -DAY_TICKS,
+    guard: rng.nextInt(10, 36),
   };
 }
+export function disposition(b: Being): string {
+  return b.person.guard >= 60
+    ? 'Le cuesta confiar'
+    : b.person.guard <= 20
+      ? 'Se abre a los demás'
+      : 'Mide cuánto puede arriesgar';
+}
+
+/** Learned caution is durable; crossing a threshold is a biographical fact, not flavor. */
+export function learn(s: GenesisState, b: Being, delta: number, cause: number): void {
+  const before = disposition(b);
+  b.person.guard = bound(b.person.guard + delta);
+  if (disposition(b) !== before)
+    record(
+      s,
+      'change',
+      b,
+      null,
+      b.person.guard >= 60 ? 'guarded' : b.person.guard <= 20 ? 'open' : 'cautious',
+      [cause],
+    );
+}
+
+/** A real grievance can be confronted once; old wounds do not create infinite identical arguments. */
+export function grievance(s: GenesisState, b: Being, other: Being): number | undefined {
+  const wound = [...b.memories].reverse().find((m) => m.about === other.id && m.feeling <= -18);
+  if (!wound) return undefined;
+  const event = s.history.find((e) => e.id === wound.event);
+  if (!event || s.tick - event.tick < DAY_TICKS / 2) return undefined;
+  if (
+    s.history.some(
+      (e) =>
+        ['argument', 'reconciliation'].includes(e.kind) &&
+        e.actor === b.id &&
+        e.target === other.id &&
+        e.causes.includes(wound.event),
+    )
+  )
+    return undefined;
+  return wound.event;
+}
+
 export function emotionalCeiling(b: Being): number {
   return Math.min(
     100,
@@ -82,6 +126,7 @@ export function rememberLoss(
   b.person.grief.push({ event, about: dead.id, until: s.tick + DAY_TICKS * 6 });
   b.mood = bound(b.mood - 20);
   record(s, 'mourning', b, dead, 'loss', [event]);
+  learn(s, b, 15, event);
   constrainMood(b);
 }
 export function personalIntention(s: GenesisState, b: Being, others: Being[]): Intention | null {
@@ -90,12 +135,18 @@ export function personalIntention(s: GenesisState, b: Being, others: Being[]): I
   const ready = s.tick - b.lastSocial >= 180;
   // A loved one can outweigh self-interest, at real cost, but not when death is imminent.
   if (ready && tied && tied.hunger >= 75 && b.food > 0 && b.hunger < 75 && b.energy > 25) {
+    const r = b.relationships.find((r) => r.other === tied.id);
+    const costly = b.food === 1 && b.hunger >= 48;
+    const trust = (r?.affection ?? 0) + (r?.trust ?? 0) * 0.4 - (r?.resentment ?? 0);
+    const guarded = costly && trust - b.person.guard * 0.55 - b.hunger * 0.45 < 10;
+    if (guarded && person.lastDilemma >= 0 && s.tick - person.lastDilemma < DAY_TICKS * 3)
+      return null;
     return {
-      kind: 'share',
+      kind: guarded ? 'refuse' : 'share',
       target: tied.id,
       point: { x: tied.x, y: tied.y },
       remaining: 40,
-      reason: b.food === 1 && b.hunger >= 48 ? 'sacrifice' : 'promise',
+      reason: guarded ? 'protect-self' : costly ? 'sacrifice' : 'promise',
     };
   }
   if (ready && tied && tied.mood < 45 && b.hunger < 50 && b.energy > 40)
@@ -156,7 +207,16 @@ export function meaningfulMemories(s: GenesisState, b: Being, limit = 8) {
       e,
       score:
         (scores.get(e.id) ?? 0) +
-        (['death', 'birth', 'mourning', 'commitment', 'sacrifice'].includes(e.kind)
+        ([
+          'death',
+          'birth',
+          'mourning',
+          'commitment',
+          'sacrifice',
+          'refusal',
+          'reconciliation',
+          'change',
+        ].includes(e.kind)
           ? 80
           : ['faith', 'migration', 'conversion', 'bond', 'construction'].includes(e.kind)
             ? 45
