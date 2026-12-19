@@ -39,6 +39,7 @@ export interface Economy {
   sites: ResourceSite[];
   nextBuildingId: number;
   nextSiteId: number;
+  harvestScale?: number;
 }
 const FOOD_SITES = [
   { x: 275, y: 240 },
@@ -58,15 +59,17 @@ const PROJECTS = [
   { kind: 'hall', wood: 22, labor: 18, x: -55, y: -60 },
 ] as const;
 
-export function newEconomy(): Economy {
+export function newEconomy(founders = 16): Economy {
+  const harvestScale = founders >= 12 ? 1 : Math.max(0.6, founders / 16);
   return {
+    harvestScale,
     villages: [
       {
         id: 1,
         name: 'El Claro',
         x: 480,
         y: 320,
-        food: 18,
+        food: Math.ceil(18 * harvestScale),
         wood: 0,
         founded: 0,
         abandoned: null,
@@ -92,8 +95,8 @@ export function newEconomy(): Economy {
         ...p,
         id: i + 1,
         kind: 'food' as const,
-        amount: 22,
-        capacity: 22,
+        amount: Math.ceil(22 * harvestScale),
+        capacity: Math.ceil(22 * harvestScale),
       })),
       ...WOOD_SITES.map((p, i) => ({
         ...p,
@@ -242,8 +245,8 @@ export function completeWork(state: GenesisState, b: Being, i: Intention): boole
             kind: 'food',
             x: p.x,
             y: p.y,
-            capacity: 42,
-            amount: 18,
+            capacity: Math.ceil(42 * (state.economy.harvestScale ?? 1)),
+            amount: Math.ceil(18 * (state.economy.harvestScale ?? 1)),
             building: p.id,
           });
       }
@@ -295,23 +298,24 @@ export function advanceEconomy(state: GenesisState): void {
             ? 2
             : 4
           : 0;
+      const natural =
+        site.kind === 'wood'
+          ? 2
+          : winter
+            ? site.building
+              ? dry
+                ? 1
+                : 3
+              : 0
+            : site.building
+              ? dry
+                ? 4
+                : 15
+              : 5;
+      const yieldScale = site.kind === 'food' ? (state.economy.harvestScale ?? 1) : 1;
       site.amount = Math.min(
         site.capacity,
-        site.amount +
-          technology +
-          (site.kind === 'wood'
-            ? 2
-            : winter
-              ? site.building
-                ? dry
-                  ? 1
-                  : 3
-                : 0
-              : site.building
-                ? dry
-                  ? 4
-                  : 15
-                : 5),
+        site.amount + technology + Math.round(natural * yieldScale),
       );
     }
   }
