@@ -44,6 +44,14 @@ export function rationEligibility(s: GenesisState, b: Being): RationEligibility 
   return result('Apartar una ración: quedarán ' + (reserves - 1) + ' para la comunidad.', true);
 }
 
+/** Read-only options; use the same rule for alerts, choices and commitment. */
+export function rationCandidates(s: GenesisState): Being[] {
+  if (!s.economy.villages.some((v) => v.food > 0)) return [];
+  return s.beings
+    .filter((b) => alive(b) && b.hunger >= 65 && b.food === 0 && rationEligibility(s, b).allowed)
+    .sort((a, b) => a.health - b.health || b.hunger - a.hunger || a.id - b.id);
+}
+
 /** Transfer an existing ration. No new food, forced emotion, healing or guarantee of survival. */
 export function reserveRation(s: GenesisState, id: number): HistoryEvent | undefined {
   const b = s.beings.find((b) => b.id === id);

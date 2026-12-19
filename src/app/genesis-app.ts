@@ -19,7 +19,7 @@ import {
 import { Loop } from './loop.js';
 import { createWorld, loadWorld, saveWorld } from '../sim/genesis/world.js';
 import { stepWorld } from '../sim/genesis/life.js';
-import { rationEligibility, reserveRation } from '../sim/genesis/observer.js';
+import { rationEligibility, reserveRation, rationCandidates } from '../sim/genesis/observer.js';
 import { HABITS, meaningfulMemories, disposition } from '../sim/genesis/personhood.js';
 import {
   eventWeight,
@@ -114,6 +114,9 @@ export class GenesisApp {
   private eventFocus: HistoryEvent | null = null;
   private autoPause = true;
   private seenEvent = 0;
+  private opportunitySeen = false;
+  private opportunityPaused = false;
+  private readonly opportunity = el('section', 'g-intervention g-opportunity');
   private pendingScenes: HistoryEvent[] = [];
   private archiveFilter: 'all' | 'watched' | 'important' = 'important';
   private archiveLimit = 24;
@@ -169,7 +172,14 @@ export class GenesisApp {
       { passive: false },
     );
     this.loop = new Loop({
-      tick: () => stepWorld(this.state),
+      tick: () => {
+        stepWorld(this.state);
+        if (this.observeOpportunity() && this.autoPause) {
+          this.opportunityPaused = true;
+          this.loop.setPaused(true);
+          this.pause.textContent = 'Continuar';
+        }
+      },
       render: () =>
         this.renderer.render(
           this.state,
@@ -188,6 +198,12 @@ export class GenesisApp {
             );
           }
           this.seenEvent = this.state.nextEventId - 1;
+          if (this.opportunityPaused) {
+            this.opportunityPaused = false;
+            this.refresh();
+            this.status.textContent = 'Hay una decisión de racionamiento disponible.';
+            return;
+          }
           if (this.nextScene()) return;
           if (this.state.tick % 30 < ticks) this.refresh();
         }
@@ -245,15 +261,24 @@ export class GenesisApp {
         this.pause.textContent = 'Continuar';
         if (this.nextScene()) return;
         let before = this.state.nextEventId - 1;
+        let rationWindow = false;
         for (let n = 0; n < DAY_TICKS * 3; n++) {
           stepWorld(this.state);
+          rationWindow = this.observeOpportunity();
+          if (rationWindow) {
+            this.pendingScenes = sceneMoments(this.state.history, before, this.favorites, true);
+            break;
+          }
           if (this.state.nextEventId - 1 === before) continue;
           this.pendingScenes = sceneMoments(this.state.history, before, this.favorites, true);
           if (this.pendingScenes.length) break;
           before = this.state.nextEventId - 1;
         }
         this.seenEvent = this.state.nextEventId - 1;
-        if (!this.nextScene()) {
+        if (rationWindow) {
+          this.refresh();
+          this.status.textContent = 'Hay una decisión de racionamiento disponible.';
+        } else if (!this.nextScene()) {
           this.refresh();
           this.status.textContent = 'Tres días de vida cotidiana; ningún hito importante.';
         }
@@ -336,6 +361,7 @@ export class GenesisApp {
     this.aside.append(
       navigation,
       this.watch,
+      this.opportunity,
       this.detail,
       this.storyHeading,
       this.stories,
@@ -377,6 +403,8 @@ export class GenesisApp {
   }
   private resetObservation(): void {
     this.pendingScenes = [];
+    this.opportunitySeen = false;
+    this.opportunityPaused = false;
     this.selectedEvent = null;
     this.selectedThread = null;
     this.eventFocus = null;
@@ -385,6 +413,45 @@ export class GenesisApp {
     this.archiveFilter = 'important';
     this.archiveLimit = 24;
     this.lastCast = '';
+  }
+  /** A pause belongs to an opportunity window, not each tick or candidate. */
+  private observeOpportunity(): boolean {
+    const available = rationCandidates(this.state).length > 0;
+    const opened = available && !this.opportunitySeen;
+    this.opportunitySeen = available;
+    return opened;
+  }
+  private renderOpportunity(): void {
+    const candidates = rationCandidates(this.state);
+    this.opportunity.replaceChildren();
+    this.opportunity.hidden = candidates.length === 0;
+    if (!candidates.length) return;
+    this.opportunity.append(
+      el('h3', '', 'Una ración, una decisión'),
+      el(
+        'p',
+        'g-muted',
+        'Una vez cada seis días. Sale de las reservas comunes y no garantiza que sobreviva.',
+      ),
+    );
+    for (const person of candidates) {
+      const option = rationEligibility(this.state, person);
+      this.opportunity.append(
+        this.button(
+          person.name +
+            ' · Salud ' +
+            Math.round(person.health) +
+            ' · ' +
+            option.reserves +
+            ' raciones en reserva',
+          () => {
+            this.loop.setPaused(true);
+            this.pause.textContent = 'Continuar';
+            this.select(person.id);
+          },
+        ),
+      );
+    }
   }
   private changeLens(lens: typeof this.lens): void {
     this.lens = lens;
@@ -516,6 +583,7 @@ export class GenesisApp {
         ),
       );
     }
+    this.renderOpportunity();
     this.watch.replaceChildren();
     if (this.favorites.size) {
       this.watch.append(el('h3', '', 'En seguimiento'));
@@ -914,36 +982,7 @@ export class GenesisApp {
         ),
       );
     const threads = rankedThreads(this.state, this.favorites);
-    const candidates = living
-      .filter((b) => b.hunger >= 65 && b.food === 0 && rationEligibility(this.state, b).allowed)
-      .sort((a, b) => a.health - b.health || b.hunger - a.hunger || a.id - b.id);
-    const opportunity = el('section', 'g-intervention');
-    if (candidates.length) {
-      opportunity.append(
-        el('h3', '', 'Una ración, una decisión'),
-        el(
-          'p',
-          'g-muted',
-          'Puedes intervenir una vez cada seis días. La ración saldrá del fondo común.',
-        ),
-      );
-      for (const person of candidates) {
-        const option = rationEligibility(this.state, person);
-        opportunity.append(
-          this.button(
-            person.name +
-              ' · Salud ' +
-              Math.round(person.health) +
-              ' · ' +
-              option.reserves +
-              ' raciones en reserva',
-            () => this.select(person.id),
-          ),
-        );
-      }
-    }
     this.stories.replaceChildren(
-      ...(candidates.length ? [opportunity] : []),
       ...threads.map((t) => {
         const panel = el('article', 'g-thread');
         const names = this.state.beings

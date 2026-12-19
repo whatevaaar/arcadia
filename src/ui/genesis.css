@@ -656,3 +656,10 @@ body {
   color: #201d19;
   background: #e8c68e;
 }
+
+.g-opportunity[hidden] {
+  display: none;
+}
+.g-opportunity {
+  margin: 6px 0 12px;
+}

@@ -100,7 +100,7 @@ export class Loop {
       this.hooks.render(this.lastAlpha);
     } else {
       const step = accumulate(this.accumulatorMs, elapsed, this.speed);
-      for (let i = 0; i < step.ticks; i++) {
+      for (let i = 0; i < step.ticks && !this.paused; i++) {
         this.hooks.tick();
         ticksRun++;
       }
