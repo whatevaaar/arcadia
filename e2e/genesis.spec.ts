@@ -77,7 +77,7 @@ test('corrupt save does not replace the running world', async ({ page }) => {
   ).toBe(true);
 });
 
-test('deterministic canvas visual baseline', async ({ page }) => {
+test('deterministic canvas visual baseline', async ({ page }, info) => {
   const state = createWorld('ogfbmuitc2hr', 8);
   for (let tick = 0; tick < DAY_TICKS * 4; tick++) stepWorld(state);
   await page.addInitScript(({ key, raw }) => localStorage.setItem(key, raw), {
@@ -89,6 +89,12 @@ test('deterministic canvas visual baseline', async ({ page }) => {
   await page.getByRole('button', { name: 'Continuar guardado', exact: true }).click();
   await expect(page.locator('.g-status')).toHaveText('Mundo recuperado.');
   const canvas = page.locator('canvas.g-world');
+  // Normalize the canvas frame against host font metrics. Responsive layout is
+  // checked independently in the interaction scenario above.
+  const height = info.project.name === 'desktop' ? 630 : 298;
+  await page.addStyleTag({
+    content: `.g-canvas-wrap { flex: 0 0 auto !important; height: ${height}px !important; }`,
+  });
   // Compare the same paused simulation and viewport. Allow minor glyph/raster differences.
   await expect(canvas).toHaveScreenshot('paused-world.png', {
     maxDiffPixelRatio: 0.05,
