@@ -244,13 +244,21 @@ export function drawBeing(
 }
 export type Landscape = 'spring' | 'summer' | 'autumn' | 'winter' | 'dry' | 'frost';
 export function landscape(s: GenesisState): Landscape {
-  return frostActive(s) ? 'frost' : drySeason(s) ? 'dry' : season(s.tick);
+  const current = season(s.tick);
+  // A failed harvest does not turn winter into a second autumn.
+  return frostActive(s)
+    ? 'frost'
+    : current === 'winter'
+      ? 'winter'
+      : drySeason(s)
+        ? 'dry'
+        : current;
 }
 const LAND: Record<Landscape, readonly string[]> = {
   spring: ['#73885c', '#7f9364', '#8b9c70', '#496a54', '#b5c48a', '#e6d5a1'],
   summer: ['#788b56', '#84965e', '#93a16a', '#4d7147', '#aab87c', '#eed39a'],
   autumn: ['#918055', '#a59160', '#beaa70', '#91623f', '#d1b97b', '#ebbd75'],
-  winter: ['#a3b5ad', '#bdc8ba', '#d7dfce', '#516d68', '#e9ead9', '#ffffff'],
+  winter: ['#b9c7ce', '#cbd7dc', '#e4ebea', '#425f65', '#f2f5ef', '#ffffff'],
   dry: ['#a5855d', '#ba9968', '#c8ae7e', '#795d40', '#d2b887', '#6a6647'],
   frost: ['#899e8e', '#9eada0', '#bbbfae', '#5a7364', '#d0d4c3', '#e4e5cf'],
 };
@@ -322,7 +330,7 @@ export function paintBuilding(
   s: GenesisState,
   v: Village,
   b: Building,
-  style?: { roof: string; trim: string; crisis: boolean; abandoned: boolean },
+  style?: { roof: string; trim: string; crisis: boolean; abandoned: boolean; recovering?: boolean },
 ): void {
   const x = b.x,
     y = b.y,
@@ -348,9 +356,9 @@ export function paintBuilding(
     return;
   }
   if (deserted) p(-30, 19, 60, 3, '#746d61');
-  const roof = style?.roof;
-  const trim = style?.trim;
-  const windowColor = deserted || style?.crisis ? '#6c6a62' : '#ebc77e';
+  const roof = style?.recovering ? '#77776c' : style?.roof;
+  const trim = style?.recovering ? '#a4a18d' : style?.trim;
+  const windowColor = deserted || style?.crisis || style?.recovering ? '#6c6a62' : '#ebc77e';
   if (b.kind === 'hearth') {
     p(-17, -5, 34, 16, '#6d6557');
     p(-13, -9, 26, 20, '#b4a68b');
@@ -404,6 +412,10 @@ export function paintBuilding(
     p(-10, -32, 20, 4, winter ? '#f2f0d9' : '#d5c28a');
     p(-6, 2, 12, 16, '#564437');
     p(-19, 0, 8, 8, windowColor);
+    if (style?.recovering) {
+      p(-20, 2, 10, 2, '#a38b69');
+      p(-20, 6, 10, 2, '#a38b69');
+    }
     p(12, 0, 8, 8, deserted || style?.crisis ? '#6c6a62' : '#7b9a98');
     return;
   }

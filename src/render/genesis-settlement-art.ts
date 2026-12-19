@@ -1,7 +1,7 @@
 import { alive, distanceSquared } from '../sim/genesis/model.js';
 import type { GenesisState, Point } from '../sim/genesis/model.js';
 import type { Village } from '../sim/genesis/economy.js';
-import { policyOf, recentVillageLosses } from '../sim/genesis/society.js';
+import { policyOf, recentVillageLosses, catastropheUnrecovered } from '../sim/genesis/society.js';
 import { px } from './genesis-art.js';
 
 const STYLES = {
@@ -19,6 +19,7 @@ export function settlementLook(s: GenesisState, v: Village) {
   const starving = residents.filter((b) => b.hunger >= 72).length;
   const crisis =
     residents.length > 0 && (food < residents.length || starving > residents.length / 3);
+  const recovering = residents.length === 1 || catastropheUnrecovered(s, v, residents.length);
   return {
     ...STYLES[policyOf(v)],
     policy: policyOf(v),
@@ -26,6 +27,7 @@ export function settlementLook(s: GenesisState, v: Village) {
     dead,
     mourning: recentVillageLosses(s, v) > 0,
     crisis,
+    recovering,
     abandoned: residents.length === 0 || v.abandoned !== null,
     population: residents.length,
     food,
@@ -43,7 +45,8 @@ export function paintSettlementGround(
   const p = (x: number, y: number, w: number, h: number, color: string) =>
     px(c, v.x + x, v.y + y, w, h, color);
   const extent = look.paved ? 111 : look.completed >= 2 ? 75 : 36;
-  const ground = look.abandoned ? '#69675b77' : look.crisis ? '#8c674b88' : look.ground;
+  const ground =
+    look.abandoned || look.recovering ? '#77726288' : look.crisis ? '#8c674b88' : look.ground;
   p(-extent, -extent * 0.66, extent * 2, extent * 1.45, ground);
   p(-extent - 7, -extent * 0.44, extent * 2 + 14, extent, ground);
   if (look.paved) {
@@ -64,6 +67,15 @@ export function paintSettlementGround(
   for (const b of v.buildings) {
     if (b.status !== 'complete' || b.kind === 'hearth' || b.kind === 'farm') continue;
     px(c, b.x - 31, b.y + 18, 62, 7, look.crisis ? '#947b66' : look.path);
+  }
+  if (look.recovering && !look.abandoned) {
+    // Neglected square: non-resource tufts, chipped paving and boarded spaces.
+    for (let i = 0; i < 12; i++) {
+      const x = -extent + 8 + ((i * 29 + v.id * 7) % Math.max(12, extent * 2 - 16));
+      const y = 38 + (i % 4) * 8;
+      p(x, y, 3, 9, '#657055');
+      p(x - 3, y + 4, 8, 3, '#88906b');
+    }
   }
   if (look.mourning && !look.abandoned) {
     // Low black pennants and memorial candles mark a lived loss, not generic poverty.
