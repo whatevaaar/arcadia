@@ -8,11 +8,14 @@
 #     simulation is still caught within a day.
 name: CI
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, 'arcadia/tech-**']
   schedule:
     # Nightly at 05:00 UTC — run the heavy regression suite off the critical path.
     - cron: '0 5 * * *'
@@ -46,8 +49,18 @@ jobs:
       - name: TypeScript (tsc --noEmit)
         run: npm run typecheck
 
-      - name: Vitest (FAST suite)
-        run: npm run test:fast
+      - name: Verify suite partition
+        run: npm run test:partition
+
+      - name: Vitest (FAST suite and coverage)
+        run: npm run test:coverage
+
+      - name: Upload coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/
+          if-no-files-found: error
 
       - name: Production build
         run: npm run build
@@ -74,3 +87,33 @@ jobs:
 
       - name: Vitest (SLOW suite)
         run: npm run test:slow
+
+  sonar:
+    name: Sonar Quality Gate
+    if: github.event_name != 'schedule'
+    needs: fast-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+      SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Require Sonar configuration
+        run: |
+          test -n "$SONAR_TOKEN" || { echo "::error::Missing SONAR_TOKEN secret"; exit 1; }
+          test -n "$SONAR_PROJECT_KEY" || { echo "::error::Missing SONAR_PROJECT_KEY variable"; exit 1; }
+          test -n "$SONAR_ORGANIZATION" || { echo "::error::Missing SONAR_ORGANIZATION variable"; exit 1; }
+      - uses: actions/download-artifact@v4
+        with:
+          name: coverage
+          path: coverage
+      - name: Scan and wait for required quality gate
+        uses: SonarSource/sonarqube-scan-action@v7
+        with:
+          args: >-
+            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
+            -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}

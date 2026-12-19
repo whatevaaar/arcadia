@@ -23,5 +23,25 @@ export default defineConfig({
     // either suite — see tests/suite-split.ts.
     exclude: ['**/node_modules/**', '**/dist/**', '**/.vite/**', '**/zzz-*.test.ts'],
     reporters: 'default',
+    coverage: {
+      provider: 'v8',
+      all: true,
+      include: [
+        'src/sim/genesis/**/*.ts',
+        'src/app/{genesis-app,loop,observation,seed}.ts',
+        'src/render/genesis-*.ts',
+        'src/ui/genesis-strings.ts',
+        'src/engine/{hash,prng,sim-math,time}.ts',
+        'src/main.ts',
+      ],
+      reporter: ['text', 'json-summary', 'lcov'],
+      thresholds: {
+        lines: 83,
+        statements: 83,
+        branches: 90,
+        functions: 88,
+        'src/sim/genesis/**': { lines: 85, branches: 80 },
+      },
+    },
   },
 });
