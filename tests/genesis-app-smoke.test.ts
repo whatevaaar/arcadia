@@ -2,6 +2,7 @@
 // handlers without a browser dependency. Layout remains a browser playtest.
 import { afterEach, expect, it, vi } from 'vitest';
 import { GenesisApp } from '../src/app/genesis-app.js';
+import { createWorld, saveWorld, loadWorld } from '../src/sim/genesis/world.js';
 class NodeDouble {
   children: NodeDouble[] = [];
   className = '';
@@ -49,21 +50,29 @@ class NodeDouble {
   }
 }
 afterEach(() => vi.unstubAllGlobals());
-it('opens a single eight-founder world, pins a life, inspects an important moment and preserves watch state', () => {
+
+/** Shared, isolated browser harness; optionally seed a checkpoint before boot. */
+function boot(seed: string, checkpoint?: string) {
   const root = new NodeDouble();
   const storage = new Map<string, string>();
+  if (checkpoint !== undefined) storage.set('arcadia-genesis-checkpoint-v2', checkpoint);
   vi.stubGlobal('document', { createElement: () => new NodeDouble() });
   vi.stubGlobal('location', {
     origin: 'https://example.test',
     pathname: '/',
-    href: 'https://example.test/?seed=observer',
+    href: 'https://example.test/?seed=' + seed,
   });
   vi.stubGlobal('history', { replaceState: () => undefined });
   vi.stubGlobal('localStorage', {
     setItem: (k: string, v: string) => storage.set(k, v),
     getItem: (k: string) => storage.get(k) ?? null,
   });
-  new GenesisApp(root as unknown as HTMLElement, 'ogfbmuitc2hr');
+  new GenesisApp(root as unknown as HTMLElement, seed);
+  return { root, storage };
+}
+
+it('opens a single eight-founder world, pins a life, inspects an important moment and preserves watch state', () => {
+  const { root } = boot('ogfbmuitc2hr');
   expect(root.byClass('g-cast').children).toHaveLength(8);
   expect(root.all().some((n) => n.textContent === 'Clásico')).toBe(false);
   root
@@ -96,26 +105,11 @@ it('opens a single eight-founder world, pins a life, inspects an important momen
   ).toBe(true);
 });
 
-it('exposes the cost of a scarce ration and commits the observer choice only once', async () => {
-  const { createWorld, saveWorld, loadWorld } = await import('../src/sim/genesis/world.js');
-  const root = new NodeDouble();
-  const storage = new Map<string, string>();
+it('exposes the cost of a scarce ration and commits the observer choice only once', () => {
   const world = createWorld('intervention-ui', 8);
   world.economy.villages[0]!.food = 1;
   Object.assign(world.beings[0]!, { hunger: 90, food: 0 });
-  storage.set('arcadia-genesis-checkpoint-v2', saveWorld(world));
-  vi.stubGlobal('document', { createElement: () => new NodeDouble() });
-  vi.stubGlobal('location', {
-    origin: 'https://example.test',
-    pathname: '/',
-    href: 'https://example.test/?seed=intervention-ui',
-  });
-  vi.stubGlobal('history', { replaceState: () => undefined });
-  vi.stubGlobal('localStorage', {
-    setItem: (k: string, v: string) => storage.set(k, v),
-    getItem: (k: string) => storage.get(k) ?? null,
-  });
-  new GenesisApp(root as unknown as HTMLElement, 'intervention-ui');
+  const { root, storage } = boot('intervention-ui', saveWorld(world));
   root.find('Continuar guardado').click();
   expect(root.find('Apartar una ración: quedarán 0 para la comunidad.')).toBeDefined();
   root.find('Apartar 1 ración para Numa').click();
