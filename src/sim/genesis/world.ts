@@ -1,3 +1,4 @@
+import { validateCheckpointValues } from './checkpoint-validation.js';
 import { makePersonhood, rememberLoss } from './personhood.js';
 import { Rng } from '../../engine/prng.js';
 import { Hasher } from '../../engine/hash.js';
@@ -349,5 +350,6 @@ export function loadWorld(raw: string): GenesisState {
     )
   )
     throw new Error('Invalid economic or institutional references');
+  validateCheckpointValues(state);
   return state;
 }

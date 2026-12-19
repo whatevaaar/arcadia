@@ -75,3 +75,16 @@ describe('arcadia/no-ambient-nondeterminism', () => {
     expect(result.errorCount).toBe(0);
   });
 });
+
+it.each([
+  'Math["random"]()',
+  'globalThis.Math.random()',
+  'const { random } = Math; random()',
+  'const { sin: wave } = Math; wave(1)',
+  'globalThis["Math"]["sin"](1)',
+  'new globalThis.Date()',
+  'globalThis.performance["now"]()',
+])('rejects ambient access: %s', async (source) => {
+  const [result] = await makeLinter().lintText(source, { filePath: 'probe.ts' });
+  expect(result?.errorCount).toBeGreaterThan(0);
+});
