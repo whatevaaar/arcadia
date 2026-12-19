@@ -118,6 +118,7 @@ export class GenesisApp {
   private lens: 'person' | 'stories' | 'archive' | 'event' = 'person';
   private selectedEvent: number | null = null;
   private selectedThread: number | null = null;
+  private trackedThread: number | null = null;
   private eventFocus: HistoryEvent | null = null;
   private autoPause = true;
   private seenEvent = 0;
@@ -130,6 +131,7 @@ export class GenesisApp {
   private readonly tabs = new Map<string, HTMLButtonElement>();
   private readonly hud = el('div', 'g-hud');
   private readonly watch = el('section', 'g-watch');
+  private readonly stakes = el('section', 'g-stakes');
   private readonly eventDetail = el('section', 'g-event-detail');
   private readonly aside = el('aside', 'g-aside');
   private readonly storyHeading = el('h2', 'g-section-title', 'Historias');
@@ -201,7 +203,7 @@ export class GenesisApp {
         if (ticks > 0) {
           if (this.autoPause) {
             this.pendingScenes.push(
-              ...sceneMoments(this.state.history, this.seenEvent, this.favorites),
+              ...sceneMoments(this.state.history, this.seenEvent, this.storyWatch()),
             );
           }
           this.seenEvent = this.state.nextEventId - 1;
@@ -273,11 +275,11 @@ export class GenesisApp {
           stepWorld(this.state);
           rationWindow = this.observeOpportunity();
           if (rationWindow) {
-            this.pendingScenes = sceneMoments(this.state.history, before, this.favorites, true);
+            this.pendingScenes = sceneMoments(this.state.history, before, this.storyWatch(), true);
             break;
           }
           if (this.state.nextEventId - 1 === before) continue;
-          this.pendingScenes = sceneMoments(this.state.history, before, this.favorites, true);
+          this.pendingScenes = sceneMoments(this.state.history, before, this.storyWatch(), true);
           if (this.pendingScenes.length) break;
           before = this.state.nextEventId - 1;
         }
@@ -294,6 +296,7 @@ export class GenesisApp {
         try {
           localStorage.setItem(SAVE_KEY, saveWorld(this.state));
           localStorage.setItem(SAVE_KEY + '-watch', JSON.stringify([...this.favorites]));
+          localStorage.setItem(SAVE_KEY + '-thread', String(this.trackedThread ?? ''));
           this.status.textContent = 'Mundo guardado.';
         } catch {
           this.status.textContent = 'No se pudo guardar.';
@@ -321,6 +324,9 @@ export class GenesisApp {
             /* Observer preferences cannot invalidate a valid checkpoint. */
           }
           this.resetObservation();
+          const tracked = Number(localStorage.getItem(SAVE_KEY + '-thread'));
+          if (this.state.director.threads.some((t) => t.id === tracked))
+            this.trackedThread = tracked;
           this.follow = false;
           this.refresh();
           this.status.textContent = 'Mundo recuperado.';
@@ -369,6 +375,7 @@ export class GenesisApp {
       navigation,
       this.watch,
       this.opportunity,
+      this.stakes,
       this.detail,
       this.storyHeading,
       this.stories,
@@ -414,6 +421,7 @@ export class GenesisApp {
     this.opportunityPaused = false;
     this.selectedEvent = null;
     this.selectedThread = null;
+    this.trackedThread = null;
     this.eventFocus = null;
     this.seenEvent = this.state.nextEventId - 1;
     this.changeLens('person');
@@ -459,6 +467,47 @@ export class GenesisApp {
         ),
       );
     }
+  }
+  private storyWatch(): Set<BeingId> {
+    const watched = new Set(this.favorites);
+    const story = this.state.director.threads.find((t) => t.id === this.trackedThread);
+    if (story) {
+      watched.add(story.actor);
+      if (story.target !== null) watched.add(story.target);
+    }
+    return watched;
+  }
+  private renderStakes(): void {
+    const selected = this.state.director.threads.find((t) => t.id === this.trackedThread);
+    const story =
+      selected ?? rankedThreads(this.state, this.favorites, 8).find((t) => threadQuestion(t));
+    this.stakes.replaceChildren();
+    this.stakes.hidden = !story;
+    if (!story) return;
+    const cast = this.state.beings.filter((b) => b.id === story.actor || b.id === story.target);
+    this.stakes.append(
+      el('h3', '', selected ? 'Historia en seguimiento' : 'Una historia por descubrir'),
+      el('p', 'g-stakes-names', cast.map((b) => b.name + (alive(b) ? '' : ' †')).join(' y ')),
+    );
+    const question = threadQuestion(story);
+    if (question) this.stakes.append(el('p', 'g-action', question));
+    const last = threadHighlights(this.state, story).at(-1);
+    if (last)
+      this.stakes.append(this.button(eventText(this.state, last), () => this.inspectEvent(last)));
+    this.stakes.append(
+      this.button(selected ? 'Dejar de seguir historia' : 'Seguir esta historia', () => {
+        this.trackedThread = selected ? null : story.id;
+        this.refresh();
+      }),
+    );
+    if (selected)
+      this.stakes.append(
+        this.button('Abrir historia', () => {
+          this.selectedThread = selected.id;
+          this.changeLens('stories');
+          this.refresh();
+        }),
+      );
   }
   private changeLens(lens: typeof this.lens): void {
     this.lens = lens;
@@ -591,6 +640,7 @@ export class GenesisApp {
       );
     }
     this.renderOpportunity();
+    this.renderStakes();
     this.watch.replaceChildren();
     if (this.favorites.size) {
       this.watch.append(el('h3', '', 'En seguimiento'));
@@ -1001,7 +1051,9 @@ export class GenesisApp {
           `Día ${1 + Math.floor(snapshot.tick / DAY_TICKS)}: ${snapshot.villages.map((v) => v.name + ' · ' + v.population + ' hab. · ' + v.food + ' comida · ' + v.buildings.filter((b) => b.endsWith('complete')).length + ' obras').join(' / ')}`,
         ),
       );
-    const threads = rankedThreads(this.state, this.favorites);
+    const threads = rankedThreads(this.state, this.storyWatch());
+    const tracked = this.state.director.threads.find((t) => t.id === this.trackedThread);
+    if (tracked && !threads.some((t) => t.id === tracked.id)) threads.unshift(tracked);
     this.stories.replaceChildren(
       ...threads.map((t) => {
         const panel = el('article', 'g-thread');
