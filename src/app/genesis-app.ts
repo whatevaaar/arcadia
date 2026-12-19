@@ -54,7 +54,7 @@ function portrait(b: Being): HTMLCanvasElement {
   canvas.width = 48;
   canvas.height = 48;
   const ctx = canvas.getContext('2d');
-  if (ctx) drawPortrait(ctx, b, 0, 0, 2);
+  if (ctx) drawPortrait(ctx, b, 2, 4, 1.8);
   return canvas;
 }
 

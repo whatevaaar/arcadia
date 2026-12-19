@@ -200,6 +200,12 @@ export class GenesisRenderer {
       pix(c, b.x - 2, b.y - 3, 4, 2, '#7b7569');
     }
     const labels: { x: number; y: number; w: number }[] = [];
+    if (subject) {
+      const pos = this.positions.get(subject.id) ?? subject;
+      c.font = 'bold 12px system-ui';
+      const w = c.measureText(subject.name).width + 8;
+      labels.push({ x: pos.x - w / 2, y: pos.y + 18, w });
+    }
     for (const b of [...state.beings]
       .filter(alive)
       .sort(
@@ -224,7 +230,11 @@ export class GenesisRenderer {
         pos.x - 12 * size,
         pos.y - 15 * size,
         size,
-        moving ? Math.floor(state.tick / 6) % 2 : 0,
+        moving || ['play', 'build', 'chop', 'share', 'forage'].includes(b.intention?.kind ?? '')
+          ? Math.floor(state.tick / 6 + b.id) % 3
+          : Math.floor(state.tick / 30 + b.id) % 12 === 0
+            ? 3
+            : 0,
       );
       const creed = faith(state, b)?.creed;
       if (creed)
