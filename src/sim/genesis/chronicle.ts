@@ -2,10 +2,12 @@
 import { alive, DAY_TICKS } from './model.js';
 import type { GenesisState, HistoryEvent, BeingId } from './model.js';
 import type { StoryThread } from './stories.js';
-import { drought } from './stories.js';
+import { drought, springFrost } from './stories.js';
 
 export function eventWeight(e: HistoryEvent): number {
   switch (e.kind) {
+    case 'mourning':
+    case 'sacrifice':
     case 'death':
     case 'schism':
     case 'settled':
@@ -24,6 +26,7 @@ export function eventWeight(e: HistoryEvent): number {
     case 'construction':
     case 'argument':
       return 70;
+    case 'commitment':
     case 'conversion':
     case 'bond':
     case 'taboo':
@@ -85,10 +88,12 @@ export interface VillageRisk {
   food: number;
   status: 'safe' | 'watch' | 'critical' | 'abandoned';
   forecastDays: number | null;
+  hazard: 'helada' | 'sequía' | null;
 }
 export function villageRisks(s: GenesisState): VillageRisk[] {
   const day = Math.floor(s.tick / DAY_TICKS) % 24;
-  const impending = drought(s) && day >= 7 && day < 12 ? 12 - day : null;
+  const frost = s.tick < DAY_TICKS * 4 && day >= 2 && springFrost(s);
+  const impending = frost ? 4 - day : drought(s) && day >= 7 && day < 12 ? 12 - day : null;
   return s.economy.villages.map((v) => {
     const members = s.beings.filter((b) => alive(b) && b.home === v.id);
     const food = v.food + members.reduce((n, b) => n + b.food, 0);
@@ -98,6 +103,7 @@ export function villageRisks(s: GenesisState): VillageRisk[] {
       population: members.length,
       food,
       forecastDays: impending,
+      hazard: impending === null ? null : frost ? 'helada' : 'sequía',
       status:
         members.length === 0
           ? 'abandoned'

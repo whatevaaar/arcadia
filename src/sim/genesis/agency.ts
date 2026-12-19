@@ -1,5 +1,6 @@
 // Individual intentions survive multiple ticks. The action target, duration and
 // reason are authoritative data; the renderer does not invent personality.
+import { personalIntention, personalCompletion, constrainMood } from './personhood.js';
 import { Rng } from '../../engine/prng.js';
 import { sqrt } from '../../engine/sim-math.js';
 import { alive, bound, distanceSquared } from './model.js';
@@ -31,6 +32,8 @@ function nearest(b: Being, candidates: readonly Being[]): Being | undefined {
 export function chooseIntention(state: GenesisState, b: Being): Intention {
   const rng = Rng.fromSeed(`${state.seed}/intention/${state.tick}/${b.id}`);
   const others = state.beings.filter((a) => alive(a) && a.id !== b.id);
+  const personal = personalIntention(state, b, others);
+  if (personal?.reason === 'promise' || personal?.reason === 'sacrifice') return personal;
   if (b.hunger >= 58) return foodIntention(state, b);
   if (b.energy <= 21) return make('rest', b, 130, 'tired');
   const child = nearest(
@@ -75,7 +78,12 @@ export function chooseIntention(state: GenesisState, b: Being): Intention {
     };
     return interest(c) - interest(a) || a.id - c.id;
   })[0];
-  if (ready && friend && (b.social >= 55 || b.goal === 'belong')) {
+  if (
+    ready &&
+    friend &&
+    (b.social >= (b.person.habit === 'company' ? 40 : b.person.habit === 'solitude' ? 75 : 55) ||
+      b.goal === 'belong')
+  ) {
     return make('play', friend, 85, 'lonely', friend);
   }
   if (b.energy < 45) {
@@ -84,6 +92,7 @@ export function chooseIntention(state: GenesisState, b: Being): Intention {
     );
     return make('rest', shelter ?? b, 95, 'tired');
   }
+  if (personal && b.person.habit !== 'craft') return personal;
   const task = b.age >= 12 ? workIntention(state, b) : null;
   if (task) return task;
   return make(
@@ -99,6 +108,7 @@ export function chooseIntention(state: GenesisState, b: Being): Intention {
 
 export function completeIntention(state: GenesisState, b: Being, intent: Intention): void {
   const target = state.beings.find((a) => a.id === intent.target && alive(a));
+  personalCompletion(state, b, intent);
   if (intent.kind === 'rest') {
     b.energy = bound(b.energy + 42);
     b.mood = bound(b.mood + 3);
@@ -130,6 +140,8 @@ export function completeIntention(state: GenesisState, b: Being, intent: Intenti
     back = relationship(target, b.id);
   const context = [...new Set([...latestEvent(state, b.id), ...latestEvent(state, target.id)])];
   if (intent.kind === 'share' && b.food > 0 && target.hunger > 35) {
+    const costly =
+      b.food === 1 && b.hunger >= 48 && (intent.reason === 'sacrifice' || intent.reason === 'oath');
     b.food--;
     target.hunger = bound(target.hunger - 40);
     b.mood = bound(b.mood + 7);
@@ -138,6 +150,16 @@ export function completeIntention(state: GenesisState, b: Being, intent: Intenti
     back.trust = bound(back.trust + 25);
     if (b.goal === 'provide') b.goalProgress = bound(b.goalProgress + 12);
     const e = record(state, 'help', b, target, 'food', relevantHungerCause(state, target), context);
+    if (costly && state.tick - b.person.lastDilemma >= 600) {
+      const choice = record(state, 'sacrifice', b, target, 'food', [
+        e.id,
+        ...(b.person.promise !== null && b.person.attachment === target.id
+          ? [b.person.promise]
+          : []),
+      ]);
+      b.person.lastDilemma = state.tick;
+      target.memories.push({ event: choice.id, about: b.id, feeling: 55 });
+    }
     target.memories.push({ event: e.id, about: b.id, feeling: 35 });
     b.memories.push({ event: e.id, about: target.id, feeling: 12 });
   } else if (intent.kind === 'comfort') {
@@ -183,6 +205,8 @@ export function completeIntention(state: GenesisState, b: Being, intent: Intenti
       if (b.goal === 'belong') b.goalProgress = bound(b.goalProgress + 7);
     }
   }
+  constrainMood(b);
+  constrainMood(target);
   b.social = bound(b.social - 36);
   target.social = bound(target.social - 20);
 }

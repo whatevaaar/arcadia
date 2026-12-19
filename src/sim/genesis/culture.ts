@@ -210,7 +210,10 @@ export function advanceCulture(s: GenesisState): void {
       e.detail === 'food' &&
       a &&
       s.tick > DAY_TICKS * 2 &&
-      a.trait === 'kind'
+      a.trait === 'kind' &&
+      s.history.filter(
+        (h) => h.kind === 'help' && h.detail === 'food' && h.actor === a.id && h.tick < e.tick,
+      ).length >= 1
     )
       foundInstitution(s, a, 'open-hand', e);
     if (e.kind === 'construction' && e.detail === 'granary' && a)

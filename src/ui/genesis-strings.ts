@@ -48,6 +48,10 @@ const REASONS: Record<string, string> = {
   migrate: 'Busca un nuevo hogar',
   trade: 'Cumple un acuerdo entre aldeas',
   child: 'Cuida a su descendiente',
+  promise: 'Cumple una promesa personal',
+  sacrifice: 'Entrega su última ración a alguien querido',
+  grief: 'Busca el lugar de alguien que perdió',
+  refuge: 'Vuelve a su rincón predilecto',
 };
 export function reasonLabel(reason: string): string {
   return REASONS[reason] ?? 'Sigue su instinto';
@@ -58,6 +62,12 @@ export function eventText(s: GenesisState, e: HistoryEvent): string {
   switch (e.kind) {
     case 'birth':
       return e.detail === 'founder' ? `${a} llegó al prado.` : `Nació ${a}.`;
+    case 'commitment':
+      return `${a} decidió no dejar a ${b} a su suerte.`;
+    case 'mourning':
+      return `${a} empezó a guardar duelo por ${b}.`;
+    case 'sacrifice':
+      return `${a} entregó su última ración a ${b}, aun teniendo hambre.`;
     case 'death':
       return e.detail === 'starvation'
         ? `${a} murió de hambre.`
@@ -79,7 +89,9 @@ export function eventText(s: GenesisState, e: HistoryEvent): string {
     case 'construction':
       return `${a} terminó de construir: ${BUILDING[e.detail] ?? e.detail}.`;
     case 'forecast':
-      return 'Se acerca una estación seca: peligran las reservas.';
+      return e.detail === 'frost'
+        ? 'Se acerca una helada: las bayas dejarán de crecer durante cuatro días.'
+        : 'Se acerca una estación seca: peligran las reservas.';
     case 'pressure':
       return `${a} tiene hambre y no encuentra reservas.`;
     case 'recovery':

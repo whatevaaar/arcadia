@@ -1,3 +1,4 @@
+import { makePersonhood, rememberLoss } from './personhood.js';
 import { Rng } from '../../engine/prng.js';
 import { Hasher } from '../../engine/hash.js';
 import { GENESIS_VERSION, alive, bound, distanceSquared } from './model.js';
@@ -81,6 +82,7 @@ export function birth(state: GenesisState, point: Point, parents: readonly Being
     parents: [...parents],
     trait: parent && rng.nextFloat() < 0.4 ? parent.trait : rng.pick(TRAITS),
     goal: rng.pick(GOALS),
+    person: makePersonhood(state.seed, id, point),
     goalProgress: 0,
     appearance: parent && rng.nextFloat() < 0.7 ? parent.appearance : rng.nextInt(0, 4),
     hue: parent && rng.nextFloat() < 0.7 ? parent.hue : rng.nextInt(0, 8),
@@ -169,6 +171,7 @@ export function die(state: GenesisState, being: Being, cause: Cause): void {
         feeling: -Math.round(bond.affection / 2),
       });
       survivor.mood = bound(survivor.mood - bond.affection / 3);
+      rememberLoss(state, survivor, being, event.id, bond.affection);
     }
   }
 }
@@ -256,6 +259,7 @@ export function loadWorld(raw: string): GenesisState {
   state.culture ??= newCulture();
   state.civilization ??= newCivilization();
   for (const b of state.beings) {
+    b.person ??= makePersonhood(state.seed, b.id, b);
     b.wood ??= 0;
     b.home ??= 1;
     b.lastRitual ??= 0;
@@ -264,6 +268,13 @@ export function loadWorld(raw: string): GenesisState {
     b.explored ??= [];
     b.social ??= 50;
     b.lastSocial ??= -240;
+    if (
+      (b.person.attachment !== null && !ids.has(b.person.attachment)) ||
+      (b.person.promise !== null && !events.has(b.person.promise)) ||
+      !Array.isArray(b.person.grief) ||
+      b.person.grief.some((g) => !events.has(g.event) || !ids.has(g.about))
+    )
+      throw new Error('Corrupt personal history');
   }
   const validAmount = (n: number) => Number.isFinite(n) && n >= 0;
   if (

@@ -1,3 +1,4 @@
+import { advancePersonhood } from './personhood.js';
 import { latestEvent, record } from './history.js';
 import { alive, DAY_TICKS, bound } from './model.js';
 import type { GenesisState } from './model.js';
@@ -36,6 +37,7 @@ export function stepWorld(state: GenesisState): void {
         if (b.health === 0) die(state, b, 'starvation');
       }
     }
+    if (alive(b)) advancePersonhood(state, b);
     if (b.age >= 110) die(state, b, 'age');
   }
   advanceStories(state);
