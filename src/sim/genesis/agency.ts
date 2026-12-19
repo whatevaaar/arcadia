@@ -5,6 +5,7 @@ import { sqrt } from '../../engine/sim-math.js';
 import { alive, bound, distanceSquared } from './model.js';
 import type { Action, Being, GenesisState, Intention, Point } from './model.js';
 import { relationship, WORLD_SIZE } from './world.js';
+import { culturalIntention, performRitual } from './culture.js';
 import { relevantHungerCause } from './stories.js';
 import { latestEvent, record } from './history.js';
 
@@ -31,6 +32,8 @@ export function chooseIntention(state: GenesisState, b: Being): Intention {
   const others = state.beings.filter((a) => alive(a) && a.id !== b.id);
   if (b.hunger >= 58) return foodIntention(state, b);
   if (b.energy <= 21) return make('rest', b, 130, 'tired');
+  const ritual = culturalIntention(state, b);
+  if (ritual) return ritual;
   const ready = state.tick - b.lastSocial >= 180;
   const needy = nearest(
     b,
@@ -90,6 +93,10 @@ export function completeIntention(state: GenesisState, b: Being, intent: Intenti
   if (intent.kind === 'rest') {
     b.energy = bound(b.energy + 42);
     b.mood = bound(b.mood + 3);
+    return;
+  }
+  if (intent.kind === 'ritual') {
+    performRitual(state, b, intent);
     return;
   }
   if (completeWork(state, b, intent)) return;

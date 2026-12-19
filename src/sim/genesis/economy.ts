@@ -1,5 +1,6 @@
 import { alive, bound, DAY_TICKS, distanceSquared } from './model.js';
 import type { Being, GenesisState, Intention, Point } from './model.js';
+import { onStoreWithdrawal } from './culture.js';
 import { drySeason } from './stories.js';
 import { record } from './history.js';
 
@@ -185,6 +186,7 @@ export function completeWork(state: GenesisState, b: Being, i: Intention): boole
       b.food--;
       b.hunger = bound(b.hunger - 48);
     } else if (v && v.food > 0 && distanceSquared(b, v) <= 24 ** 2) {
+      onStoreWithdrawal(state, b);
       v.food--;
       b.hunger = bound(b.hunger - 48);
     }

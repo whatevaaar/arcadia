@@ -11,6 +11,7 @@ import type {
   Relationship,
   Trait,
 } from './model.js';
+import { newCulture } from './culture.js';
 import { newDirector, relevantHungerCause } from './stories.js';
 import { newEconomy } from './economy.js';
 import { record, latestEvent } from './history.js';
@@ -52,6 +53,7 @@ export function createWorld(seed: string, founders = 16): GenesisState {
     history: [],
     economy: newEconomy(),
     director: newDirector(),
+    culture: newCulture(),
   };
   for (let i = 0; i < founders; i++) {
     const rng = Rng.fromSeed(`${seed}/founder/${i}`);
@@ -87,6 +89,7 @@ export function birth(state: GenesisState, point: Point, parents: readonly Being
     mood: 65,
     social: rng.nextInt(40, 75),
     lastSocial: -240,
+    lastRitual: 0,
     food: 2,
     wood: 0,
     home: parent?.home ?? 1,
@@ -217,9 +220,11 @@ export function loadWorld(raw: string): GenesisState {
   }
   state.economy ??= newEconomy();
   state.director ??= newDirector();
+  state.culture ??= newCulture();
   for (const b of state.beings) {
     b.wood ??= 0;
     b.home ??= 1;
+    b.lastRitual ??= 0;
     b.social ??= 50;
     b.lastSocial ??= -240;
   }
