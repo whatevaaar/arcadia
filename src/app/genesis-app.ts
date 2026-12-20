@@ -219,110 +219,7 @@ export class GenesisApp {
         }
       },
     });
-    const brand = el('div', 'g-brand');
-    brand.append(el('strong', '', 'ARCADIA'), el('small', '', 'Second Genesis'));
-    const controls = el('nav', 'g-controls');
-    this.pause.addEventListener('click', () => {
-      if (this.loop.isPaused() && this.nextScene()) return;
-      this.loop.setPaused(!this.loop.isPaused());
-      if (!this.loop.isPaused()) {
-        this.status.textContent = '';
-        this.eventFocus = null;
-        if (this.lens === 'event') {
-          this.changeLens('stories');
-          this.follow = false;
-          this.renderer.setZoom(1);
-          this.refresh();
-        }
-      }
-      this.pause.textContent = this.loop.isPaused() ? 'Continuar' : 'Pausa';
-    });
-    controls.append(this.pause);
-    this.autoButton.setAttribute('aria-pressed', 'true');
-    this.autoButton.addEventListener('click', () => {
-      this.autoPause = !this.autoPause;
-      if (!this.autoPause) this.pendingScenes = [];
-      this.autoButton.setAttribute('aria-pressed', String(this.autoPause));
-    });
-    controls.append(this.autoButton);
-    for (const speed of [1, 2, 4, 8] as const) {
-      const b = this.button(speed + '×', () => {
-        this.speed = speed;
-        this.loop.setSpeed(speed);
-        this.refreshSpeed();
-      });
-      this.speedButtons.set(speed, b);
-      controls.append(b);
-    }
-    const newWorld = this.button('Nuevo mundo', () => {
-      this.state = createWorld(generateSeedFromEntropy(performance.now() + this.state.tick), 8);
-      this.selected = this.state.beings.find(alive)?.id ?? null;
-      this.selectedPlace = null;
-      this.favorites.clear();
-      this.resetObservation();
-      this.follow = false;
-      this.status.textContent = '';
-      this.refresh();
-    });
-    controls.append(
-      newWorld,
-      this.button('Siguiente hito', () => {
-        this.loop.setPaused(true);
-        this.pause.textContent = 'Continuar';
-        if (this.nextScene()) return;
-        let before = this.state.nextEventId - 1;
-        let rationWindow = false;
-        for (let n = 0; n < DAY_TICKS * 3; n++) {
-          stepWorld(this.state);
-          rationWindow = this.observeOpportunity();
-          if (rationWindow) {
-            this.pendingScenes = sceneMoments(this.state.history, before, this.storyWatch(), true);
-            break;
-          }
-          if (this.state.nextEventId - 1 === before) continue;
-          this.pendingScenes = sceneMoments(this.state.history, before, this.storyWatch(), true);
-          if (this.pendingScenes.length) break;
-          before = this.state.nextEventId - 1;
-        }
-        this.seenEvent = this.state.nextEventId - 1;
-        if (rationWindow) {
-          this.refresh();
-          this.status.textContent = 'Hay una decisión de racionamiento disponible.';
-        } else if (!this.nextScene()) {
-          this.refresh();
-          this.status.textContent = 'Tres días de vida cotidiana; ningún hito importante.';
-        }
-      }),
-      this.button('Guardar', () => {
-        try {
-          writeCheckpoint(localStorage, {
-            state: this.state,
-            favorites: this.favorites,
-            trackedThread: this.trackedThread,
-          });
-          this.status.textContent = 'Mundo guardado.';
-        } catch {
-          this.status.textContent = 'No se pudo guardar.';
-        }
-      }),
-      this.button('Continuar guardado', () => {
-        try {
-          const checkpoint = readCheckpoint(localStorage);
-          this.state = checkpoint.state;
-          this.selected = this.state.beings.find(alive)?.id ?? null;
-          this.selectedPlace = null;
-          this.favorites = checkpoint.favorites;
-          this.resetObservation();
-          this.trackedThread = checkpoint.trackedThread;
-          this.follow = false;
-          this.refresh();
-          this.status.textContent = 'Mundo recuperado.';
-        } catch {
-          this.status.textContent = 'No hay guardado compatible.';
-        }
-      }),
-    );
-    this.header.append(brand, this.clock, controls);
+    this.setupHeader();
     const stage = el('div', 'g-stage');
     const canvasWrap = el('div', 'g-canvas-wrap');
     const mapToolbar = el('div', 'g-map-toolbar');
@@ -375,6 +272,118 @@ export class GenesisApp {
     root.append(this.header, body, this.status);
     this.refreshSpeed();
     this.refresh();
+  }
+  private setupHeader(): void {
+    const brand = el('div', 'g-brand');
+    brand.append(el('strong', '', 'ARCADIA'), el('small', '', 'Second Genesis'));
+    const controls = el('nav', 'g-controls');
+    this.pause.addEventListener('click', () => {
+      if (this.loop.isPaused() && this.nextScene()) return;
+      this.loop.setPaused(!this.loop.isPaused());
+      if (!this.loop.isPaused()) {
+        this.status.textContent = '';
+        this.eventFocus = null;
+        if (this.lens === 'event') {
+          this.changeLens('stories');
+          this.follow = false;
+          this.renderer.setZoom(1);
+          this.refresh();
+        }
+      }
+      this.pause.textContent = this.loop.isPaused() ? 'Continuar' : 'Pausa';
+    });
+    controls.append(this.pause);
+    this.autoButton.setAttribute('aria-pressed', 'true');
+    this.autoButton.addEventListener('click', () => {
+      this.autoPause = !this.autoPause;
+      if (!this.autoPause) this.pendingScenes = [];
+      this.autoButton.setAttribute('aria-pressed', String(this.autoPause));
+    });
+    controls.append(this.autoButton);
+    for (const speed of [1, 2, 4, 8] as const) {
+      const b = this.button(speed + '×', () => {
+        this.speed = speed;
+        this.loop.setSpeed(speed);
+        this.refreshSpeed();
+      });
+      this.speedButtons.set(speed, b);
+      controls.append(b);
+    }
+    const newWorld = this.button('Nuevo mundo', () => {
+      this.state = createWorld(generateSeedFromEntropy(performance.now() + this.state.tick), 8);
+      this.selected = this.state.beings.find(alive)?.id ?? null;
+      this.selectedPlace = null;
+      this.favorites.clear();
+      this.resetObservation();
+      this.follow = false;
+      this.status.textContent = '';
+      this.refresh();
+    });
+    const nextMilestone = this.button('Siguiente hito', () => this.advanceMilestone());
+
+    nextMilestone.classList.add('g-primary');
+    controls.append(
+      nextMilestone,
+      newWorld,
+      this.button('Guardar', () => {
+        try {
+          writeCheckpoint(localStorage, {
+            state: this.state,
+            favorites: this.favorites,
+            trackedThread: this.trackedThread,
+          });
+          this.status.textContent = 'Mundo guardado.';
+        } catch {
+          this.status.textContent = 'No se pudo guardar.';
+        }
+      }),
+      this.button('Continuar guardado', () => {
+        try {
+          const checkpoint = readCheckpoint(localStorage);
+          this.state = checkpoint.state;
+          this.selected = this.state.beings.find(alive)?.id ?? null;
+          this.selectedPlace = null;
+          this.favorites = checkpoint.favorites;
+          this.resetObservation();
+          this.trackedThread = checkpoint.trackedThread;
+          this.follow = false;
+          this.refresh();
+          this.status.textContent = 'Mundo recuperado.';
+        } catch {
+          this.status.textContent = 'No hay guardado compatible.';
+        }
+      }),
+    );
+    this.status.setAttribute('role', 'status');
+    this.status.setAttribute('aria-live', 'polite');
+    this.header.append(brand, this.clock, controls);
+  }
+  private advanceMilestone(): void {
+    this.loop.setPaused(true);
+    this.pause.textContent = 'Continuar';
+    if (this.nextScene()) return;
+    let before = this.state.nextEventId - 1;
+    let rationWindow = false;
+    for (let n = 0; n < DAY_TICKS * 3; n++) {
+      stepWorld(this.state);
+      rationWindow = this.observeOpportunity();
+      if (rationWindow) {
+        this.pendingScenes = sceneMoments(this.state.history, before, this.storyWatch(), true);
+        break;
+      }
+      if (this.state.nextEventId - 1 === before) continue;
+      this.pendingScenes = sceneMoments(this.state.history, before, this.storyWatch(), true);
+      if (this.pendingScenes.length) break;
+      before = this.state.nextEventId - 1;
+    }
+    this.seenEvent = this.state.nextEventId - 1;
+    if (rationWindow) {
+      this.refresh();
+      this.status.textContent = 'Hay una decisión de racionamiento disponible.';
+    } else if (!this.nextScene()) {
+      this.refresh();
+      this.status.textContent = 'Tres días de vida cotidiana; ningún hito importante.';
+    }
   }
   start(): void {
     this.loop.start();
