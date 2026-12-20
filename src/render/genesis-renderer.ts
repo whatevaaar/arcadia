@@ -5,6 +5,7 @@ import { alive, DAY_TICKS, distanceSquared } from '../sim/genesis/model.js';
 import type { BeingId, GenesisState, Point } from '../sim/genesis/model.js';
 import { faith } from '../sim/genesis/culture.js';
 import { WORLD_SIZE } from '../sim/genesis/world.js';
+import { GenesisCamera } from './genesis-camera.js';
 
 import {
   px as pix,
@@ -63,19 +64,27 @@ export class GenesisRenderer {
   private terrain: HTMLCanvasElement | null = null;
   private seed = '';
   private positions = new Map<number, Point>();
-  private zoom = 1;
-  private center: Point = { x: WORLD_SIZE.x / 2, y: WORLD_SIZE.y / 2 };
-  private transform = { scale: 1, x: 0, y: 0 };
+  private readonly camera = new GenesisCamera();
   constructor(readonly canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas unavailable');
     this.ctx = ctx;
   }
   setZoom(value: number): void {
-    this.zoom = Math.max(1, Math.min(2.8, value));
+    this.camera.setZoom(value);
   }
   getZoom(): number {
-    return this.zoom;
+    return this.camera.zoom;
+  }
+  resetView(value?: number): void {
+    this.camera.reset(value);
+  }
+  pan(dx: number, dy: number): void {
+    this.camera.pan(dx, dy);
+  }
+  zoomAt(value: number, anchor: Point): void {
+    const rect = this.canvas.getBoundingClientRect();
+    this.camera.zoomAt(value, { x: anchor.x - rect.left, y: anchor.y - rect.top });
   }
   private ground(state: GenesisState): HTMLCanvasElement {
     const weather = landscape(state);
@@ -92,10 +101,7 @@ export class GenesisRenderer {
   }
   pointAt(event: MouseEvent): Point {
     const box = this.canvas.getBoundingClientRect();
-    return {
-      x: (event.clientX - box.left - this.transform.x) / this.transform.scale,
-      y: (event.clientY - box.top - this.transform.y) / this.transform.scale,
-    };
+    return this.camera.worldAt({ x: event.clientX - box.left, y: event.clientY - box.top });
   }
   pick(event: MouseEvent, state: GenesisState): BeingId | null {
     const point = this.pointAt(event);
@@ -112,8 +118,9 @@ export class GenesisRenderer {
   }
   render(state: GenesisState, selected: BeingId | null, follow: boolean, place?: Point): void {
     const rect = this.canvas.getBoundingClientRect();
-    const width = Math.max(1, Math.round(rect.width)),
-      height = Math.max(1, Math.round(rect.height));
+    const width = Math.round(rect.width),
+      height = Math.round(rect.height);
+    if (width < 1 || height < 1) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     if (
       this.canvas.width !== Math.round(width * dpr) ||
@@ -128,17 +135,8 @@ export class GenesisRenderer {
     c.fillStyle = '#1d3025';
     c.fillRect(0, 0, width, height);
     const subject = state.beings.find((b) => b.id === selected && alive(b));
-    const fit = Math.min(width / WORLD_SIZE.x, height / WORLD_SIZE.y);
-    const scale = fit * this.zoom;
-    const target =
-      follow && (subject || place)
-        ? (place ?? subject!)
-        : { x: WORLD_SIZE.x / 2, y: WORLD_SIZE.y / 2 };
-    this.center.x += (target.x - this.center.x) * 0.12;
-    this.center.y += (target.y - this.center.y) * 0.12;
-    const tx = width / 2 - this.center.x * scale,
-      ty = height / 2 - this.center.y * scale;
-    this.transform = { scale, x: tx, y: ty };
+    this.camera.frame(width, height, follow ? (place ?? subject) : undefined);
+    const { x: tx, y: ty, scale } = this.camera.transform;
     c.save();
     c.translate(tx, ty);
     c.scale(scale, scale);
@@ -377,7 +375,7 @@ export class GenesisRenderer {
       const pos = this.positions.get(b.id) ?? b;
       const selectedBeing = b.id === selected;
       const important = selectedBeing || b.health < 45;
-      if (!important && this.zoom < 1.55) continue;
+      if (!important && this.camera.zoom < 1.55) continue;
       c.font = selectedBeing ? 'bold 12px system-ui' : '10px system-ui';
       const w = c.measureText(b.name).width + 8;
       const label = placeMapLabel(pos, w, [
