@@ -1,3 +1,4 @@
+import { MapGestures } from './genesis-map-gestures.js';
 import {
   POLICIES,
   POLICY_EFFECT,
@@ -182,26 +183,7 @@ export class GenesisApp {
     this.seenEvent = this.state.nextEventId - 1;
     root.classList.add('genesis');
     this.renderer = new GenesisRenderer(this.canvas);
-    this.canvas.setAttribute('aria-label', 'Mapa de la comunidad. Selecciona un habitante.');
-    this.canvas.addEventListener('click', (event) => {
-      const id = this.renderer.pick(event, this.state);
-      if (id !== null) this.select(id);
-      else {
-        const point = this.renderer.pointAt(event);
-        const place = this.state.economy.villages
-          .flatMap((v) => v.buildings)
-          .find((b) => (b.x - point.x) ** 2 + (b.y - point.y) ** 2 < 32 ** 2);
-        if (place) this.selectPlace(place.id);
-      }
-    });
-    this.canvas.addEventListener(
-      'wheel',
-      (event) => {
-        event.preventDefault();
-        this.renderer.setZoom(this.renderer.getZoom() + (event.deltaY < 0 ? 0.2 : -0.2));
-      },
-      { passive: false },
-    );
+    this.setupMapGestures();
     this.loop = new Loop({
       tick: () => {
         stepWorld(this.state);
@@ -251,7 +233,7 @@ export class GenesisApp {
       this.button('Vista general', () => {
         this.follow = false;
         this.eventFocus = null;
-        this.renderer.setZoom(1);
+        this.renderer.resetView(1);
         this.refresh();
       }),
       this.focus,
@@ -294,6 +276,52 @@ export class GenesisApp {
     this.refreshSpeed();
     this.refresh();
   }
+  private setupMapGestures(): void {
+    this.canvas.setAttribute(
+      'aria-label',
+      'Mapa de la comunidad. Toca un habitante, arrastra para explorar o pellizca para acercar.',
+    );
+    new MapGestures(this.canvas, {
+      tap: (event) => this.pickMap(event),
+      pan: (dx, dy) => {
+        this.releaseCamera();
+        this.renderer.pan(dx, dy);
+      },
+      zoom: (scale, anchor) => {
+        this.releaseCamera();
+        this.renderer.zoomAt(this.renderer.getZoom() * scale, anchor);
+      },
+    });
+    this.canvas.addEventListener(
+      'wheel',
+      (event) => {
+        event.preventDefault();
+        this.releaseCamera();
+        this.renderer.zoomAt(this.renderer.getZoom() + (event.deltaY < 0 ? 0.2 : -0.2), {
+          x: event.clientX,
+          y: event.clientY,
+        });
+      },
+      { passive: false },
+    );
+  }
+  private releaseCamera(): void {
+    if (!this.follow && !this.eventFocus) return;
+    this.follow = false;
+    this.eventFocus = null;
+    this.focus.textContent = 'Cámara: seguir';
+  }
+  private pickMap(event: MouseEvent): void {
+    const id = this.renderer.pick(event, this.state);
+    if (id !== null) this.select(id);
+    else {
+      const point = this.renderer.pointAt(event);
+      const place = this.state.economy.villages
+        .flatMap((v) => v.buildings)
+        .find((b) => (b.x - point.x) ** 2 + (b.y - point.y) ** 2 < 32 ** 2);
+      if (place) this.selectPlace(place.id);
+    }
+  }
   private mobileNavigation(): HTMLElement {
     const nav = el('nav', 'g-mobile-nav');
     nav.setAttribute('aria-label', 'Explorar Arcadia');
@@ -331,7 +359,7 @@ export class GenesisApp {
         if (this.lens === 'event') {
           this.changeLens('stories');
           this.follow = false;
-          this.renderer.setZoom(1);
+          this.renderer.resetView(1);
           this.refresh();
         }
       }
@@ -483,6 +511,7 @@ export class GenesisApp {
   }
   private resetObservation(): void {
     this.pendingScenes = [];
+    this.renderer.resetView();
     this.expandedVillages.clear();
     this.opportunitySeen = false;
     this.opportunityPaused = false;
@@ -681,7 +710,7 @@ export class GenesisApp {
       this.button('Volver al mundo', () => {
         this.eventFocus = null;
         this.follow = false;
-        this.renderer.setZoom(1);
+        this.renderer.resetView(1);
         this.changeLens('stories');
         this.showWorld();
         this.refresh();

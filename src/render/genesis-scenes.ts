@@ -2,6 +2,105 @@ import type { HistoryEvent } from '../sim/genesis/model.js';
 import { drawBeing, px } from './genesis-art.js';
 import type { BeingPose } from './genesis-art.js';
 
+type Paint = (x: number, y: number, w: number, h: number, color: string) => void;
+
+function woodland(p: Paint, sky: string, soil: string, foliage: string): void {
+  p(0, 0, 240, 112, sky);
+  p(0, 39, 240, 26, '#879785');
+  for (let x = 0; x < 240; x += 24) {
+    p(x, 32 + (x % 11), 29, 35, '#738775');
+    p(x + 5, 24 + (x % 9), 18, 15, '#94a58b');
+  }
+  p(0, 63, 240, 49, soil);
+  for (const x of [0, 27, 196, 221]) {
+    p(x + 8, 21, 6, 57, '#655c4a');
+    p(x, 18, 22, 31, foliage);
+    p(x + 4, 9, 14, 22, '#98a581');
+    p(x, 25, 4, 14, '#4e6555');
+  }
+  p(0, 92, 240, 20, '#5d6c59');
+  for (let x = 8; x < 240; x += 21) {
+    p(x, 96 + (x % 11), 5, 2, '#84916e');
+    p(x + 8, 107, 3, 2, '#a1ad82');
+  }
+}
+function night(p: Paint): void {
+  p(0, 0, 240, 112, '#30394d');
+  p(0, 34, 240, 14, '#485568');
+  p(0, 48, 240, 23, '#55616c');
+  p(185, 10, 13, 13, '#ccc5ae');
+  for (const [x, y] of [
+    [16, 11],
+    [42, 21],
+    [89, 8],
+    [143, 19],
+    [219, 26],
+  ] as const)
+    p(x, y, 2, 2, '#c1c2bb');
+  p(0, 70, 240, 42, '#525e61');
+  p(0, 94, 240, 18, '#414c54');
+  for (const x of [8, 31, 204, 227]) {
+    p(x + 6, 30, 5, 43, '#3e454d');
+    p(x, 25, 17, 21, '#485566');
+  }
+}
+function shelter(p: Paint): void {
+  p(0, 0, 240, 112, '#67513c');
+  p(8, 6, 224, 76, '#94724f');
+  for (const x of [9, 40, 71, 102, 133, 164, 195, 226]) p(x, 6, 3, 76, '#7d6147');
+  p(17, 16, 38, 31, '#614d3e');
+  p(21, 20, 30, 23, '#e8c88c');
+  p(34, 20, 3, 23, '#8a704e');
+  p(21, 31, 30, 3, '#8a704e');
+  p(0, 82, 240, 30, '#6f523c');
+  for (let y = 84; y < 112; y += 9) p(0, y, 240, 1, '#a68156');
+}
+function passage(p: Paint): void {
+  p(0, 0, 240, 112, '#bac1a4');
+  p(182, 10, 21, 19, '#edd098');
+  for (const [x, y, w] of [
+    [0, 38, 79],
+    [45, 28, 101],
+    [120, 39, 120],
+  ] as const) {
+    p(x, y, w, 32, '#82947c');
+    p(x + 11, y - 9, w - 24, 9, '#9ba98d');
+  }
+  p(0, 69, 240, 43, '#738469');
+  for (let y = 70; y < 112; y += 4) {
+    const width = (y - 60) * 3;
+    p(120 - width / 2, y, width, 4, '#ab9873');
+  }
+}
+function assembly(p: Paint): void {
+  woodland(p, '#a5b69b', '#8c9274', '#5e7860');
+  p(13, 28, 214, 52, '#90745a');
+  p(24, 37, 192, 45, '#b89c71');
+  p(6, 25, 228, 9, '#65503f');
+  p(34, 17, 172, 8, '#79614a');
+  for (const x of [27, 71, 164, 208]) p(x, 32, 6, 48, '#70563f');
+  p(17, 81, 206, 8, '#705e48');
+  p(0, 90, 240, 22, '#86785c');
+}
+function backdrop(
+  p: Paint,
+  event: HistoryEvent,
+  loss: boolean,
+  conflict: boolean,
+  strain: boolean,
+  journey: boolean,
+  birth: boolean,
+  memory: boolean,
+): void {
+  if (loss || memory) night(p);
+  else if (birth) shelter(p);
+  else if (journey) passage(p);
+  else if (event.kind === 'law' || event.kind === 'succession' || event.kind === 'council')
+    assembly(p);
+  else if (conflict || strain) woodland(p, '#b2a080', '#897858', '#7e7957');
+  else woodland(p, '#adbfab', '#75866d', '#597360');
+}
+
 /** An historical tableau, composed from the subjects recorded at the time. */
 export function drawScene(c: CanvasRenderingContext2D, event: HistoryEvent): void {
   if (!event.scene) return;
@@ -17,15 +116,7 @@ export function drawScene(c: CanvasRenderingContext2D, event: HistoryEvent): voi
   const birth = event.kind === 'birth';
   const memory = event.kind === 'faith' && event.detail === 'remembrance';
   const p = (x: number, y: number, w: number, h: number, color: string) => px(c, x, y, w, h, color);
-  p(0, 0, 240, 112, loss ? '#384150' : conflict ? '#95705c' : strain ? '#9b8861' : '#a9bba2');
-  p(0, 65, 240, 47, loss ? '#596269' : '#75866d');
-  // Framed depth, not a flat backdrop.
-  for (const x of [4, 34, 191, 220]) {
-    p(x + 7, 19, 5, 47, '#655c4a');
-    p(x, 13, 18, 35, loss ? '#535d64' : '#597360');
-    p(x + 4, 7, 12, 20, loss ? '#72777a' : '#7d9575');
-  }
-  p(0, 90, 240, 22, loss ? '#434c54' : '#65755f');
+  backdrop(p, event, loss, conflict, strain, journey, birth, memory);
   if (work) {
     // Each work has a recognizable subject instead of an unrelated campfire.
     if (event.detail === 'farm') {
@@ -47,18 +138,19 @@ export function drawScene(c: CanvasRenderingContext2D, event: HistoryEvent): voi
       }
     }
   } else if (birth) {
-    p(88, 32, 76, 50, '#c3a27c');
-    p(83, 27, 86, 12, '#785d4a');
-    p(93, 44, 18, 18, '#e8d6a1');
-    p(111, 69, 37, 15, '#88654b');
-    p(114, 67, 31, 10, '#e3dbc0');
+    p(101, 69, 63, 20, '#594333');
+    p(105, 66, 55, 16, '#a78057');
+    p(111, 67, 43, 9, '#e3dbc0');
+    p(107, 83, 7, 10, '#594333');
+    p(151, 83, 7, 10, '#594333');
   } else if (event.kind === 'pressure') {
     p(91, 64, 58, 22, '#55483a');
     p(96, 68, 48, 14, '#997f61');
     p(103, 72, 34, 6, '#6c513a');
   } else if (journey) {
-    p(0, 77, 240, 6, '#a59b7a');
-    p(0, 83, 240, 2, '#b8aa86');
+    p(173, 62, 4, 23, '#65543e');
+    p(163, 62, 25, 6, '#c6ae7e');
+    p(183, 59, 5, 3, '#c6ae7e');
   } else if (loss || memory) {
     p(106, 44, 22, 36, '#9faaa3');
     p(110, 38, 14, 7, '#d7d4c4');

@@ -155,6 +155,11 @@ it('all map passes are read-only and exercise canvas drawing against a determini
     renderer.setZoom(2);
     renderer.render(state, 1, true);
     renderer.render(state, 2, false, state.economy.villages[0]);
+    renderer.pan(18, -8);
+    renderer.zoomAt(2.4, { x: 480, y: 320 });
+    renderer.render(state, 2, false);
+    expect(renderer.pointAt({ clientX: 480, clientY: 320 } as MouseEvent).x).toBeGreaterThan(0);
+    renderer.resetView(2);
     expect(draw.mock.calls.length).toBeGreaterThan(100);
     expect(worldDigest(state)).toBe(before);
     expect(renderer.getZoom()).toBe(2);
@@ -193,6 +198,8 @@ it('draws distinct historical scenes for the event families and details', async 
     ['foundation', 'hall'],
     ['construction', 'hall'],
     ['faith', 'remembrance'],
+    ['succession', 'coordinator'],
+    ['council', 'vote'],
     ['law', 'reserve'],
     ['law', 'memory'],
     ['law', 'commons'],
@@ -203,7 +210,10 @@ it('draws distinct historical scenes for the event families and details', async 
     expect(calls.length).toBeGreaterThan(20);
     return JSON.stringify(calls);
   });
-  expect(new Set(signatures).size).toBeGreaterThan(10);
+  expect(new Set(signatures).size).toBeGreaterThan(15);
+  const before = worldDigest(s);
+  drawScene(context, base);
+  expect(worldDigest(s)).toBe(before);
 });
 
 it('renders every building kind, ruin, construction and winter palette', async () => {

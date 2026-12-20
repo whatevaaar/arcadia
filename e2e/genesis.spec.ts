@@ -134,9 +134,66 @@ test('deterministic canvas visual baseline', async ({ page }, info) => {
   await page.addStyleTag({
     content: `.g-canvas-wrap { flex: 0 0 auto !important; height: ${height}px !important; }`,
   });
+  await page.getByRole('button', { name: 'Vista general', exact: true }).click();
   // Compare the same paused simulation and viewport. Allow minor glyph/raster differences.
   await expect(canvas).toHaveScreenshot('paused-world.png', {
     maxDiffPixelRatio: 0.05,
     animations: 'disabled',
+  });
+});
+
+test('map pan and zoom do not accidentally select a resident', async ({ page }, info) => {
+  await page.goto(SEED);
+  await page.getByRole('button', { name: 'Pausa', exact: true }).click();
+  const canvas = page.locator('canvas.g-world');
+  await expect(canvas).toBeVisible();
+  await page.getByRole('button', { name: 'Cámara: seguir', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Soltar cámara', exact: true })).toBeVisible();
+  const box = (await canvas.boundingBox())!;
+  const x = Math.round(box.x + box.width * 0.4),
+    y = Math.round(box.y + box.height * 0.45);
+  const image = () => canvas.evaluate((node: HTMLCanvasElement) => node.toDataURL());
+  const before = await image();
+  if (info.project.name === 'mobile') {
+    const session = await page.context().newCDPSession(page);
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await session.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: x + 65, y: y + 15 }],
+    });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(page.locator('.g-body')).toHaveAttribute('data-view', 'world');
+    const afterDrag = await image();
+    await session.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [
+        { x: x - 30, y },
+        { x: x + 30, y },
+      ],
+    });
+    await session.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [
+        { x: x - 60, y },
+        { x: x + 60, y },
+      ],
+    });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect.poll(image).not.toBe(afterDrag);
+    await session.detach();
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 90, y + 30, { steps: 5 });
+    await page.mouse.up();
+    await page.mouse.wheel(0, -200);
+  }
+  await expect.poll(image).not.toBe(before);
+  await expect(page.getByRole('button', { name: 'Cámara: seguir', exact: true })).toBeVisible();
+  await expect(page.locator('.g-body')).toHaveAttribute('data-view', 'world');
+  await page.getByRole('button', { name: 'Vista general', exact: true }).click();
+  await info.attach('overview-after-gestures', {
+    body: await page.screenshot({ animations: 'disabled' }),
+    contentType: 'image/png',
   });
 });
