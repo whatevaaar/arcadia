@@ -207,8 +207,9 @@ export function worldDigest(state: GenesisState): string {
 export function saveWorld(state: GenesisState): string {
   return JSON.stringify(state);
 }
-export function loadWorld(raw: string): GenesisState {
-  const state = JSON.parse(raw) as GenesisState;
+type HistoricalReferences = { ids: ReadonlySet<number>; events: ReadonlySet<number> };
+
+function validateCheckpointHeader(state: GenesisState): void {
   if (
     state?.version !== GENESIS_VERSION ||
     typeof state.seed !== 'string' ||
@@ -221,6 +222,9 @@ export function loadWorld(raw: string): GenesisState {
   ) {
     throw new Error('Unsupported or corrupt world checkpoint');
   }
+}
+
+function validateHistoricalReferences(state: GenesisState): HistoricalReferences {
   const ids = new Set(state.beings.map((b) => b.id));
   const events = new Set(state.history.map((e) => e.id));
   if (
@@ -258,6 +262,10 @@ export function loadWorld(raw: string): GenesisState {
   ) {
     throw new Error('Corrupt historical references');
   }
+  return { ids, events };
+}
+
+function migrateDomains(state: GenesisState): void {
   state.economy ??= newEconomy();
   if (
     state.economy.harvestScale !== undefined &&
@@ -269,35 +277,44 @@ export function loadWorld(raw: string): GenesisState {
   state.director ??= newDirector();
   state.culture ??= newCulture();
   state.civilization ??= newCivilization();
-  for (const b of state.beings) {
-    b.person ??= makePersonhood(state.seed, b.id, b);
-    b.guardian ??= null;
-    if (b.guardian !== null && !ids.has(b.guardian)) throw new Error('Unknown guardian');
-    b.person.lastMemorial ??= -3600;
-    if (!Number.isFinite(b.person.lastMemorial)) throw new Error('Invalid memorial time');
-    b.person.crafted ??= 0;
-    if (!Number.isSafeInteger(b.person.crafted) || b.person.crafted < 0)
-      throw new Error('Invalid personal craft count');
-    b.person.guard ??= 25;
-    if (!Number.isFinite(b.person.guard) || b.person.guard < 0 || b.person.guard > 100)
-      throw new Error('Invalid disposition');
-    b.wood ??= 0;
-    b.home ??= 1;
-    b.lastRitual ??= 0;
-    b.lastBirth ??= -6000;
-    b.harvestSkill ??= 0;
-    b.explored ??= [];
-    b.social ??= 50;
-    b.lastSocial ??= -240;
-    if (
-      (b.person.attachment !== null && !ids.has(b.person.attachment)) ||
-      (b.person.promise !== null && !events.has(b.person.promise)) ||
-      !Array.isArray(b.person.grief) ||
-      b.person.grief.some((g) => !events.has(g.event) || !ids.has(g.about))
-    )
-      throw new Error('Corrupt personal history');
-  }
-  const validAmount = (n: number) => Number.isFinite(n) && n >= 0;
+}
+
+function migratePersonhood(state: GenesisState, b: Being, ids: ReadonlySet<number>): void {
+  b.person ??= makePersonhood(state.seed, b.id, b);
+  b.guardian ??= null;
+  if (b.guardian !== null && !ids.has(b.guardian)) throw new Error('Unknown guardian');
+  b.person.lastMemorial ??= -3600;
+  if (!Number.isFinite(b.person.lastMemorial)) throw new Error('Invalid memorial time');
+  b.person.crafted ??= 0;
+  if (!Number.isSafeInteger(b.person.crafted) || b.person.crafted < 0)
+    throw new Error('Invalid personal craft count');
+  b.person.guard ??= 25;
+  if (!Number.isFinite(b.person.guard) || b.person.guard < 0 || b.person.guard > 100)
+    throw new Error('Invalid disposition');
+}
+
+function migrateBeingFields(b: Being): void {
+  b.wood ??= 0;
+  b.home ??= 1;
+  b.lastRitual ??= 0;
+  b.lastBirth ??= -6000;
+  b.harvestSkill ??= 0;
+  b.explored ??= [];
+  b.social ??= 50;
+  b.lastSocial ??= -240;
+}
+
+function validatePersonalReferences(b: Being, { ids, events }: HistoricalReferences): void {
+  if (
+    (b.person.attachment !== null && !ids.has(b.person.attachment)) ||
+    (b.person.promise !== null && !events.has(b.person.promise)) ||
+    !Array.isArray(b.person.grief) ||
+    b.person.grief.some((g) => !events.has(g.event) || !ids.has(g.about))
+  )
+    throw new Error('Corrupt personal history');
+}
+
+function requireDomainArrays(state: GenesisState): void {
   if (
     !Array.isArray(state.economy.villages) ||
     !Array.isArray(state.economy.sites) ||
@@ -309,6 +326,14 @@ export function loadWorld(raw: string): GenesisState {
     !Array.isArray(state.civilization.snapshots)
   )
     throw new Error('Invalid domain checkpoint');
+}
+
+const validAmount = (n: number) => Number.isFinite(n) && n >= 0;
+
+function validateDomainReferences(
+  state: GenesisState,
+  { ids, events }: HistoricalReferences,
+): void {
   const villages = new Set(state.economy.villages.map((v) => v.id));
   if (
     state.beings.some(
@@ -351,6 +376,20 @@ export function loadWorld(raw: string): GenesisState {
     )
   )
     throw new Error('Invalid economic or institutional references');
+}
+
+export function loadWorld(raw: string): GenesisState {
+  const state = JSON.parse(raw) as GenesisState;
+  validateCheckpointHeader(state);
+  const refs = validateHistoricalReferences(state);
+  migrateDomains(state);
+  for (const b of state.beings) {
+    migratePersonhood(state, b, refs.ids);
+    migrateBeingFields(b);
+    validatePersonalReferences(b, refs);
+  }
+  requireDomainArrays(state);
+  validateDomainReferences(state, refs);
   validateCheckpointValues(state);
   return state;
 }
