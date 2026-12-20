@@ -360,3 +360,43 @@ test('follow a specific promise through sacrifice and relief without unrelated m
   expect(seen.some((text) => text.includes('Nació'))).toBe(false);
   await expect(page.getByRole('button', { name: 'Siguiente hito', exact: true })).toBeVisible();
 });
+
+test('new seeded origins describe their real material conditions and reach a first story', async ({
+  page,
+}, info) => {
+  const cases = [
+    ['g2-bb8wlj1xr0lf8', 'Los frutos del claro', '8 raciones comunes y 0 de madera'],
+    ['g2-wuxraqhnkdbw', 'La despensa distante', '17 raciones comunes y 3 de madera'],
+    ['g2-y9s9hd1hrqdam', 'La arboleda', '8 raciones comunes y 11 de madera'],
+  ] as const;
+  for (const [seed, title, stores] of cases) {
+    await page.goto('/?seed=' + seed);
+    await expect(page.locator('.g-opening h1')).toHaveText(title);
+    await expect(page.locator('.g-opening-premise')).toContainText(stores);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    await page.getByRole('button', { name: 'Ver primera historia' }).click();
+    await expect(page.locator('.g-event-detail h2')).toBeInViewport();
+    await info.attach(seed, {
+      body: await page.screenshot({ animations: 'disabled' }),
+      contentType: 'image/png',
+    });
+  }
+});
+
+test('sound is explicitly opt-in and can immediately be muted', async ({ page }) => {
+  await page.goto(SEED);
+  await page.getByRole('button', { name: 'Ver primera historia' }).click();
+  const menu = page.locator('.g-world-menu');
+  await menu.locator('summary').click();
+  const toggle = page.getByRole('button', { name: 'Sonido: apagado', exact: true });
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await toggle.click();
+  await expect(page.getByRole('button', { name: 'Sonido: activado', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.getByRole('button', { name: 'Sonido: activado', exact: true }).click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+});

@@ -1,3 +1,4 @@
+import type { Village } from '../sim/genesis/economy.js';
 import { policyOf } from '../sim/genesis/society.js';
 import { settlementLook, paintSettlementGround, graveLayout } from './genesis-settlement-art.js';
 // Original pixel-sprite and meadow renderer for Second Genesis. Reads state only.
@@ -59,6 +60,37 @@ export function placeMapLabel(
   }
   return undefined;
 }
+/** Keep village lettering out of the actual resident silhouettes as well as other labels. */
+export function placeVillageLabel(
+  pos: Point,
+  w: number,
+  occupied: readonly MapLabel[],
+): MapLabel | undefined {
+  for (const [dx, dy] of [
+    [0, -52],
+    [0, -76],
+    [-w / 2 - 24, -52],
+    [w / 2 + 24, -52],
+    [0, -100],
+    [0, 45],
+  ] as const) {
+    const label = { x: pos.x - w / 2 + dx, y: pos.y + dy, w, h: 18 };
+    if (label.x < 0 || label.y < 0 || label.x + w > WORLD_SIZE.x || label.y + 18 > WORLD_SIZE.y)
+      continue;
+    if (
+      occupied.every(
+        (o) =>
+          label.x + w + 2 <= o.x ||
+          o.x + o.w + 2 <= label.x ||
+          label.y + 18 + 2 <= o.y ||
+          o.y + o.h + 2 <= label.y,
+      )
+    )
+      return label;
+  }
+  return undefined;
+}
+
 export class GenesisRenderer {
   private readonly ctx: CanvasRenderingContext2D;
   private terrain: HTMLCanvasElement | null = null;
@@ -229,50 +261,54 @@ export class GenesisRenderer {
         }
         paintBuilding(c, state, village, b, look);
       }
-      c.font = 'bold 13px system-ui';
-      c.textAlign = 'center';
-      c.fillStyle = '#252c2a';
-      const label =
-        village.name +
-        (look.abandoned
-          ? ' · deshabitada'
-          : look.mourning
-            ? ' · duelo'
-            : look.recovering
-              ? ' · en reconstrucción'
-              : look.crisis
-                ? ' · escasez'
-                : '');
-      const labelWidth = c.measureText(label).width;
-      labels.push({
-        x: village.x - labelWidth / 2 - 6,
-        y: village.y - 52,
-        w: labelWidth + 12,
-        h: 18,
-      });
-      pix(
-        c,
-        village.x - labelWidth / 2 - 6,
-        village.y - 52,
-        labelWidth + 12,
-        18,
-        look.crisis ? '#e9b395' : '#f4e4be',
-      );
-      const charter = policyOf(village);
-      if (charter !== 'commons')
-        pix(
-          c,
-          village.x - labelWidth / 2 - 6,
-          village.y - 52,
-          4,
-          18,
-          charter === 'reserve' ? '#a88743' : charter === 'memory' ? '#8472a2' : '#537f63',
-        );
-      c.fillStyle = '#252c2a';
-      c.fillText(label, village.x, village.y - 39);
+      this.drawVillageLabel(village, look, labels);
     }
     return labels;
   }
+  private drawVillageLabel(
+    village: Village,
+    look: ReturnType<typeof settlementLook>,
+    labels: MapLabel[],
+  ): void {
+    const c = this.ctx;
+    c.font = 'bold 13px system-ui';
+    c.textAlign = 'center';
+    const text =
+      village.name +
+      (look.abandoned
+        ? ' · deshabitada'
+        : look.mourning
+          ? ' · duelo'
+          : look.recovering
+            ? ' · en reconstrucción'
+            : look.crisis
+              ? ' · escasez'
+              : '');
+    const w = c.measureText(text).width + 12;
+    const bodies = [...this.positions.values()].map((p) => ({
+      x: p.x - 20,
+      y: p.y - 28,
+      w: 40,
+      h: 45,
+    }));
+    const label = placeVillageLabel(village, w, [...labels, ...bodies]);
+    if (!label) return;
+    labels.push(label);
+    pix(c, label.x, label.y, w, 18, look.crisis ? '#e9b395' : '#f4e4be');
+    const charter = policyOf(village);
+    if (charter !== 'commons')
+      pix(
+        c,
+        label.x,
+        label.y,
+        4,
+        18,
+        charter === 'reserve' ? '#a88743' : charter === 'memory' ? '#8472a2' : '#537f63',
+      );
+    c.fillStyle = '#252c2a';
+    c.fillText(text, label.x + w / 2, label.y + 13);
+  }
+
   private drawMemorials(state: GenesisState, selected: BeingId | null): void {
     const c = this.ctx;
     for (const i of state.culture.institutions) {

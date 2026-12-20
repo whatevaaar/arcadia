@@ -24,6 +24,7 @@
     "test:fast": "vitest run --project fast",
     "test:slow": "vitest run --project slow",
     "test:watch": "vitest",
+    "narrative:audit": "vite-node tools/genesis/narrative-audit.ts",
     "genesis:baseline": "vite-node tools/genesis/baseline.ts",
     "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test:partition && npm run check:architecture && npm run test:coverage",
     "test:coverage": "vitest run --project fast --coverage",

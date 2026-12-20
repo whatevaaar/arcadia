@@ -65,6 +65,15 @@ jobs:
           path: coverage/
           if-no-files-found: error
 
+      - name: Deterministic narrative audit
+        run: npm run narrative:audit --silent > narrative-audit.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: narrative-audit
+          path: narrative-audit.json
+          if-no-files-found: error
+
       - name: Production build
         run: npm run build
 
