@@ -61,3 +61,27 @@ describe('versioned checkpoint simulation', () => {
     expect(worldDigest(b)).toBe(worldDigest(a));
   });
 });
+
+it.each([
+  ['hunger', 'broken'],
+  ['energy', null],
+  ['health', -1],
+  ['age', 'old'],
+  ['goal', 'unknown'],
+  ['appearance', 999],
+  ['intention', { kind: 'forage', point: null }],
+  ['person', { habit: 'none', anchor: null, grief: [] }],
+])('rejects corrupt being field %s before ticking', (field, value) => {
+  const w = createWorld('malformed', 2);
+  Object.assign(w.beings[0]!, { [field as string]: value });
+  expect(() => loadWorld(saveWorld(w))).toThrow();
+});
+
+it('rejects corrupt domain metadata and event values', () => {
+  const w = createWorld('malformed', 2);
+  w.history[0]!.tick = -1;
+  expect(() => loadWorld(saveWorld(w))).toThrow();
+  w.history[0]!.tick = 0;
+  w.economy.nextBuildingId = 0;
+  expect(() => loadWorld(saveWorld(w))).toThrow();
+});

@@ -64,11 +64,27 @@ const TRANSCENDENTAL_METHODS = new Set([
   'hypot',
 ]);
 
-/** Build the dotted name for a simple `a.b` member expression, else null. */
+/** Recognize direct/globalThis references and static computed property names. */
+function propertyName(node) {
+  if (!node.computed && node.property.type === 'Identifier') return node.property.name;
+  if (node.computed && node.property.type === 'Literal' && typeof node.property.value === 'string')
+    return node.property.value;
+  return null;
+}
+function ambientName(node) {
+  if (node.type === 'Identifier') return node.name;
+  if (
+    node.type === 'MemberExpression' &&
+    node.object.type === 'Identifier' &&
+    ['globalThis', 'window', 'self', 'global'].includes(node.object.name)
+  )
+    return propertyName(node);
+  return null;
+}
 function memberName(node) {
-  if (node.type !== 'MemberExpression' || node.computed) return null;
-  if (node.object.type !== 'Identifier' || node.property.type !== 'Identifier') return null;
-  return `${node.object.name}.${node.property.name}`;
+  const object = ambientName(node.object);
+  const property = propertyName(node);
+  return object && property ? `${object}.${property}` : null;
 }
 
 /** @type {import('eslint').Rule.RuleModule} */
@@ -92,6 +108,24 @@ const rule = {
   },
   create(context) {
     return {
+      VariableDeclarator(node) {
+        if (!node.init || node.id.type !== 'ObjectPattern') return;
+        const object = ambientName(node.init);
+        for (const prop of node.id.properties) {
+          if (prop.type !== 'Property') continue;
+          const key =
+            prop.key.type === 'Identifier' && !prop.computed
+              ? prop.key.name
+              : prop.key.type === 'Literal'
+                ? prop.key.value
+                : null;
+          const forbidden = FORBIDDEN_MEMBERS.get(`${object}.${key}`);
+          if (forbidden)
+            context.report({ node: prop, messageId: 'forbidden', data: { reason: forbidden } });
+          else if (object === 'Math' && TRANSCENDENTAL_METHODS.has(key))
+            context.report({ node: prop, messageId: 'transcendental', data: { method: key } });
+        }
+      },
       MemberExpression(node) {
         const name = memberName(node);
         if (name === null) return;
@@ -103,23 +137,18 @@ const rule = {
         }
 
         // Engine-variant transcendentals: Math.<transcendental>
-        if (
-          node.object.type === 'Identifier' &&
-          node.object.name === 'Math' &&
-          node.property.type === 'Identifier' &&
-          TRANSCENDENTAL_METHODS.has(node.property.name)
-        ) {
+        if (ambientName(node.object) === 'Math' && TRANSCENDENTAL_METHODS.has(propertyName(node))) {
           context.report({
             node,
             messageId: 'transcendental',
-            data: { method: node.property.name },
+            data: { method: propertyName(node) },
           });
         }
       },
 
       // `new Date(...)` — constructing from the ambient clock.
       NewExpression(node) {
-        if (node.callee.type === 'Identifier' && node.callee.name === 'Date') {
+        if (ambientName(node.callee) === 'Date') {
           context.report({ node, messageId: 'newDate' });
         }
       },
