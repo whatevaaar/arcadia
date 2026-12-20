@@ -41,8 +41,6 @@
   "src/sim/genesis/stories.ts :: complexity :: Function 'foldPromise'": [24],
   "src/sim/genesis/stories.ts :: complexity :: Function 'openThreadsForEvent'": [21],
   "src/sim/genesis/world.ts :: complexity :: Function 'birth'": [19],
-  "src/sim/genesis/world.ts :: complexity :: Function 'loadWorld'": [66],
-  "src/sim/genesis/world.ts :: max-lines-per-function :: Function 'loadWorld'": [147],
   "src/ui/genesis-strings.ts :: complexity :: Function 'eventText'": [61],
   "src/ui/genesis-strings.ts :: max-lines-per-function :: Function 'eventText'": [106]
 }
