@@ -8,6 +8,7 @@ class NodeDouble {
   className = '';
   textContent = '';
   hidden = false;
+  open = false;
   scrollTop = 0;
   dataset: Record<string, string> = {};
   attributes = new Map<string, string>();
@@ -74,6 +75,21 @@ function boot(seed: string, checkpoint?: string) {
 it('opens a single eight-founder world, pins a life, inspects an important moment and preserves watch state', () => {
   const { root } = boot('ogfbmuitc2hr');
   expect(root.byClass('g-cast').children).toHaveLength(8);
+  expect(root.byClass('g-body').dataset.view).toBe('world');
+  root.byClass('g-mobile-nav').find('Habitante').click();
+  expect(root.byClass('g-body').dataset.view).toBe('person');
+  root.byClass('g-mobile-nav').find('Mundo').click();
+  expect(root.byClass('g-body').dataset.view).toBe('world');
+  const disclosure = root.byClass('g-village-more');
+  disclosure.open = true;
+  disclosure.handlers.get('toggle')?.();
+  root.find('Archivo').click();
+  expect(root.byClass('g-village-more').open).toBe(true);
+  const expanded = root.byClass('g-village-more');
+  expanded.open = false;
+  expanded.handlers.get('toggle')?.();
+  root.find('Habitante').click();
+  expect(root.byClass('g-village-more').open).toBe(false);
   expect(root.all().some((n) => n.textContent === 'Clásico')).toBe(false);
   root
     .all()
@@ -87,6 +103,7 @@ it('opens a single eight-founder world, pins a life, inspects an important momen
   ).toBe(true);
   root.find('Siguiente hito').click();
   expect(root.byClass('g-event-detail').hidden).toBe(false);
+  expect(root.byClass('g-body').dataset.view).toBe('event');
   expect(
     root
       .byClass('g-event-detail')
@@ -95,6 +112,12 @@ it('opens a single eight-founder world, pins a life, inspects an important momen
   ).toBe(true);
   root.find('Guardar').click();
   root.find('Nuevo mundo').click();
+  expect(root.byClass('g-confirm').hidden).toBe(false);
+  root.find('Cancelar').click();
+  expect(root.byClass('g-confirm').hidden).toBe(true);
+  expect(root.byClass('g-watch').children.length).toBeGreaterThan(0);
+  root.find('Nuevo mundo').click();
+  root.find('Crear mundo').click();
   expect(root.byClass('g-watch').children).toHaveLength(0);
   root.find('Continuar guardado').click();
   expect(
@@ -140,6 +163,7 @@ it('stepping to a milestone stops at the actual scarce decision window, across l
   root.find('Siguiente hito').click();
   const prompt = root.byClass('g-intervention g-opportunity');
   expect(prompt.hidden).toBe(false);
+  expect(root.byClass('g-body').dataset.view).toBe('person');
   expect(prompt.find('Una ración, una decisión')).toBeDefined();
   root.find('Guardar').click();
   const stopped = loadWorld(storage.get('arcadia-genesis-checkpoint-v2')!);
@@ -172,6 +196,7 @@ it('allows following an unresolved story across lenses and checkpoints', async (
   expect(root.find('Historia en seguimiento')).toBeDefined();
   root.find('Guardar').click();
   root.find('Nuevo mundo').click();
+  root.find('Crear mundo').click();
   expect(root.byClass('g-stakes').hidden).toBe(true);
   root.find('Continuar guardado').click();
   expect(root.find('Dejar de seguir historia')).toBeDefined();

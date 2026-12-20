@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 import { createWorld, saveWorld } from '../src/sim/genesis/world.js';
 import { stepWorld } from '../src/sim/genesis/life.js';
@@ -6,17 +7,34 @@ import { DAY_TICKS } from '../src/sim/genesis/model.js';
 const SEED = '/?seed=ogfbmuitc2hr';
 const SAVE = 'arcadia-genesis-checkpoint-v2';
 
+async function menuAction(page: Page, name: string): Promise<void> {
+  const menu = page.locator('.g-world-menu');
+  if (!(await menu.evaluate((node: HTMLDetailsElement) => node.open)))
+    await menu.locator('summary').click();
+  await page.getByRole('button', { name, exact: true }).click();
+}
+
 test('real canvas, observer navigation, and save/resume', async ({ page }, info) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(SEED);
   await expect(page.locator('.g-cast')).toBeVisible();
   await page.getByRole('button', { name: 'Pausa', exact: true }).click();
+  if (info.project.name === 'mobile') {
+    await expect(page.locator('.g-mobile-nav')).toBeVisible();
+    await page.getByRole('button', { name: 'Habitante', exact: true }).click();
+  }
   await expect(page.getByRole('button', { name: 'Fijar a Numa' })).toBeVisible();
   await page.getByRole('button', { name: 'Fijar a Numa' }).click();
   await expect(page.locator('.g-watch')).toContainText('Numa');
+  if (info.project.name === 'mobile')
+    await page.getByRole('button', { name: 'Mundo', exact: true }).click();
   const canvas = page.locator('canvas.g-world');
   await expect(canvas).toBeVisible();
+  await info.attach('world', {
+    body: await page.screenshot({ animations: 'disabled' }),
+    contentType: 'image/png',
+  });
   await expect
     .poll(() =>
       canvas.evaluate((node: HTMLCanvasElement) => {
@@ -35,19 +53,24 @@ test('real canvas, observer navigation, and save/resume', async ({ page }, info)
     true,
   );
   await page.getByRole('button', { name: 'Siguiente hito', exact: true }).click();
+  await expect(page.locator('.g-event-detail h2')).toBeInViewport();
+  await info.attach('moment', {
+    body: await page.screenshot({ animations: 'disabled' }),
+    contentType: 'image/png',
+  });
   await page.getByRole('button', { name: 'Archivo', exact: true }).click();
   await expect(page.locator('.g-feed')).toBeVisible();
-  await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await menuAction(page, 'Guardar');
   await expect(page.locator('.g-status')).toHaveText('Mundo guardado.');
   const checkpoint = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), SAVE);
   expect(checkpoint.seed).toBe('ogfbmuitc2hr');
   expect(checkpoint.tick).toBeGreaterThan(0);
   await page.reload();
   await page.getByRole('button', { name: 'Pausa', exact: true }).click();
-  await page.getByRole('button', { name: 'Continuar guardado', exact: true }).click();
+  await menuAction(page, 'Continuar guardado');
   await expect(page.locator('.g-status')).toHaveText('Mundo recuperado.');
   await expect(page.locator('.g-watch')).toContainText('Numa');
-  await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await menuAction(page, 'Guardar');
   const restored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), SAVE);
   expect(restored).toEqual(checkpoint);
   expect(errors).toEqual([]);
@@ -60,15 +83,15 @@ test('real canvas, observer navigation, and save/resume', async ({ page }, info)
 test('corrupt save does not replace the running world', async ({ page }) => {
   await page.goto(SEED);
   await page.getByRole('button', { name: 'Pausa', exact: true }).click();
-  await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await menuAction(page, 'Guardar');
   await page.evaluate((key) => {
     const broken = JSON.parse(localStorage.getItem(key)!);
     broken.beings[0].hunger = 'broken';
     localStorage.setItem(key, JSON.stringify(broken));
   }, SAVE);
-  await page.getByRole('button', { name: 'Continuar guardado', exact: true }).click();
+  await menuAction(page, 'Continuar guardado');
   await expect(page.locator('.g-status')).toHaveText('No hay guardado compatible.');
-  await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await menuAction(page, 'Guardar');
   expect(
     await page.evaluate(
       (key) => Number.isFinite(JSON.parse(localStorage.getItem(key)!).beings[0].hunger),
@@ -86,8 +109,10 @@ test('deterministic canvas visual baseline', async ({ page }, info) => {
   });
   await page.goto(SEED);
   await page.getByRole('button', { name: 'Pausa', exact: true }).click();
-  await page.getByRole('button', { name: 'Continuar guardado', exact: true }).click();
+  await menuAction(page, 'Continuar guardado');
   await expect(page.locator('.g-status')).toHaveText('Mundo recuperado.');
+  if (info.project.name === 'mobile')
+    await page.getByRole('button', { name: 'Mundo', exact: true }).click();
   const canvas = page.locator('canvas.g-world');
   // Normalize the canvas frame against host font metrics. Responsive layout is
   // checked independently in the interaction scenario above.

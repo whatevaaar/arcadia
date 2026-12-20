@@ -850,3 +850,307 @@ body {
     padding-inline: 4px;
   }
 }
+
+/* Compact transport and a deliberate expandable archive of world operations. */
+.g-header {
+  position: relative;
+  z-index: 5;
+}
+.g-controls {
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+.g-world-menu {
+  position: relative;
+}
+.g-world-menu > summary {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+}
+.g-world-menu > summary::after {
+  content: '⌄';
+  margin-left: 8px;
+}
+.g-world-menu[open] > summary {
+  border-color: var(--g-gold);
+}
+.g-menu-content {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 10;
+  width: min(310px, calc(100vw - 24px));
+  background: var(--g-panel);
+  border: 1px solid #a48e65;
+  border-radius: 10px;
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+  box-shadow: 0 8px 25px #0c1713a8;
+  max-height: min(75dvh, 440px);
+  overflow: auto;
+}
+.g-menu-content .g-button {
+  white-space: normal;
+}
+.g-speeds {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+.g-confirm {
+  border: 1px solid var(--g-gold);
+  background: #4b4233;
+  border-radius: 6px;
+  padding: 8px;
+  display: grid;
+  gap: 6px;
+}
+.g-confirm p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.genesis [hidden] {
+  display: none !important;
+}
+.g-mobile-nav {
+  display: none;
+}
+.g-village-panel {
+  display: block;
+  border-right: 1px solid #c4b28e;
+  min-width: min(270px, 100%);
+  padding: 2px 8px 2px 0;
+}
+.g-village-summary,
+.g-village-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  line-height: 1.4;
+}
+.g-village-summary > strong:first-child {
+  font-family: var(--g-display);
+  font-size: 17px;
+}
+.g-village-more {
+  margin-top: 3px;
+  min-width: 0;
+}
+.g-village-more > summary {
+  cursor: pointer;
+  color: #34483a;
+  font-weight: 600;
+  padding: 4px 0;
+}
+.g-village-details {
+  padding: 7px 0;
+  border-top: 1px solid #c4b28e;
+}
+.g-village-details > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.g-village-details > .g-button:first-of-type {
+  white-space: normal;
+  text-align: left;
+}
+.g-village-panel:last-child {
+  border-right: 0;
+}
+
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
+  .genesis {
+    overflow: hidden !important;
+  }
+  .g-header {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'brand clock' 'controls controls';
+    gap: 7px;
+    padding: 8px 12px;
+    flex-shrink: 0;
+  }
+  .g-brand {
+    grid-area: brand;
+    min-width: 0;
+  }
+  .g-brand strong {
+    font-size: 22px;
+  }
+  .g-brand small {
+    display: none;
+  }
+  .g-clock {
+    grid-area: clock;
+    text-align: right;
+  }
+  .g-controls {
+    grid-area: controls;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto;
+    margin: 0;
+  }
+  .g-controls .g-button {
+    font-size: 13px !important;
+    min-height: 44px;
+  }
+  .g-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .g-stage {
+    height: auto;
+    flex: 1;
+    min-height: 0;
+    padding: 8px 12px;
+    gap: 6px;
+    overflow: hidden;
+  }
+  .g-body[data-view='world'] .g-aside {
+    display: none;
+  }
+  .g-body:not([data-view='world']) .g-stage {
+    display: contents;
+  }
+  .g-body:not([data-view='world']) .g-canvas-wrap,
+  .g-body:not([data-view='world']) .g-village,
+  .g-body:not([data-view='world']):not([data-view='person']) .g-cast {
+    display: none;
+  }
+  .g-body[data-view='person'] .g-cast {
+    flex-shrink: 0;
+    padding: 6px 8px;
+  }
+  .g-aside {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 16px;
+    border: 0;
+  }
+  .g-lenses {
+    display: none;
+  }
+  .g-mobile-nav {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+    background: var(--g-bg);
+    border-top: 1px solid var(--g-border);
+    flex-shrink: 0;
+  }
+  .g-mobile-nav .g-button {
+    min-height: 44px;
+    font-size: 11px !important;
+    padding: 6px 2px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .g-mobile-nav .g-button[aria-pressed='true'] {
+    background: var(--g-gold);
+    color: var(--g-ink);
+    font-weight: 700;
+  }
+  .g-canvas-wrap {
+    min-height: 105px;
+  }
+  .g-village {
+    max-height: min(33dvh, 240px);
+    flex-shrink: 0;
+    padding: 8px 10px;
+    scroll-snap-type: x proximity;
+  }
+  .g-village-panel {
+    flex: 0 0 100%;
+    min-width: 0;
+    scroll-snap-align: start;
+  }
+  .g-village-more > summary {
+    padding: 7px 0;
+    min-height: 36px;
+  }
+  .g-village-details .g-button {
+    min-height: 44px;
+    font-size: 12px !important;
+  }
+  .g-cast {
+    min-height: 66px;
+    flex-shrink: 0;
+  }
+  .g-being {
+    min-width: 62px;
+    min-height: 62px;
+    font-size: 12px !important;
+  }
+  .g-portrait {
+    width: 40px;
+    height: 40px;
+  }
+  .g-map-toolbar {
+    bottom: 6px;
+    right: 6px;
+    gap: 4px;
+  }
+  .g-map-toolbar .g-button {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 12px !important;
+    padding-inline: 7px;
+  }
+  .g-status:not(:empty) {
+    max-height: 3.7em;
+    overflow: auto;
+    font-size: 12px;
+  }
+  .g-aside .g-button {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 14px !important;
+  }
+}
+@media (max-height: 500px) and (pointer: coarse) {
+  .g-header {
+    display: flex;
+    gap: 8px;
+    flex-wrap: nowrap;
+    padding: 5px 8px;
+  }
+  .g-clock {
+    font-size: 11px;
+  }
+  .g-controls {
+    display: flex;
+    margin-left: auto;
+  }
+  .g-stage {
+    padding: 4px 8px;
+  }
+  .g-cast {
+    min-height: 54px;
+  }
+  .g-being {
+    min-height: 54px;
+  }
+  .g-being .g-portrait {
+    width: 30px;
+    height: 30px;
+  }
+  .g-village {
+    max-height: 28dvh;
+    padding-block: 4px;
+  }
+  .g-mobile-nav {
+    padding-block: 3px;
+  }
+}
