@@ -43,31 +43,32 @@ export type BeingPose =
   | 'calm'
   | 'quiet'
   | 'warm'
-  | 'craft';
+  | 'craft'
+  | 'comfort'
+  | 'company'
+  | 'argument'
+  | 'guarded';
+const ACTION_POSE: Partial<Record<NonNullable<SceneSubject['intention']>['kind'], BeingPose>> = {
+  rest: 'sleep',
+  share: 'offer',
+  comfort: 'comfort',
+  build: 'work',
+  chop: 'work',
+  forage: 'work',
+  play: 'play',
+  migrate: 'travel',
+  trade: 'travel',
+  argue: 'argument',
+  refuse: 'guarded',
+};
 export function beingPose(b: SceneSubject): BeingPose {
   if (b.health < 45 || b.hunger >= 85) return 'hungry';
   if (b.person.grief.length || b.intention?.reason === 'memorial') return 'grief';
   if (b.intention?.reason === 'quiet-moment') return 'quiet';
   if (b.intention?.reason === 'hearth-moment') return 'warm';
   if (b.intention?.reason === 'craft-moment') return 'craft';
-  switch (b.intention?.kind) {
-    case 'rest':
-      return 'sleep';
-    case 'share':
-    case 'comfort':
-      return 'offer';
-    case 'build':
-    case 'chop':
-    case 'forage':
-      return 'work';
-    case 'play':
-      return 'play';
-    case 'migrate':
-    case 'trade':
-      return 'travel';
-    default:
-      return 'calm';
-  }
+  if (b.intention?.reason === 'company-moment') return 'company';
+  return ACTION_POSE[b.intention?.kind ?? 'wander'] ?? 'calm';
 }
 type SpritePixel = (x: number, y: number, w: number, h: number, color: string) => void;
 
@@ -256,8 +257,17 @@ function drawArms({
         : pose === 'work'
           ? 12 - (frame % 2) * 3
           : 14 + crouch;
-  p(Math.max(0, coatLeft - 3), arm, 4, 4, shade);
-  p(Math.min(20, coatLeft + coatWidth - 1), arm, 4, 4, shade);
+  const gesture = socialGesture(pose, frame, arm);
+  p(Math.max(0, coatLeft - 3), gesture[0], 4, 4, shade);
+  p(Math.min(20, coatLeft + coatWidth - 1), gesture[1], 4, 4, shade);
+}
+
+function socialGesture(pose: BeingPose, frame: number, neutral: number): [number, number] {
+  if (pose === 'comfort') return [14, 11];
+  if (pose === 'company') return [14, 9 - (frame % 2)];
+  if (pose === 'argument') return [9 + (frame % 2), 12];
+  if (pose === 'guarded') return [12, 12];
+  return [neutral, neutral];
 }
 
 function drawHeldItem({ p, b, pose, frame }: SpritePaint): void {

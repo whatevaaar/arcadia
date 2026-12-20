@@ -127,7 +127,7 @@ it('habits select distinct downtime activities, with real comfort and a cooldown
   const expected = [
     ['hearth', 'hearth-moment', 'warm'],
     ['solitude', 'quiet-moment', 'quiet'],
-    ['company', 'company-moment', 'play'],
+    ['company', 'company-moment', 'company'],
     ['craft', 'craft-moment', 'craft'],
   ] as const;
   s.tick = DAY_TICKS * 3;

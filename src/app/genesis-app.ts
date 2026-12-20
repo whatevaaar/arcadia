@@ -1,3 +1,4 @@
+import { castActivity, castPortraitKey } from './genesis-cast.js';
 import { openingBeat, openingCast, openingPremise, openingProfile } from './genesis-opening.js';
 import { rememberFocus } from './genesis-focus.js';
 import { MapGestures } from './genesis-map-gestures.js';
@@ -994,7 +995,10 @@ export class GenesisApp {
   private renderCast(): void {
     const signature =
       this.state.beings
-        .map((b) => `${b.id}:${b.died}:${lifeStage(b.age)}:${this.favorites.has(b.id)}`)
+        .map(
+          (b) =>
+            `${b.id}:${b.died}:${lifeStage(b.age)}:${this.favorites.has(b.id)}:${castPortraitKey(b)}`,
+        )
         .join('|') +
       ';' +
       this.selected;
@@ -1011,6 +1015,7 @@ export class GenesisApp {
           .map((b) => {
             const tile = el('button', 'g-being');
             tile.setAttribute('aria-pressed', String(b.id === this.selected));
+            tile.dataset.focusKey = 'cast-' + b.id;
             tile.style.setProperty('--being-color', palette(b));
             tile.append(
               portrait(b),
@@ -1019,6 +1024,7 @@ export class GenesisApp {
                 '',
                 b.name + (alive(b) ? '' : ' †') + (this.favorites.has(b.id) ? ' ♥' : ''),
               ),
+              el('small', 'g-being-activity', castActivity(b)),
             );
             tile.addEventListener('click', () => this.select(b.id));
             return tile;
