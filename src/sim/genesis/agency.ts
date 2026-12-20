@@ -13,7 +13,7 @@ import {
 import { Rng } from '../../engine/prng.js';
 import { sqrt } from '../../engine/sim-math.js';
 import { alive, bound, distanceSquared, DAY_TICKS } from './model.js';
-import type { Action, Being, GenesisState, Intention, Point } from './model.js';
+import type { Action, Being, GenesisState, Intention, Point, Relationship } from './model.js';
 import { relationship, WORLD_SIZE } from './world.js';
 import { completeTravel, travelIntention } from './civilization.js';
 import { culturalIntention, performRitual, faith } from './culture.js';
@@ -234,6 +234,262 @@ function ageAllows(b: Being, intent: Intention): boolean {
     );
   return true;
 }
+interface SocialEncounter {
+  state: GenesisState;
+  b: Being;
+  target: Being;
+  intent: Intention;
+  rel: Relationship;
+  back: Relationship;
+  context: number[];
+}
+
+// Returns whether the shared encounter epilogue should run. A request (accepted or refused)
+// and an invalid encounter exit early exactly as they did in the original rules.
+function completeRefusal({ state, b, target, context }: SocialEncounter): boolean {
+  if (
+    b.food !== 1 ||
+    b.hunger < 48 ||
+    target.hunger < 75 ||
+    (b.person.lastDilemma >= 0 && state.tick - b.person.lastDilemma < DAY_TICKS * 3)
+  )
+    return false;
+  refuse(
+    state,
+    b,
+    target,
+    'last-ration',
+    [
+      ...relevantHungerCause(state, target),
+      ...(b.person.promise !== null && b.person.attachment === target.id ? [b.person.promise] : []),
+    ],
+    context,
+  );
+  b.person.lastDilemma = state.tick;
+  return true;
+}
+
+function completeRequest({ state, b, target, context }: SocialEncounter): void {
+  if (
+    b.food > 0 ||
+    b.hunger < 65 ||
+    target.food === 0 ||
+    state.history.some(
+      (e) =>
+        e.kind === 'request' &&
+        e.actor === b.id &&
+        e.target === target.id &&
+        state.tick - e.tick < DAY_TICKS * 2,
+    )
+  )
+    return;
+  const request = record(
+    state,
+    'request',
+    b,
+    target,
+    'food',
+    relevantHungerCause(state, b),
+    context,
+  );
+  if (refuses(state, target, b)) {
+    refuse(
+      state,
+      target,
+      b,
+      target.food === 1 ? 'last-ration' : 'request',
+      [
+        request.id,
+        ...(target.person.promise !== null && target.person.attachment === b.id
+          ? [target.person.promise]
+          : []),
+      ],
+      context,
+    );
+  } else {
+    completeIntention(state, target, {
+      kind: 'share',
+      point: b,
+      target: b.id,
+      remaining: 0,
+      reason: 'asked',
+      object: request.id,
+    });
+  }
+}
+
+function completeShare({ state, b, target, intent, rel, back, context }: SocialEncounter): void {
+  if (!(b.food > 0 && target.hunger > 35)) return;
+  const costly =
+    b.food === 1 && b.hunger >= 48 && ['sacrifice', 'oath', 'asked'].includes(intent.reason);
+  b.food--;
+  target.hunger = bound(target.hunger - 40);
+  b.mood = bound(b.mood + 7);
+  target.mood = bound(target.mood + 15);
+  rel.affection = bound(rel.affection + 8);
+  back.trust = bound(back.trust + 25);
+  if (b.goal === 'provide') b.goalProgress = bound(b.goalProgress + 12);
+  const e = record(
+    state,
+    'help',
+    b,
+    target,
+    'food',
+    [
+      ...relevantHungerCause(state, target),
+      ...(intent.reason === 'asked' && intent.object !== undefined ? [intent.object] : []),
+    ],
+    context,
+  );
+  if (costly && state.tick - b.person.lastDilemma >= 600) {
+    const choice = record(state, 'sacrifice', b, target, 'food', [
+      e.id,
+      ...(b.person.promise !== null && b.person.attachment === target.id ? [b.person.promise] : []),
+    ]);
+    b.person.lastDilemma = state.tick;
+    target.memories.push({ event: choice.id, about: b.id, feeling: 55 });
+  }
+  target.memories.push({ event: e.id, about: b.id, feeling: 35 });
+  b.memories.push({ event: e.id, about: target.id, feeling: 12 });
+  if (back.trust <= 70) learn(state, target, -5, e.id);
+}
+
+function completeComfort({ state, b, target, rel, back, context }: SocialEncounter): void {
+  target.mood = bound(target.mood + 22);
+  back.trust = bound(back.trust + 14);
+  rel.affection = bound(rel.affection + 10);
+  const e = record(state, 'help', b, target, 'comfort', [], context);
+  target.memories.push({ event: e.id, about: b.id, feeling: 25 });
+}
+
+function completeReconciliation({
+  state,
+  b,
+  target,
+  rel,
+  back,
+  context,
+}: SocialEncounter): boolean {
+  const cause = grievance(state, b, target);
+  if (cause === undefined || b.energy < 15) return false;
+  b.energy = bound(b.energy - 10);
+  rel.resentment = bound(rel.resentment - 25);
+  back.resentment = bound(back.resentment - 15);
+  rel.trust = bound(rel.trust + 12);
+  back.trust = bound(back.trust + 8);
+  const e = record(state, 'reconciliation', b, target, 'repair', [cause], context);
+  learn(state, b, -12, e.id);
+  learn(state, target, -6, e.id);
+  return true;
+}
+
+function completeArgument({
+  state,
+  b,
+  target,
+  intent,
+  rel,
+  back,
+  context,
+}: SocialEncounter): boolean {
+  if (intent.reason === 'values') return debate(state, b, target);
+  const cause = grievance(state, b, target);
+  if (cause === undefined) return false;
+  rel.resentment = bound(rel.resentment - 12);
+  back.resentment = bound(back.resentment + 18);
+  back.trust = bound(back.trust - 8);
+  target.mood = bound(target.mood - 16);
+  const e = record(state, 'argument', b, target, 'grudge', [cause], context);
+  // A confrontation cannot recursively become a new grievance in an endless loop.
+  target.memories.push({ event: e.id, about: b.id, feeling: -15 });
+  learn(state, target, 10, e.id);
+  return true;
+}
+
+function completePlay({ state, b, target, rel, back, context }: SocialEncounter): void {
+  // Different dispositions can turn an encounter into friction, but a strong
+  // established friendship makes the same encounter much safer.
+  if (target.trait === 'bold' && target.mood < 42 && back.trust < 20) {
+    back.resentment = bound(back.resentment + 20);
+    rel.resentment = bound(rel.resentment + 15);
+    b.mood = bound(b.mood - 12);
+    const e = record(state, 'argument', target, b, 'rejected', [], context);
+    b.memories.push({ event: e.id, about: target.id, feeling: -18 });
+    learn(state, b, 8, e.id);
+  } else {
+    const wasFriend = rel.affection >= 30;
+    rel.affection = bound(rel.affection + 12);
+    back.affection = bound(back.affection + 9);
+    rel.trust = bound(rel.trust + 8);
+    back.trust = bound(back.trust + 6);
+    b.mood = bound(b.mood + 10);
+    target.mood = bound(target.mood + 8);
+    const e = record(
+      state,
+      !wasFriend && rel.affection >= 30 ? 'bond' : 'play',
+      b,
+      target,
+      'company',
+      [],
+      context,
+    );
+    b.memories.push({ event: e.id, about: target.id, feeling: 10 });
+    if (b.goal === 'belong') b.goalProgress = bound(b.goalProgress + 7);
+  }
+}
+
+function applySocialAction(encounter: SocialEncounter): boolean {
+  switch (encounter.intent.kind) {
+    case 'refuse':
+      return completeRefusal(encounter);
+    case 'request':
+      completeRequest(encounter);
+      return false;
+    case 'share':
+      completeShare(encounter);
+      break;
+    case 'comfort':
+      completeComfort(encounter);
+      break;
+    case 'reconcile':
+      return completeReconciliation(encounter);
+    case 'argue':
+      return completeArgument(encounter);
+    case 'play':
+      completePlay(encounter);
+      break;
+  }
+  return true;
+}
+
+function completeSocialEncounter(
+  state: GenesisState,
+  b: Being,
+  target: Being,
+  intent: Intention,
+): void {
+  b.lastSocial = state.tick;
+  target.lastSocial = state.tick;
+  const rel = relationship(b, target.id),
+    back = relationship(target, b.id);
+  const context = [...new Set([...latestEvent(state, b.id), ...latestEvent(state, target.id)])];
+  if (!applySocialAction({ state, b, target, intent, rel, back, context })) return;
+  constrainMood(b);
+  constrainMood(target);
+  b.social = bound(b.social - 36);
+  target.social = bound(target.social - 20);
+}
+
+function completeWander(state: GenesisState, b: Being): void {
+  const region = Math.floor(b.x / 120) + 8 * Math.floor(b.y / 120);
+  if (!b.explored.includes(region)) {
+    b.explored.push(region);
+    if (b.goal === 'discover') b.goalProgress = bound(b.goalProgress + 8);
+    if (b.trait === 'curious' && b.explored.length % 4 === 0)
+      record(state, 'discovery', b, null, 'landmark');
+  }
+}
+
 export function completeIntention(state: GenesisState, b: Being, intent: Intention): void {
   const target = state.beings.find((a) => a.id === intent.target && alive(a));
   personalCompletion(state, b, intent);
@@ -253,191 +509,11 @@ export function completeIntention(state: GenesisState, b: Being, intent: Intenti
   }
   if (completeWork(state, b, intent)) return;
   if (intent.kind === 'wander') {
-    const region = Math.floor(b.x / 120) + 8 * Math.floor(b.y / 120);
-    if (!b.explored.includes(region)) {
-      b.explored.push(region);
-      if (b.goal === 'discover') b.goalProgress = bound(b.goalProgress + 8);
-      if (b.trait === 'curious' && b.explored.length % 4 === 0)
-        record(state, 'discovery', b, null, 'landmark');
-    }
+    completeWander(state, b);
     return;
   }
   if (!target || distanceSquared(b, target) > 32 ** 2) return;
-  b.lastSocial = state.tick;
-  target.lastSocial = state.tick;
-  const rel = relationship(b, target.id),
-    back = relationship(target, b.id);
-  const context = [...new Set([...latestEvent(state, b.id), ...latestEvent(state, target.id)])];
-  if (intent.kind === 'refuse') {
-    if (
-      b.food !== 1 ||
-      b.hunger < 48 ||
-      target.hunger < 75 ||
-      (b.person.lastDilemma >= 0 && state.tick - b.person.lastDilemma < DAY_TICKS * 3)
-    )
-      return;
-    refuse(
-      state,
-      b,
-      target,
-      'last-ration',
-      [
-        ...relevantHungerCause(state, target),
-        ...(b.person.promise !== null && b.person.attachment === target.id
-          ? [b.person.promise]
-          : []),
-      ],
-      context,
-    );
-    b.person.lastDilemma = state.tick;
-  } else if (intent.kind === 'request') {
-    if (
-      b.food > 0 ||
-      b.hunger < 65 ||
-      target.food === 0 ||
-      state.history.some(
-        (e) =>
-          e.kind === 'request' &&
-          e.actor === b.id &&
-          e.target === target.id &&
-          state.tick - e.tick < DAY_TICKS * 2,
-      )
-    )
-      return;
-    const request = record(
-      state,
-      'request',
-      b,
-      target,
-      'food',
-      relevantHungerCause(state, b),
-      context,
-    );
-    if (refuses(state, target, b)) {
-      refuse(
-        state,
-        target,
-        b,
-        target.food === 1 ? 'last-ration' : 'request',
-        [
-          request.id,
-          ...(target.person.promise !== null && target.person.attachment === b.id
-            ? [target.person.promise]
-            : []),
-        ],
-        context,
-      );
-    } else {
-      completeIntention(state, target, {
-        kind: 'share',
-        point: b,
-        target: b.id,
-        remaining: 0,
-        reason: 'asked',
-        object: request.id,
-      });
-    }
-    return;
-  } else if (intent.kind === 'share' && b.food > 0 && target.hunger > 35) {
-    const costly =
-      b.food === 1 && b.hunger >= 48 && ['sacrifice', 'oath', 'asked'].includes(intent.reason);
-    b.food--;
-    target.hunger = bound(target.hunger - 40);
-    b.mood = bound(b.mood + 7);
-    target.mood = bound(target.mood + 15);
-    rel.affection = bound(rel.affection + 8);
-    back.trust = bound(back.trust + 25);
-    if (b.goal === 'provide') b.goalProgress = bound(b.goalProgress + 12);
-    const e = record(
-      state,
-      'help',
-      b,
-      target,
-      'food',
-      [
-        ...relevantHungerCause(state, target),
-        ...(intent.reason === 'asked' && intent.object !== undefined ? [intent.object] : []),
-      ],
-      context,
-    );
-    if (costly && state.tick - b.person.lastDilemma >= 600) {
-      const choice = record(state, 'sacrifice', b, target, 'food', [
-        e.id,
-        ...(b.person.promise !== null && b.person.attachment === target.id
-          ? [b.person.promise]
-          : []),
-      ]);
-      b.person.lastDilemma = state.tick;
-      target.memories.push({ event: choice.id, about: b.id, feeling: 55 });
-    }
-    target.memories.push({ event: e.id, about: b.id, feeling: 35 });
-    b.memories.push({ event: e.id, about: target.id, feeling: 12 });
-    if (back.trust <= 70) learn(state, target, -5, e.id);
-  } else if (intent.kind === 'comfort') {
-    target.mood = bound(target.mood + 22);
-    back.trust = bound(back.trust + 14);
-    rel.affection = bound(rel.affection + 10);
-    const e = record(state, 'help', b, target, 'comfort', [], context);
-    target.memories.push({ event: e.id, about: b.id, feeling: 25 });
-  } else if (intent.kind === 'reconcile') {
-    const cause = grievance(state, b, target);
-    if (cause === undefined || b.energy < 15) return;
-    b.energy = bound(b.energy - 10);
-    rel.resentment = bound(rel.resentment - 25);
-    back.resentment = bound(back.resentment - 15);
-    rel.trust = bound(rel.trust + 12);
-    back.trust = bound(back.trust + 8);
-    const e = record(state, 'reconciliation', b, target, 'repair', [cause], context);
-    learn(state, b, -12, e.id);
-    learn(state, target, -6, e.id);
-  } else if (intent.kind === 'argue' && intent.reason === 'values') {
-    if (!debate(state, b, target)) return;
-  } else if (intent.kind === 'argue') {
-    const cause = grievance(state, b, target);
-    if (cause === undefined) return;
-    rel.resentment = bound(rel.resentment - 12);
-    back.resentment = bound(back.resentment + 18);
-    back.trust = bound(back.trust - 8);
-    target.mood = bound(target.mood - 16);
-    const e = record(state, 'argument', b, target, 'grudge', [cause], context);
-    // A confrontation cannot recursively become a new grievance in an endless loop.
-    target.memories.push({ event: e.id, about: b.id, feeling: -15 });
-    learn(state, target, 10, e.id);
-  } else if (intent.kind === 'play') {
-    // Different dispositions can turn an encounter into friction, but a strong
-    // established friendship makes the same encounter much safer.
-    if (target.trait === 'bold' && target.mood < 42 && back.trust < 20) {
-      back.resentment = bound(back.resentment + 20);
-      rel.resentment = bound(rel.resentment + 15);
-      b.mood = bound(b.mood - 12);
-      const e = record(state, 'argument', target, b, 'rejected', [], context);
-      b.memories.push({ event: e.id, about: target.id, feeling: -18 });
-      learn(state, b, 8, e.id);
-    } else {
-      const wasFriend = rel.affection >= 30;
-      rel.affection = bound(rel.affection + 12);
-      back.affection = bound(back.affection + 9);
-      rel.trust = bound(rel.trust + 8);
-      back.trust = bound(back.trust + 6);
-      b.mood = bound(b.mood + 10);
-      target.mood = bound(target.mood + 8);
-      const e = record(
-        state,
-        !wasFriend && rel.affection >= 30 ? 'bond' : 'play',
-        b,
-        target,
-        'company',
-        [],
-        context,
-      );
-      b.memories.push({ event: e.id, about: target.id, feeling: 10 });
-      if (b.goal === 'belong') b.goalProgress = bound(b.goalProgress + 7);
-    }
-  }
-  constrainMood(b);
-  constrainMood(target);
-  b.social = bound(b.social - 36);
-  target.social = bound(target.social - 20);
+  completeSocialEncounter(state, b, target, intent);
 }
 
 export function advanceIntentions(state: GenesisState): void {

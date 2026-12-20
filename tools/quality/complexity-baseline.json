@@ -13,9 +13,7 @@
   "src/render/genesis-settlement-art.ts :: complexity :: Function 'paintSettlementGround'": [25],
   "src/sim/genesis/agency.ts :: complexity :: Function 'advanceIntentions'": [16],
   "src/sim/genesis/agency.ts :: complexity :: Function 'chooseIntention'": [29],
-  "src/sim/genesis/agency.ts :: complexity :: Function 'completeIntention'": [60],
   "src/sim/genesis/agency.ts :: complexity :: Function 'socialIntention'": [26],
-  "src/sim/genesis/agency.ts :: max-lines-per-function :: Function 'completeIntention'": [202],
   "src/sim/genesis/checkpoint-validation.ts :: complexity :: Function 'validateBeing'": [39],
   "src/sim/genesis/checkpoint-validation.ts :: complexity :: Function 'validateCheckpointValues'": [
     45
