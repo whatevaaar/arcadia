@@ -115,6 +115,7 @@ export class GenesisApp {
   private follow = false;
   private selectedPlace: number | null = null;
   private timelineOpen = false;
+  private readonly expandedVillages = new Set<number>();
   private favorites = new Set<BeingId>();
   private lens: 'person' | 'stories' | 'archive' | 'event' = 'person';
   private selectedEvent: number | null = null;
@@ -130,6 +131,10 @@ export class GenesisApp {
   private archiveFilter: 'all' | 'watched' | 'important' = 'important';
   private archiveLimit = 24;
   private readonly tabs = new Map<string, HTMLButtonElement>();
+  private readonly mobileTabs = new Map<string, HTMLButtonElement>();
+  private readonly body = el('main', 'g-body');
+  private readonly worldMenu = el('details', 'g-world-menu');
+  private mobileView: 'world' | typeof this.lens = 'world';
   private readonly hud = el('div', 'g-hud');
   private readonly watch = el('section', 'g-watch');
   private readonly stakes = el('section', 'g-stakes');
@@ -150,7 +155,7 @@ export class GenesisApp {
   private readonly clock = el('span', 'g-clock');
   private readonly canvas = el('canvas', 'g-world');
   private readonly renderer: GenesisRenderer;
-  private readonly focus = el('button', 'g-button', 'Seguir');
+  private readonly focus = el('button', 'g-button', 'Cámara: seguir');
   private readonly pause = el('button', 'g-button', 'Pausa');
   private speed: SpeedStep = 1;
   private readonly speedButtons = new Map<SpeedStep, HTMLButtonElement>();
@@ -210,6 +215,7 @@ export class GenesisApp {
           this.seenEvent = this.state.nextEventId - 1;
           if (this.opportunityPaused) {
             this.opportunityPaused = false;
+            this.changeLens('person');
             this.refresh();
             this.status.textContent = 'Hay una decisión de racionamiento disponible.';
             return;
@@ -267,11 +273,34 @@ export class GenesisApp {
       this.feed,
       this.eventDetail,
     );
-    const body = el('main', 'g-body');
-    body.append(stage, this.aside);
-    root.append(this.header, body, this.status);
+    this.body.append(stage, this.aside);
+    root.append(this.header, this.body, this.status, this.mobileNavigation());
     this.refreshSpeed();
     this.refresh();
+  }
+  private mobileNavigation(): HTMLElement {
+    const nav = el('nav', 'g-mobile-nav');
+    nav.setAttribute('aria-label', 'Explorar Arcadia');
+    for (const [id, label] of [
+      ['world', 'Mundo'],
+      ['stories', 'Historias'],
+      ['person', 'Habitante'],
+      ['archive', 'Archivo'],
+      ['event', 'Momento'],
+    ] as const) {
+      const button = this.button(label, () => {
+        if (id === 'world') this.showWorld();
+        else this.changeLens(id);
+        this.refresh();
+      });
+      button.setAttribute('aria-pressed', 'false');
+      this.mobileTabs.set(id, button);
+      nav.append(button);
+    }
+    return nav;
+  }
+  private showWorld(): void {
+    this.mobileView = 'world';
   }
   private setupHeader(): void {
     const brand = el('div', 'g-brand');
@@ -292,14 +321,17 @@ export class GenesisApp {
       }
       this.pause.textContent = this.loop.isPaused() ? 'Continuar' : 'Pausa';
     });
-    controls.append(this.pause);
     this.autoButton.setAttribute('aria-pressed', 'true');
     this.autoButton.addEventListener('click', () => {
       this.autoPause = !this.autoPause;
       if (!this.autoPause) this.pendingScenes = [];
       this.autoButton.setAttribute('aria-pressed', String(this.autoPause));
     });
-    controls.append(this.autoButton);
+    const settings = el('div', 'g-menu-content');
+    settings.append(this.autoButton);
+    const speeds = el('div', 'g-speeds');
+    speeds.setAttribute('role', 'group');
+    speeds.setAttribute('aria-label', 'Velocidad');
     for (const speed of [1, 2, 4, 8] as const) {
       const b = this.button(speed + '×', () => {
         this.speed = speed;
@@ -307,24 +339,14 @@ export class GenesisApp {
         this.refreshSpeed();
       });
       this.speedButtons.set(speed, b);
-      controls.append(b);
+      speeds.append(b);
     }
-    const newWorld = this.button('Nuevo mundo', () => {
-      this.state = createWorld(generateSeedFromEntropy(performance.now() + this.state.tick), 8);
-      this.selected = this.state.beings.find(alive)?.id ?? null;
-      this.selectedPlace = null;
-      this.favorites.clear();
-      this.resetObservation();
-      this.follow = false;
-      this.status.textContent = '';
-      this.refresh();
-    });
+    settings.append(speeds);
     const nextMilestone = this.button('Siguiente hito', () => this.advanceMilestone());
 
     nextMilestone.classList.add('g-primary');
-    controls.append(
-      nextMilestone,
-      newWorld,
+    settings.append(
+      ...this.worldResetControls(),
       this.button('Guardar', () => {
         try {
           writeCheckpoint(localStorage, {
@@ -333,6 +355,7 @@ export class GenesisApp {
             trackedThread: this.trackedThread,
           });
           this.status.textContent = 'Mundo guardado.';
+          this.worldMenu.open = false;
         } catch {
           this.status.textContent = 'No se pudo guardar.';
         }
@@ -349,14 +372,44 @@ export class GenesisApp {
           this.follow = false;
           this.refresh();
           this.status.textContent = 'Mundo recuperado.';
+          this.worldMenu.open = false;
         } catch {
           this.status.textContent = 'No hay guardado compatible.';
         }
       }),
     );
+    this.worldMenu.append(el('summary', 'g-button', 'Menú'), settings);
+    controls.append(this.pause, nextMilestone, this.worldMenu);
     this.status.setAttribute('role', 'status');
     this.status.setAttribute('aria-live', 'polite');
     this.header.append(brand, this.clock, controls);
+  }
+  private worldResetControls(): HTMLElement[] {
+    const newWorld = this.button('Nuevo mundo', () => {
+      confirmation.hidden = false;
+    });
+    const confirmation = el('div', 'g-confirm');
+    confirmation.hidden = true;
+    confirmation.append(
+      el('p', '', '¿Crear otro mundo? Se perderá el progreso no guardado.'),
+      this.button('Cancelar', () => {
+        confirmation.hidden = true;
+      }),
+      this.button('Crear mundo', () => {
+        confirmation.hidden = true;
+        this.worldMenu.open = false;
+        this.state = createWorld(generateSeedFromEntropy(performance.now() + this.state.tick), 8);
+        this.selected = this.state.beings.find(alive)?.id ?? null;
+        this.selectedPlace = null;
+        this.favorites.clear();
+        this.resetObservation();
+        this.showWorld();
+        this.follow = false;
+        this.status.textContent = '';
+        this.refresh();
+      }),
+    );
+    return [newWorld, confirmation];
   }
   private advanceMilestone(): void {
     this.loop.setPaused(true);
@@ -378,6 +431,7 @@ export class GenesisApp {
     }
     this.seenEvent = this.state.nextEventId - 1;
     if (rationWindow) {
+      this.changeLens('person');
       this.refresh();
       this.status.textContent = 'Hay una decisión de racionamiento disponible.';
     } else if (!this.nextScene()) {
@@ -413,6 +467,7 @@ export class GenesisApp {
   }
   private resetObservation(): void {
     this.pendingScenes = [];
+    this.expandedVillages.clear();
     this.opportunitySeen = false;
     this.opportunityPaused = false;
     this.selectedEvent = null;
@@ -507,6 +562,7 @@ export class GenesisApp {
   }
   private changeLens(lens: typeof this.lens): void {
     this.lens = lens;
+    this.mobileView = lens;
     this.aside.scrollTop = 0;
   }
   private nextScene(): boolean {
@@ -576,6 +632,7 @@ export class GenesisApp {
         this.eventFocus = e;
         this.follow = true;
         this.renderer.setZoom(2);
+        this.showWorld();
         this.refresh();
       }),
     );
@@ -603,6 +660,7 @@ export class GenesisApp {
         this.follow = false;
         this.renderer.setZoom(1);
         this.changeLens('stories');
+        this.showWorld();
         this.refresh();
       }),
     );
@@ -619,6 +677,9 @@ export class GenesisApp {
     this.renderWatch();
     for (const [key, button] of this.tabs)
       button.setAttribute('aria-pressed', String(key === this.lens));
+    this.body.dataset.view = this.mobileView;
+    for (const [key, button] of this.mobileTabs)
+      button.setAttribute('aria-pressed', String(key === this.mobileView));
     this.detail.hidden = this.lens !== 'person';
     this.storyHeading.hidden = this.stories.hidden = this.lens !== 'stories';
     this.archiveHeading.hidden = this.feed.hidden = this.lens !== 'archive';
@@ -628,7 +689,7 @@ export class GenesisApp {
     this.clock.textContent = `Día ${day} · ${living.length} habitantes`;
     const url = buildWorldUrl(location.origin, location.pathname, this.state.seed);
     if (url !== location.href) history.replaceState(null, '', url);
-    this.focus.textContent = this.follow ? 'Dejar de seguir' : 'Seguir';
+    this.focus.textContent = this.follow ? 'Soltar cámara' : 'Cámara: seguir';
     this.focus.disabled = this.selected === null && this.selectedPlace === null;
     this.renderCast();
     this.renderDetail();
@@ -706,9 +767,11 @@ export class GenesisApp {
         const panel = el('div', 'g-village-panel');
         const risk = risks.find((r) => r.village === v.id)!;
         panel.dataset.risk = risk.status;
-        panel.append(
-          el('strong', '', v.name),
-          el('small', '', villageCondition(this.state, v) + ' · ' + POLICIES[policyOf(v)]),
+        const detail = el('div', 'g-village-details');
+        const summary = el('div', 'g-village-summary');
+        summary.append(el('strong', '', v.name), el('small', '', villageCondition(this.state, v)));
+        detail.append(
+          el('small', '', POLICIES[policyOf(v)]),
           ...(v.charter
             ? [
                 this.button('Norma: ' + POLICY_EFFECT[policyOf(v)], () => {
@@ -717,6 +780,21 @@ export class GenesisApp {
                 }),
               ]
             : []),
+          ...villageDeliberation(this.state, v),
+          ...this.state.culture.institutions
+            .filter((i) => i.village === v.id)
+            .map((i) => el('small', '', i.name)),
+          ...this.state.civilization.knowledge
+            .filter((k) => k.village === v.id)
+            .map(() => el('small', '', 'Riego aprendido')),
+          ...v.buildings.map((b) =>
+            this.button(
+              `${BUILDING[b.kind]} ${b.status === 'complete' ? '✓' : b.status === 'ruined' ? 'Ruina' : b.labor + '/' + b.required}`,
+              () => this.selectPlace(b.id),
+            ),
+          ),
+        );
+        summary.append(
           ...(risk.status === 'critical'
             ? [el('strong', 'g-risk', 'Escasez grave')]
             : risk.status === 'abandoned'
@@ -741,20 +819,15 @@ export class GenesisApp {
             `Comida ${v.food}/${capacity(v)} · Madera ${v.wood} · ${seasons[season(this.state.tick)]}`,
           ),
           el('span', '', '' + living.filter((b) => b.home === v.id).length + ' hab.'),
-          ...villageDeliberation(this.state, v),
-          ...this.state.culture.institutions
-            .filter((i) => i.village === v.id)
-            .map((i) => el('small', '', i.name)),
-          ...this.state.civilization.knowledge
-            .filter((k) => k.village === v.id)
-            .map(() => el('small', '', 'Riego aprendido')),
-          ...v.buildings.map((b) =>
-            this.button(
-              `${BUILDING[b.kind]} ${b.status === 'complete' ? '✓' : b.status === 'ruined' ? 'Ruina' : b.labor + '/' + b.required}`,
-              () => this.selectPlace(b.id),
-            ),
-          ),
         );
+        const more = el('details', 'g-village-more');
+        more.open = this.expandedVillages.has(v.id);
+        more.addEventListener('toggle', () => {
+          if (more.open) this.expandedVillages.add(v.id);
+          else this.expandedVillages.delete(v.id);
+        });
+        more.append(el('summary', '', 'Detalles de la aldea'), detail);
+        panel.append(summary, more);
         return panel;
       }),
     );
