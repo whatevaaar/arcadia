@@ -1489,3 +1489,14 @@ body {
     height: 52px;
   }
 }
+
+/* The cast is a live index of what people are doing, not a static portrait gallery. */
+.g-cast .g-being {
+  min-width: 94px;
+}
+.g-being-activity {
+  color: #c7d3b6;
+  font-size: 11px;
+  line-height: 1.15;
+  white-space: nowrap;
+}
