@@ -2,7 +2,7 @@
   "name": "arcadia",
   "version": "0.0.0",
   "private": true,
-  "description": "Arcadia — a deterministic, browser-based procedural story generator (Phase 0 foundations).",
+  "description": "Arcadia \u2014 a deterministic, browser-based procedural story generator (Phase 0 foundations).",
   "license": "AGPL-3.0-or-later",
   "author": "whatevaaar",
   "type": "module",
@@ -25,13 +25,16 @@
     "test:slow": "vitest run --project slow",
     "test:watch": "vitest",
     "genesis:baseline": "vite-node tools/genesis/baseline.ts",
-    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test:fast"
+    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test:fast",
+    "test:coverage": "vitest run --project fast --coverage",
+    "test:partition": "node tools/test-partition.js"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
     "@types/node": "^22.10.2",
     "@typescript-eslint/eslint-plugin": "^8.18.1",
     "@typescript-eslint/parser": "^8.18.1",
+    "@vitest/coverage-v8": "2.1.9",
     "eslint": "^9.17.0",
     "globals": "^15.14.0",
     "prettier": "^3.4.2",

@@ -20,9 +20,9 @@ import { SLOW_TEST_GLOBS, ALL_TEST_GLOBS } from './tests/suite-split.js';
 
 export default defineWorkspace([
   {
-    extends: './vitest.config.ts',
     test: {
       name: 'fast',
+      environment: 'node',
       // Everything except the heavy headless-simulation tests. A project's own
       // `exclude` replaces (not merges with) the extended one, so re-state the
       // default vendor/throwaway excludes here alongside the SLOW set.
@@ -37,9 +37,9 @@ export default defineWorkspace([
     },
   },
   {
-    extends: './vitest.config.ts',
     test: {
       name: 'slow',
+      environment: 'node',
       // Only the heavy headless-simulation tests.
       include: [...SLOW_TEST_GLOBS],
     },
