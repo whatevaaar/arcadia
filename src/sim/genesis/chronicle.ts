@@ -87,14 +87,7 @@ export function rankedThreads(
   limit = 4,
 ): StoryThread[] {
   const score = (t: StoryThread) =>
-    (t.state === 'loss' ? 95 : t.state === 'pressure' || t.state === 'choice' ? 85 : 35) +
-    (t.kind === 'hunger'
-      ? 20
-      : t.kind === 'promise' && t.events.length > 1
-        ? 25
-        : t.outcome === 'schism'
-          ? 25
-          : 0) +
+    storyPriority(t) +
     (focus.has(t.actor) || (t.target !== null && focus.has(t.target)) ? 30 : 0) -
     Math.min(55, ((s.tick - t.lastChecked) / DAY_TICKS) * 4);
   const threads = [...s.director.threads].sort((a, b) => score(b) - score(a) || b.id - a.id);
@@ -110,6 +103,18 @@ export function rankedThreads(
     if (result.length >= limit) break;
   }
   return result;
+}
+
+function storyPriority(t: StoryThread): number {
+  const base = t.state === 'loss' ? 95 : t.state === 'pressure' || t.state === 'choice' ? 85 : 35;
+  if (t.kind === 'hunger') return base + 20;
+  if (
+    t.kind === 'promise' &&
+    ['sacrifice', 'refusal', 'separated', 'death', 'reconciled', 'recovered'].includes(t.outcome)
+  )
+    return Math.max(base, 70) + 25;
+  if (t.outcome === 'schism') return base + 25;
+  return base;
 }
 
 export interface VillageRisk {
@@ -157,7 +162,19 @@ export function threadTimeline(s: GenesisState, t: StoryThread): HistoryEvent[] 
   const events = s.history.filter((e) => t.events.includes(e.id));
   const origin = events[0];
   const ids = new Set(t.events);
-  if (origin && t.kind === 'faith') for (const id of origin.causes) ids.add(id);
+  for (const event of events) for (const id of event.causes) ids.add(id);
+  if (origin && t.kind === 'promise') {
+    const bond = [...s.history]
+      .reverse()
+      .find(
+        (e) =>
+          e.kind === 'bond' &&
+          e.id < origin.id &&
+          [t.actor, t.target].includes(e.actor) &&
+          [t.actor, t.target].includes(e.target),
+      );
+    if (bond) ids.add(bond.id);
+  }
   return s.history.filter((e) => ids.has(e.id)).sort((a, b) => a.id - b.id);
 }
 /** A compact arc preserves choices and endings before routine status updates.
@@ -212,4 +229,24 @@ export function threadQuestion(t: StoryThread): string | null {
     default:
       return null;
   }
+}
+
+/** An editorial label for an observed beat. It never claims a stage that did not occur. */
+export function beatLabel(event: HistoryEvent, index: number): string {
+  if (index === 0) return 'Comienzo';
+  if (
+    ['death', 'recovery', 'reconciliation', 'construction', 'settled', 'trade', 'breach'].includes(
+      event.kind,
+    )
+  )
+    return 'Consecuencia';
+  if (
+    ['sacrifice', 'refusal', 'observer-ration', 'commitment', 'departure', 'faith'].includes(
+      event.kind,
+    )
+  )
+    return 'Decisión';
+  if (['pressure', 'argument', 'separation', 'rationing', 'forecast'].includes(event.kind))
+    return 'Tensión';
+  return 'Cambio';
 }

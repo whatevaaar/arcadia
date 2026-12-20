@@ -161,7 +161,7 @@ export function eventText(s: GenesisState, e: HistoryEvent): string {
     case 'pressure':
       return `${a} tiene hambre y no encuentra reservas.`;
     case 'recovery':
-      return `${a} consiguió alimentarse de nuevo.`;
+      return recoveryText(e, a, b);
     case 'faith':
       return `${a} fundó ${CREEDS[e.detail as Creed]} tras lo ocurrido.`;
     case 'ritual':
@@ -255,3 +255,9 @@ export const EVENT_CHAPTER = {
   conversion: 'Tradiciones',
   change: 'Tradiciones',
 } as const satisfies Record<EventKind, string>;
+
+function recoveryText(e: HistoryEvent, a: string, b: string): string {
+  return e.detail === 'promise-safety'
+    ? `${a} y ${b} están a salvo del hambre por ahora.`
+    : `${a} consiguió alimentarse de nuevo.`;
+}

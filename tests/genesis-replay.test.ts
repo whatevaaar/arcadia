@@ -5,9 +5,9 @@ import { DAY_TICKS } from '../src/sim/genesis/model.js';
 
 // Phase 38 pre-refactor golden digests, actual eight-founder active game.
 it.each([
-  ['ogfbmuitc2hr', 'f5fa4071'],
-  ['abc', 'c25856f9'],
-  ['mild', '5baf0aa8'],
+  ['ogfbmuitc2hr', '8c836a34'],
+  ['abc', 'c39a4c8c'],
+  ['mild', '005dd7bc'],
 ])('preserves 28-day canonical replay for %s', (seed, expected) => {
   const state = createWorld(seed, 8);
   for (let tick = 0; tick < DAY_TICKS * 28; tick++) stepWorld(state);

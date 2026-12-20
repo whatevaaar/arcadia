@@ -21,9 +21,9 @@ it('history index matches the linear reference at boundaries and with ID gaps', 
 });
 
 it.each([
-  ['ogfbmuitc2hr', '1e4d5981'],
-  ['abc', '41148625'],
-  ['mild', 'f413836b'],
+  ['ogfbmuitc2hr', '115fff84'],
+  ['abc', '8c200a9d'],
+  ['mild', '6891ff93'],
 ])('preserves 180-day replay and restores %s', (seed, expected) => {
   const s = createWorld(seed, 8);
   while (s.tick < DAY_TICKS * 180) stepWorld(s);

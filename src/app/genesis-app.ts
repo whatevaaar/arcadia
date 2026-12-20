@@ -34,6 +34,7 @@ import {
   rememberedLosses,
 } from '../sim/genesis/personhood.js';
 import {
+  beatLabel,
   eventWeight,
   rankedHistory,
   rankedThreads,
@@ -117,7 +118,7 @@ function portrait(b: Being): HTMLCanvasElement {
 function threadStateLabel(t: StoryThread): string {
   if (t.state === 'loss') return 'Pérdida';
   if (t.state === 'resolved') {
-    if (t.kind === 'promise') return t.outcome === 'reconciled' ? 'Reconciliación' : 'Promesa viva';
+    if (t.kind === 'promise') return promiseResolution(t.outcome);
     return t.kind === 'faith' ? 'Tradición viva' : 'Resuelta';
   }
   if (t.state === 'choice') {
@@ -126,6 +127,11 @@ function threadStateLabel(t: StoryThread): string {
     return t.outcome === 'refusal' ? 'Petición rechazada' : 'Recibió ayuda';
   }
   return 'En desarrollo';
+}
+
+function promiseResolution(outcome: string): string {
+  if (outcome === 'recovered') return 'A salvo por ahora';
+  return outcome === 'reconciled' ? 'Reconciliación' : 'Promesa viva';
 }
 
 export class GenesisApp {
@@ -1352,9 +1358,13 @@ export class GenesisApp {
       expanded ? timeline.length + ' hechos registrados' : 'Momentos clave',
     );
     panel.append(count);
-    for (const e of beats) {
+    for (const [index, e] of beats.entries()) {
       const beat = this.button(
-        'Día ' + (Math.floor(e.tick / DAY_TICKS) + 1) + ' · ' + eventText(this.state, e),
+        beatLabel(e, index) +
+          ' · Día ' +
+          (Math.floor(e.tick / DAY_TICKS) + 1) +
+          ' · ' +
+          eventText(this.state, e),
         () => this.inspectEvent(e),
       );
       beat.classList.add('g-beat');

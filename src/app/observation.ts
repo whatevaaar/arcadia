@@ -29,19 +29,7 @@ export function sceneMoments(
   for (const e of historyAfter(events, after)) {
     if (e.detail === 'founder') continue;
     const watchedBeat = isWatched(e, watched);
-    const major = [
-      'death',
-      'forecast',
-      'birth',
-      'settled',
-      'schism',
-      'faith',
-      'departure',
-      'law',
-      'commitment',
-      'reconciliation',
-      'refusal',
-    ].includes(e.kind);
+    const major = isCoreMoment(e);
     const sacrifice =
       e.kind === 'sacrifice' &&
       ((e.scene?.actor.hunger ?? 0) >= 72 || (e.scene?.target?.hunger ?? 0) >= 35);
@@ -142,4 +130,26 @@ export function archiveEvents(
     )
     .slice(-limit)
     .reverse();
+}
+
+function isSharedRecovery(e: HistoryEvent): boolean {
+  return e.kind === 'recovery' && e.detail === 'promise-safety';
+}
+
+function isCoreMoment(e: HistoryEvent): boolean {
+  return (
+    [
+      'death',
+      'forecast',
+      'birth',
+      'settled',
+      'schism',
+      'faith',
+      'departure',
+      'law',
+      'commitment',
+      'reconciliation',
+      'refusal',
+    ].includes(e.kind) || isSharedRecovery(e)
+  );
 }
