@@ -1,3 +1,4 @@
+import { rememberFocus } from './genesis-focus.js';
 import { MapGestures } from './genesis-map-gestures.js';
 import {
   POLICIES,
@@ -547,22 +548,41 @@ export class GenesisApp {
     );
     for (const person of candidates) {
       const option = rationEligibility(this.state, person);
-      this.opportunity.append(
-        this.button(
-          person.name +
-            ' · Salud ' +
-            Math.round(person.health) +
-            ' · ' +
-            option.reserves +
-            ' raciones en reserva',
-          () => {
-            this.loop.setPaused(true);
-            this.pause.textContent = 'Continuar';
-            this.select(person.id);
-          },
-        ),
+      const candidate = this.button(
+        person.name +
+          ' · Salud ' +
+          Math.round(person.health) +
+          ' · ' +
+          option.reserves +
+          ' raciones en reserva',
+        () => {
+          this.loop.setPaused(true);
+          this.pause.textContent = 'Continuar';
+          this.select(person.id);
+        },
       );
+      candidate.setAttribute('aria-pressed', String(this.selected === person.id));
+      candidate.dataset.focusKey = 'ration-candidate-' + person.id;
+      this.opportunity.append(candidate);
+      if (this.selected === person.id) {
+        this.opportunity.append(el('p', 'g-ration-cost', option.reason), this.rationButton(person));
+      }
     }
+  }
+  private rationButton(b: Being): HTMLButtonElement {
+    const button = this.button('Apartar 1 ración para ' + b.name, () => {
+      const event = reserveRation(this.state, b.id);
+      if (!event) {
+        this.status.textContent = 'Ya no es posible intervenir en este momento.';
+        this.refresh();
+        return;
+      }
+      this.seenEvent = Math.max(this.seenEvent, event.id);
+      this.inspectEvent(event);
+      this.status.textContent = 'Una ración menos para la comunidad. Su destino sigue abierto.';
+    });
+    button.classList.add('g-ration-action');
+    return button;
   }
   private storyWatch(): Set<BeingId> {
     const watched = new Set(this.favorites);
@@ -660,7 +680,7 @@ export class GenesisApp {
       const canvas = el('canvas', 'g-scene');
       canvas.width = 240;
       canvas.height = 112;
-      canvas.setAttribute('aria-label', 'Ilustración del momento registrado');
+      canvas.setAttribute('aria-label', 'Ilustración simbólica del momento registrado');
       const ctx = canvas.getContext('2d');
       if (ctx) drawScene(ctx, e);
       this.eventDetail.append(canvas);
@@ -718,6 +738,7 @@ export class GenesisApp {
     );
   }
   private refresh(): void {
+    const restoreFocus = rememberFocus(this.body);
     const scroll = this.aside.scrollTop;
     const living = this.state.beings.filter(alive),
       day = 1 + Math.floor(this.state.tick / DAY_TICKS);
@@ -750,6 +771,7 @@ export class GenesisApp {
     this.renderArchive();
     if (this.lens === 'event') this.renderMoment();
     this.aside.scrollTop = scroll;
+    restoreFocus();
   }
   private renderHud(
     risks: ReturnType<typeof villageRisks>,
@@ -879,7 +901,9 @@ export class GenesisApp {
           if (more.open) this.expandedVillages.add(v.id);
           else this.expandedVillages.delete(v.id);
         });
-        more.append(el('summary', '', 'Detalles de la aldea'), detail);
+        const disclosure = el('summary', '', 'Detalles de la aldea');
+        disclosure.dataset.focusKey = 'village-' + v.id;
+        more.append(disclosure, detail);
         panel.append(summary, more);
         return panel;
       }),
@@ -978,7 +1002,7 @@ export class GenesisApp {
     if (leader)
       this.detail.append(this.button('Coordina: ' + leader.name, () => this.select(leader.id)));
   }
-  private renderBeingDetail(b: Being): void {
+  private beingHeading(b: Being): HTMLElement {
     const top = el('div', 'g-subject');
     top.append(portrait(b));
     const label = el('div');
@@ -996,10 +1020,14 @@ export class GenesisApp {
       'aria-label',
       this.favorites.has(b.id) ? 'Dejar de seguir a ' + b.name : 'Fijar a ' + b.name,
     );
+    watchButton.dataset.focusKey = 'favorite-' + b.id;
     watchButton.setAttribute('aria-pressed', String(this.favorites.has(b.id)));
     top.append(label, watchButton);
+    return top;
+  }
+  private renderBeingDetail(b: Being): void {
     this.detail.append(
-      top,
+      this.beingHeading(b),
       el(
         'p',
         'g-muted',
@@ -1100,24 +1128,11 @@ export class GenesisApp {
       this.detail.append(meters, el('p', 'g-muted', `Lleva ${b.food} comida · ${b.wood} madera`));
     if (alive(b) && b.hunger >= 65 && b.food === 0) {
       const option = rationEligibility(this.state, b);
-      const section = el('section', 'g-intervention');
-      section.append(el('h3', '', 'Intervenir'), el('p', 'g-muted', option.reason));
-      if (option.allowed)
-        section.append(
-          this.button('Apartar 1 ración para ' + b.name, () => {
-            const event = reserveRation(this.state, b.id);
-            if (!event) {
-              this.status.textContent = 'Ya no es posible intervenir en este momento.';
-              this.refresh();
-              return;
-            }
-            this.seenEvent = Math.max(this.seenEvent, event.id);
-            this.inspectEvent(event);
-            this.status.textContent =
-              'Una ración menos para la comunidad. Su destino sigue abierto.';
-          }),
-        );
-      this.detail.append(section);
+      if (!option.allowed) {
+        const section = el('section', 'g-intervention');
+        section.append(el('h3', '', 'Intervenir'), el('p', 'g-muted', option.reason));
+        this.detail.append(section);
+      }
     }
   }
   private renderBeliefs(b: Being): void {
@@ -1201,9 +1216,13 @@ export class GenesisApp {
     timeline.addEventListener('toggle', () => {
       this.timelineOpen = timeline.open;
     });
-    timeline.append(
-      el('summary', '', 'Historia de los asentamientos · ' + snapshots.length + ' épocas'),
+    const timelineHeading = el(
+      'summary',
+      '',
+      'Historia de los asentamientos · ' + snapshots.length + ' épocas',
     );
+    timelineHeading.dataset.focusKey = 'settlement-timeline';
+    timeline.append(timelineHeading);
     for (const snapshot of snapshots.slice(-6).reverse())
       timeline.append(
         el(

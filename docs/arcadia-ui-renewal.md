@@ -21,3 +21,18 @@ Each slice is independently reviewable. Run formatting, lint, strict TypeScript,
 FAST/coverage and the desktop/mobile Playwright suite; inspect the captured UI. No widening
 of existing quality thresholds to make a redesign pass. Do not merge with failing required
 checks. Keep changes presentation-only except tests/docs.
+
+## Visual review checklist
+
+- Portrait: 320×640, 390×844, 430×932; landscape: 844×390 (touch).
+- Desktop/tablet: 768×1024 and 1440×900.
+- Inspect the default map, selected resident, historical moment and ration decision in the
+  browser report. Check that map controls remain in view, the smallest toolbar uses one row,
+  mobile navigation has 44×44 CSS-pixel targets, and there is no horizontal document overflow.
+- Drag/pinch and wheel must stop following without selecting a resident. Explicit "Vista general"
+  remains the normalization for the existing map snapshot, with its original tolerance.
+- Selecting a resident during a ration window exposes the cost and confirmation in the same
+  panel; saving confirms precisely one recorded intervention and one transferred ration.
+- Keyboard focus survives rebuilding the keyed favorite, village disclosure and timeline controls.
+- Browser regression uses Chromium desktop and emulated touch; a physical iOS/Safari device
+  remains a separate manual check.
