@@ -363,3 +363,20 @@ it('preserves ordered pixel commands across inherited looks, poses and animation
     ]
   `);
 });
+
+it('relocates a settlement label when a resident occupies its preferred position', async () => {
+  const { placeVillageLabel } = await import('../src/render/genesis-renderer.js');
+  const pos = { x: 480, y: 320 };
+  const preferred = placeVillageLabel(pos, 100, [])!;
+  expect(preferred.y).toBe(268);
+  const resident = { x: 460, y: 250, w: 40, h: 45 };
+  const moved = placeVillageLabel(pos, 100, [resident])!;
+  expect(moved).toBeDefined();
+  expect(moved).not.toEqual(preferred);
+  expect(
+    moved.x + moved.w + 2 <= resident.x ||
+      resident.x + resident.w + 2 <= moved.x ||
+      moved.y + moved.h + 2 <= resident.y ||
+      resident.y + resident.h + 2 <= moved.y,
+  ).toBe(true);
+});
