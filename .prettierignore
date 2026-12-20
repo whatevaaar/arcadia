@@ -9,3 +9,5 @@ package-lock.json
 # reformatted by Prettier (the brief and the milestone plan are source material).
 arcadia-prompt.md
 PLAN.md
+playwright-report/
+test-results/
