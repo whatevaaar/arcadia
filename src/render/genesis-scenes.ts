@@ -6,24 +6,51 @@ type Paint = (x: number, y: number, w: number, h: number, color: string) => void
 
 function woodland(p: Paint, sky: string, soil: string, foliage: string): void {
   p(0, 0, 240, 112, sky);
-  p(0, 39, 240, 26, '#879785');
-  for (let x = 0; x < 240; x += 24) {
-    p(x, 32 + (x % 11), 29, 35, '#738775');
-    p(x + 5, 24 + (x % 9), 18, 15, '#94a58b');
+  // Hand-composed pixel silhouettes give the little stage foreground, middle and distance.
+  p(0, 18, 240, 45, '#b1baa4');
+  for (let x = 0; x < 240; x += 22) {
+    const top = 23 + ((x * 7) % 17);
+    p(x, top + 11, 28, 36, '#8f9e89');
+    p(x + 4, top, 15, 14, '#a9b49d');
+    p(x + 17, top + 5, 10, 19, '#9ca992');
   }
-  p(0, 63, 240, 49, soil);
-  for (const x of [0, 27, 196, 221]) {
-    p(x + 8, 21, 6, 57, '#655c4a');
-    p(x, 18, 22, 31, foliage);
-    p(x + 4, 9, 14, 22, '#98a581');
-    p(x, 25, 4, 14, '#4e6555');
+  p(0, 65, 240, 47, soil);
+  for (const x of [2, 25, 197, 223]) {
+    const offset = x % 5;
+    p(x + 8, 27, 8, 59, '#514b40');
+    p(x + 10, 29, 2, 55, '#796e50');
+    p(x - 8, 8 + offset, 36, 22, foliage);
+    p(x - 1, 0, 21, 17, foliage);
+    p(x + 2, 5, 14, 7, '#a6b28a');
+    p(x - 4, 16 + offset, 11, 9, '#70856b');
+    p(x + 7, 27, 24, 10, '#4e6555');
+    p(x - 5, 81, 32, 5, '#596451');
   }
-  p(0, 92, 240, 20, '#5d6c59');
-  for (let x = 8; x < 240; x += 21) {
-    p(x, 96 + (x % 11), 5, 2, '#84916e');
-    p(x + 8, 107, 3, 2, '#a1ad82');
+  p(0, 91, 240, 21, '#526451');
+  for (let x = 8; x < 240; x += 19) {
+    p(x, 95 + (x % 11), 6, 2, '#82916c');
+    p(x + 3, 104, 2, 4, '#93a77a');
+    p(x + 9, 108, 6, 1, '#a1ad82');
   }
 }
+
+function morning(p: Paint): void {
+  woodland(p, '#e5c88c', '#8fa17b', '#617c60');
+  // An illustrated sunrise signals relief, not an assertion about the event's hour.
+  p(102, 6, 35, 25, '#e9c77d');
+  p(108, 2, 23, 34, '#f5db99');
+  p(110, 8, 19, 21, '#fff0bc');
+  p(0, 66, 240, 2, '#b5bf8e');
+  p(79, 69, 84, 1, '#c2c78c');
+}
+
+function vignette(p: Paint): void {
+  p(0, 0, 240, 3, '#242b2960');
+  p(0, 109, 240, 3, '#242b2980');
+  p(0, 0, 3, 112, '#242b2960');
+  p(237, 0, 3, 112, '#242b2960');
+}
+
 function night(p: Paint): void {
   p(0, 0, 240, 112, '#30394d');
   p(0, 34, 240, 14, '#485568');
@@ -92,13 +119,21 @@ function backdrop(
   birth: boolean,
   memory: boolean,
 ): void {
-  if (loss || memory) night(p);
+  if (event.kind === 'recovery' && event.detail === 'promise-safety') morning(p);
+  else if (loss || memory) night(p);
   else if (birth) shelter(p);
   else if (journey) passage(p);
   else if (event.kind === 'law' || event.kind === 'succession' || event.kind === 'council')
     assembly(p);
   else if (conflict || strain) woodland(p, '#b2a080', '#897858', '#7e7957');
   else woodland(p, '#adbfab', '#75866d', '#597360');
+}
+
+export function rationScene(event: HistoryEvent): boolean {
+  return (
+    (event.kind === 'help' && event.detail === 'food') ||
+    ['sacrifice', 'refusal', 'observer-ration'].includes(event.kind)
+  );
 }
 
 /** An historical tableau, composed from the subjects recorded at the time. */
@@ -111,7 +146,7 @@ export function drawScene(c: CanvasRenderingContext2D, event: HistoryEvent): voi
   );
   const strain = ['pressure', 'forecast', 'injury', 'sacrifice'].includes(event.kind);
   const journey = ['departure', 'settled', 'migration', 'separation'].includes(event.kind);
-  const aid = ['help', 'sacrifice', 'refusal', 'observer-ration'].includes(event.kind);
+  const aid = rationScene(event);
   const work = event.kind === 'construction' || event.kind === 'foundation';
   const birth = event.kind === 'birth';
   const memory = event.kind === 'faith' && event.detail === 'remembrance';
@@ -170,12 +205,12 @@ export function drawScene(c: CanvasRenderingContext2D, event: HistoryEvent): voi
     firstPose = 'grief';
     secondPose = 'grief';
   } else if (aid) {
-    firstPose = event.kind === 'refusal' ? 'calm' : 'offer';
+    firstPose = event.kind === 'refusal' ? 'guarded' : 'offer';
     secondPose = 'hungry';
   } else if (journey) firstPose = 'travel';
   else if (event.kind === 'construction') firstPose = 'work';
   else if (event.kind === 'reconciliation') {
-    firstPose = 'offer';
+    firstPose = 'comfort';
     secondPose = 'calm';
   }
   const x = birth ? 73 : target || loss || memory || work || event.kind === 'pressure' ? 22 : 84;
@@ -203,4 +238,5 @@ export function drawScene(c: CanvasRenderingContext2D, event: HistoryEvent): voi
     );
     p(182, 30, 23, 4, '#f4dba2');
   }
+  vignette(p);
 }

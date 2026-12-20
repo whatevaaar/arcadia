@@ -1,3 +1,4 @@
+import { MomentAudio } from './genesis-audio.js';
 import { castActivity, castPortraitKey } from './genesis-cast.js';
 import { openingBeat, openingCast, openingPremise, openingProfile } from './genesis-opening.js';
 import { rememberFocus } from './genesis-focus.js';
@@ -149,6 +150,7 @@ export class GenesisApp {
   private trackedThread: number | null = null;
   private eventFocus: HistoryEvent | null = null;
   private autoPause = true;
+  private readonly momentAudio = new MomentAudio();
   private seenEvent = 0;
   private opportunitySeen = false;
   private opportunityPaused = false;
@@ -439,7 +441,7 @@ export class GenesisApp {
       this.autoButton.setAttribute('aria-pressed', String(this.autoPause));
     });
     const settings = el('div', 'g-menu-content');
-    settings.append(this.autoButton);
+    settings.append(this.autoButton, this.audioControl());
     const speeds = el('div', 'g-speeds');
     speeds.setAttribute('role', 'group');
     speeds.setAttribute('aria-label', 'Velocidad');
@@ -495,6 +497,16 @@ export class GenesisApp {
     this.status.setAttribute('role', 'status');
     this.status.setAttribute('aria-live', 'polite');
     this.header.append(brand, this.clock, controls);
+  }
+  private audioControl(): HTMLButtonElement {
+    const control = this.button('Sonido: apagado', () => {
+      void this.momentAudio.toggle().then((enabled) => {
+        control.textContent = enabled ? 'Sonido: activado' : 'Sonido: apagado';
+        control.setAttribute('aria-pressed', String(enabled));
+      });
+    });
+    control.setAttribute('aria-pressed', 'false');
+    return control;
   }
   private worldResetControls(): HTMLElement[] {
     const newWorld = this.button('Nuevo mundo', () => {
@@ -717,6 +729,7 @@ export class GenesisApp {
     const next = this.pendingScenes.shift();
     if (!next) return false;
     this.inspectEvent(next, true);
+    this.momentAudio.play(next);
     this.status.textContent = eventText(this.state, next);
     return true;
   }
