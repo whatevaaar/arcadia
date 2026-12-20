@@ -207,7 +207,11 @@ export function threadHighlights(s: GenesisState, t: StoryThread, limit = 5): Hi
   return timeline.filter((e) => selected.has(e.id));
 }
 export function threadQuestion(t: StoryThread): string | null {
-  if (t.state === 'loss' || t.state === 'resolved') return null;
+  if (
+    t.state === 'loss' ||
+    (t.state === 'resolved' && !(t.kind === 'promise' && t.outcome === 'commitment'))
+  )
+    return null;
   switch (t.kind) {
     case 'separation':
       return '¿Volverán a encontrarse quienes quedaron separados?';
