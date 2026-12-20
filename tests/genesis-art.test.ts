@@ -190,6 +190,8 @@ it('draws distinct historical scenes for the event families and details', async 
     ['departure', 'travel'],
     ['settled', 'migration'],
     ['help', 'food'],
+    ['help', 'comfort'],
+    ['recovery', 'promise-safety'],
     ['refusal', 'last-ration'],
     ['observer-ration', 'food'],
     ['reconciliation', 'repair'],
