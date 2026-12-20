@@ -11,7 +11,7 @@
 // the sim does is fully deterministic (ADR-0002).
 
 import { GenesisApp } from './app/genesis-app.js';
-import { generateSeedFromEntropy, parseSeedFromSearch } from './app/seed.js';
+import { generateGenesisSeed, parseSeedFromSearch } from './app/seed.js';
 
 /**
  * Gather a high-entropy startup number from the browser. Uses crypto when
@@ -33,8 +33,7 @@ function gatherEntropy(): number {
 function main(): void {
   const container = document.getElementById('app');
   if (container === null) throw new Error('Missing #app container');
-  const seed =
-    parseSeedFromSearch(window.location.search) ?? generateSeedFromEntropy(gatherEntropy());
+  const seed = parseSeedFromSearch(window.location.search) ?? generateGenesisSeed(gatherEntropy());
   new GenesisApp(container, seed).start();
 }
 

@@ -12,6 +12,7 @@
 // deterministically. The sim then derives its whole world from that seed string.
 
 import { xmur3 } from '../engine/prng.js';
+import { ORIGIN_PREFIX } from '../sim/genesis/origin.js';
 
 export const SEED_QUERY_PARAM = 'seed';
 
@@ -37,6 +38,11 @@ export function generateSeedFromEntropy(entropy: number): string {
   const a = hash().toString(36);
   const b = hash().toString(36);
   return `${a}${b}`;
+}
+
+/** New Genesis seeds have an explicit ruleset prefix; old URLs remain reproducible. */
+export function generateGenesisSeed(entropy: number): string {
+  return ORIGIN_PREFIX + generateSeedFromEntropy(entropy);
 }
 
 /** Build a shareable URL for a given seed, based on a current location. */
