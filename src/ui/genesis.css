@@ -1395,3 +1395,97 @@ body {
     white-space: normal;
   }
 }
+
+/* A quiet prologue, not another statistics panel. The world waits underneath. */
+.genesis {
+  position: relative;
+}
+.g-opening[hidden] {
+  display: none;
+}
+.g-opening {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  overflow: auto;
+  display: grid;
+  place-items: center;
+  padding: clamp(16px, 5vw, 56px);
+  background: radial-gradient(ellipse at 50% 15%, #405344, #18251e 75%);
+}
+.g-opening-page {
+  width: min(100%, 600px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  text-align: left;
+}
+.g-opening-page h1 {
+  margin: 0;
+  color: #f6e3b3;
+  font:
+    700 clamp(30px, 5vw, 52px)/1.05 Georgia,
+    serif;
+}
+.g-opening-page p,
+.g-opening-person h2 {
+  margin: 0;
+}
+.g-opening-premise {
+  font-size: 17px;
+  line-height: 1.55;
+  color: #f2e5c8;
+}
+.g-opening-cast {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.g-opening-person {
+  border: 1px solid #53684e;
+  border-radius: 8px;
+  background: #28392d;
+  padding: 14px;
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+.g-opening-person canvas {
+  width: 64px;
+  height: 64px;
+  image-rendering: pixelated;
+}
+.g-opening-person h2 {
+  color: #f6e3b3;
+  font:
+    700 21px Georgia,
+    serif;
+  margin-bottom: 5px;
+}
+.g-opening-person p,
+.g-opening-role {
+  color: #c7d0be;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.g-opening-page .g-button {
+  min-height: 48px;
+  font-size: 15px !important;
+}
+@media (max-width: 620px) {
+  .g-opening-cast {
+    grid-template-columns: 1fr;
+  }
+  .g-opening-page {
+    gap: 12px;
+  }
+  .g-opening-person {
+    padding: 9px 12px;
+    grid-template-columns: 52px minmax(0, 1fr);
+  }
+  .g-opening-person canvas {
+    width: 52px;
+    height: 52px;
+  }
+}

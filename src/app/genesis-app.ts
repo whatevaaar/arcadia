@@ -1,3 +1,4 @@
+import { openingBeat, openingCast, openingPremise, openingProfile } from './genesis-opening.js';
 import { rememberFocus } from './genesis-focus.js';
 import { MapGestures } from './genesis-map-gestures.js';
 import {
@@ -144,6 +145,7 @@ export class GenesisApp {
   private seenEvent = 0;
   private opportunitySeen = false;
   private opportunityPaused = false;
+  private readonly opening = el('section', 'g-opening');
   private readonly opportunity = el('section', 'g-intervention g-opportunity');
   private pendingScenes: HistoryEvent[] = [];
   private archiveFilter: 'all' | 'watched' | 'important' = 'important';
@@ -276,6 +278,63 @@ export class GenesisApp {
     root.append(this.header, this.body, this.status, this.mobileNavigation());
     this.refreshSpeed();
     this.refresh();
+    this.installOpening(root);
+  }
+  private installOpening(root: HTMLElement): void {
+    root.append(this.opening);
+    this.opening.setAttribute('aria-label', 'El primer encuentro');
+    this.presentOpening();
+  }
+  private presentOpening(): void {
+    this.loop.setPaused(true);
+    this.pause.textContent = 'Continuar';
+    this.opening.replaceChildren();
+    const page = el('div', 'g-opening-page');
+    page.append(
+      el('p', 'g-kicker', 'El primer día'),
+      el('h1', '', 'Ocho vidas, un hogar'),
+      el('p', 'g-opening-premise', openingPremise(this.state)),
+    );
+    const cast = el('div', 'g-opening-cast');
+    for (const person of openingCast(this.state)) {
+      const card = el('article', 'g-opening-person');
+      const info = el('div');
+      info.append(el('h2', '', person.name), el('p', '', openingProfile(person)));
+      const image = portrait(person);
+      card.append(image, info);
+      cast.append(card);
+    }
+    const first = this.button('Ver primera historia', () => {
+      this.dismissOpening();
+      this.advanceMilestone(true);
+    });
+    first.classList.add('g-primary');
+    const explore = this.button('Explorar a mi ritmo', () => {
+      this.dismissOpening();
+      this.loop.setPaused(false);
+      this.pause.textContent = 'Pausa';
+    });
+    page.append(
+      cast,
+      el(
+        'p',
+        'g-opening-role',
+        'No los controlas. Observa sus decisiones, sigue las vidas que te importen y ayúdalos cuando sea posible.',
+      ),
+      first,
+      explore,
+    );
+    this.opening.append(page);
+    this.setOpeningVisible(true);
+  }
+  private setOpeningVisible(visible: boolean): void {
+    this.opening.hidden = !visible;
+    for (const child of Array.from(this.opening.parentElement!.children)) {
+      if (child !== this.opening) (child as HTMLElement).inert = visible;
+    }
+  }
+  private dismissOpening(): void {
+    this.setOpeningVisible(false);
   }
   private setupMapGestures(): void {
     this.canvas.setAttribute(
@@ -413,6 +472,7 @@ export class GenesisApp {
           this.selectedPlace = null;
           this.favorites = checkpoint.favorites;
           this.resetObservation();
+          this.dismissOpening();
           this.trackedThread = checkpoint.trackedThread;
           this.follow = false;
           this.refresh();
@@ -452,15 +512,18 @@ export class GenesisApp {
         this.follow = false;
         this.status.textContent = '';
         this.refresh();
+        this.presentOpening();
       }),
     );
     return [newWorld, confirmation];
   }
-  private advanceMilestone(): void {
+  private advanceMilestone(firstStory = false): void {
     this.loop.setPaused(true);
     this.pause.textContent = 'Continuar';
     if (this.nextScene()) return;
     let before = this.state.nextEventId - 1;
+    const start = before;
+    const cast = new Set(openingCast(this.state).map((b) => b.id));
     let rationWindow = false;
     for (let n = 0; n < DAY_TICKS * 3; n++) {
       stepWorld(this.state);
@@ -470,10 +533,14 @@ export class GenesisApp {
         break;
       }
       if (this.state.nextEventId - 1 === before) continue;
-      this.pendingScenes = sceneMoments(this.state.history, before, this.storyWatch(), true);
+      const openingCastNow =
+        firstStory && n >= DAY_TICKS ? new Set(this.state.beings.map((b) => b.id)) : cast;
+      this.pendingScenes = this.milestoneScenes(firstStory, before, openingCastNow);
       if (this.pendingScenes.length) break;
       before = this.state.nextEventId - 1;
     }
+    if (firstStory && !this.pendingScenes.length && !rationWindow)
+      this.pendingScenes = sceneMoments(this.state.history, start, cast, true);
     this.seenEvent = this.state.nextEventId - 1;
     if (rationWindow) {
       this.changeLens('person');
@@ -483,6 +550,15 @@ export class GenesisApp {
       this.refresh();
       this.status.textContent = 'Tres días de vida cotidiana; ningún hito importante.';
     }
+  }
+  private milestoneScenes(
+    firstStory: boolean,
+    before: number,
+    cast: ReadonlySet<number>,
+  ): HistoryEvent[] {
+    if (!firstStory) return sceneMoments(this.state.history, before, this.storyWatch(), true);
+    const moment = openingBeat(this.state, before, cast);
+    return moment ? [moment] : [];
   }
   start(): void {
     this.loop.start();
