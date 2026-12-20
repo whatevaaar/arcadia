@@ -1,3 +1,4 @@
+import { openChapter, advanceChapter, chapterEvents } from './genesis-chapters.js';
 import { MomentAudio } from './genesis-audio.js';
 import { castActivity, castPortraitKey } from './genesis-cast.js';
 import { openingBeat, openingCast, openingPremise, openingProfile } from './genesis-opening.js';
@@ -172,6 +173,7 @@ export class GenesisApp {
   private readonly storyHeading = el('h2', 'g-section-title', 'Historias');
   private readonly archiveHeading = el('h2', 'g-section-title', 'Crónica');
   private readonly autoButton = el('button', 'g-button', 'Pausa en hitos');
+  private readonly primaryAdvance = this.button('Siguiente hito', () => this.advanceObserver());
 
   private readonly loop: Loop;
   private readonly header = el('header', 'g-header');
@@ -455,9 +457,7 @@ export class GenesisApp {
       speeds.append(b);
     }
     settings.append(speeds);
-    const nextMilestone = this.button('Siguiente hito', () => this.advanceMilestone());
-
-    nextMilestone.classList.add('g-primary');
+    this.primaryAdvance.classList.add('g-primary');
     settings.append(
       ...this.worldResetControls(),
       this.button('Guardar', () => {
@@ -493,7 +493,7 @@ export class GenesisApp {
       }),
     );
     this.worldMenu.append(el('summary', 'g-button', 'Menú'), settings);
-    controls.append(this.pause, nextMilestone, this.worldMenu);
+    controls.append(this.pause, this.primaryAdvance, this.worldMenu);
     this.status.setAttribute('role', 'status');
     this.status.setAttribute('aria-live', 'polite');
     this.header.append(brand, this.clock, controls);
@@ -535,6 +535,30 @@ export class GenesisApp {
       }),
     );
     return [newWorld, confirmation];
+  }
+  private advanceObserver(): void {
+    const chapter = openChapter(this.state, this.trackedThread);
+    if (!chapter) {
+      this.advanceMilestone();
+      return;
+    }
+    this.loop.setPaused(true);
+    this.pause.textContent = 'Continuar';
+    this.pendingScenes = chapterEvents(this.state, chapter.id, this.pendingScenes);
+    if (this.nextScene()) return;
+    const result = advanceChapter(this.state, chapter.id, () => this.observeOpportunity());
+    this.pendingScenes = result.events;
+    this.seenEvent = this.state.nextEventId - 1;
+    if (result.ration) {
+      this.changeLens('person');
+      this.refresh();
+      this.status.textContent = 'Hay una decisión de racionamiento disponible.';
+    } else if (!this.nextScene()) {
+      this.changeLens('stories');
+      this.refresh();
+      this.status.textContent =
+        'Pasaron tres días sin novedades de esta historia. El resto está en el archivo.';
+    }
   }
   private advanceMilestone(firstStory = false): void {
     this.loop.setPaused(true);
@@ -701,7 +725,9 @@ export class GenesisApp {
       el('p', 'g-stakes-names', cast.map((b) => b.name + (alive(b) ? '' : ' †')).join(' y ')),
     );
     const question = threadQuestion(story);
-    if (question) this.stakes.append(el('p', 'g-action', question));
+    this.stakes.append(el('p', 'g-action', question ?? threadStateLabel(story)));
+    if (selected && question)
+      this.stakes.append(this.button('Siguiente hito del mundo', () => this.advanceMilestone()));
     const last = threadHighlights(this.state, story).at(-1);
     if (last)
       this.stakes.append(this.button(eventText(this.state, last), () => this.inspectEvent(last)));
@@ -842,6 +868,9 @@ export class GenesisApp {
     const risks = villageRisks(this.state);
     this.renderHud(risks, day, seasons);
     this.renderOpportunity();
+    this.primaryAdvance.textContent = openChapter(this.state, this.trackedThread)
+      ? 'Siguiente capítulo'
+      : 'Siguiente hito';
     this.renderStakes();
     this.renderWatch();
     for (const [key, button] of this.tabs)
@@ -1368,7 +1397,21 @@ export class GenesisApp {
     panel.dataset.expanded = String(expanded);
     panel.append(heading, el('small', '', threadStateLabel(t)));
     const question = threadQuestion(t);
-    if (question) panel.append(el('p', 'g-action', question));
+    if (question) {
+      panel.append(el('p', 'g-action', question));
+      const following = this.trackedThread === t.id;
+      const follow = this.button(following ? 'Dejar de seguir' : 'Seguir historia', () => {
+        this.trackedThread = following ? null : t.id;
+        this.refresh();
+      });
+      follow.setAttribute(
+        'aria-label',
+        (following ? 'Dejar de seguir historia de ' : 'Seguir historia de ') + names,
+      );
+      follow.setAttribute('aria-pressed', String(following));
+      follow.dataset.focusKey = 'follow-thread-' + t.id;
+      panel.append(follow);
+    }
     const timeline = threadTimeline(this.state, t);
     const beats = expanded ? timeline : threadHighlights(this.state, t);
     const count = el(

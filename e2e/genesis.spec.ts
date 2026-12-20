@@ -337,3 +337,26 @@ test('first encounter pauses time, introduces contrasting actual founders and op
   await expect(page.locator('.g-event-detail h2')).toBeInViewport();
   await info.attach('first-moment', { body: await page.screenshot(), contentType: 'image/png' });
 });
+
+test('follow a specific promise through sacrifice and relief without unrelated milestones', async ({
+  page,
+}) => {
+  await page.goto('/?seed=zquipk1pjryeb');
+  await page.getByRole('button', { name: 'Ver primera historia' }).click();
+  for (let i = 0; i < 6; i++)
+    await page.getByRole('button', { name: 'Siguiente hito', exact: true }).click();
+  await page.getByRole('button', { name: 'Historias', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Seguir historia de Sira y Kai', exact: true }).click();
+  const primary = page.getByRole('button', { name: 'Siguiente capítulo', exact: true });
+  await expect(primary).toBeVisible();
+  const seen: string[] = [];
+  for (let i = 0; i < 8 && (await primary.isVisible()); i++) {
+    await primary.click();
+    if (await page.locator('.g-event-detail h2').isVisible())
+      seen.push(await page.locator('.g-event-detail h2').innerText());
+  }
+  expect(seen.some((text) => text.includes('última ración'))).toBe(true);
+  expect(seen.some((text) => text.includes('a salvo del hambre'))).toBe(true);
+  expect(seen.some((text) => text.includes('Nació'))).toBe(false);
+  await expect(page.getByRole('button', { name: 'Siguiente hito', exact: true })).toBeVisible();
+});
