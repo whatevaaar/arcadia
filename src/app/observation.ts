@@ -1,3 +1,4 @@
+import { historyAfter, eventById } from '../sim/genesis/history.js';
 import { DAY_TICKS } from '../sim/genesis/model.js';
 import type { GenesisState, HistoryEvent } from '../sim/genesis/model.js';
 import { eventWeight, isMilestone } from '../sim/genesis/chronicle.js';
@@ -25,8 +26,8 @@ export function sceneMoments(
     (e.kind === 'death' && isWatched(e, watched) ? 100 : 0);
   const selected: HistoryEvent[] = [];
   const pair = (e: HistoryEvent) => [e.actor, e.target ?? -1].sort((a, b) => a - b).join(':');
-  for (const e of events) {
-    if (e.id <= after || e.detail === 'founder') continue;
+  for (const e of historyAfter(events, after)) {
+    if (e.detail === 'founder') continue;
     const watchedBeat = isWatched(e, watched);
     const major = [
       'death',
@@ -48,9 +49,7 @@ export function sceneMoments(
     const help =
       e.kind === 'help' &&
       watchedBeat &&
-      e.causes.some((id) =>
-        events.some((c) => c.id === id && ['pressure', 'request'].includes(c.kind)),
-      );
+      e.causes.some((id) => ['pressure', 'request'].includes(eventById(events, id)?.kind ?? ''));
     const supporting =
       watchedBeat &&
       [

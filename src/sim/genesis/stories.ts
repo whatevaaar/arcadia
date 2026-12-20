@@ -1,7 +1,7 @@
 import { Rng } from '../../engine/prng.js';
 import { alive, DAY_TICKS } from './model.js';
 import type { Being, GenesisState, HistoryEvent } from './model.js';
-import { record } from './history.js';
+import { eventById, historyAfter, record } from './history.js';
 
 export interface StoryThread {
   id: number;
@@ -63,9 +63,7 @@ export function relevantHungerCause(state: GenesisState, target: Being): number[
   );
   return t
     ? [
-        ([...t.events]
-          .reverse()
-          .find((id) => state.history.find((e) => e.id === id)?.kind === 'pressure') ??
+        ([...t.events].reverse().find((id) => eventById(state.history, id)?.kind === 'pressure') ??
           t.events[0])!,
       ]
     : [];
@@ -158,7 +156,7 @@ export function advanceStories(state: GenesisState): void {
 /** Fold committed events before a milestone is presented, even between regular director ticks. */
 export function consumeStoryEvents(state: GenesisState): void {
   const d = state.director;
-  const events = state.history.filter((e) => e.id > d.lastEvent);
+  const events = historyAfter(state.history, d.lastEvent);
   for (const e of events) {
     d.lastEvent = e.id;
     openThreadsForEvent(state, e);
@@ -225,7 +223,10 @@ function foldFaith(state: GenesisState, t: StoryThread, e: HistoryEvent): void {
     e.causes.some(
       (id) =>
         t.events.includes(id) ||
-        state.history.find((f) => f.id === t.events[0])?.causes.includes(id),
+        (t.events[0] === undefined
+          ? undefined
+          : eventById(state.history, t.events[0])
+        )?.causes.includes(id),
     ) &&
     ['conversion', 'succession', 'apostasy', 'schism'].includes(e.kind)
   ) {
@@ -374,7 +375,7 @@ function recoverHungry(state: GenesisState): void {
     const b = state.beings.find((b) => b.id === t.actor);
     if (b && alive(b) && b.hunger < 45) {
       const causes = t.events.filter((id) =>
-        ['pressure', 'help'].includes(state.history.find((e) => e.id === id)?.kind ?? ''),
+        ['pressure', 'help'].includes(eventById(state.history, id)?.kind ?? ''),
       );
       const e = record(state, 'recovery', b, null, 'hunger', causes, t.events);
       t.events.push(e.id);

@@ -226,6 +226,7 @@ export function loadWorld(raw: string): GenesisState {
   if (
     ids.size !== state.beings.length ||
     events.size !== state.history.length ||
+    state.history.some((e, i) => i > 0 && e.id <= state.history[i - 1]!.id) ||
     state.beings.some(
       (b) =>
         !Number.isSafeInteger(b.id) ||
