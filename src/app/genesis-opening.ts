@@ -1,3 +1,4 @@
+import { originForSeed } from '../sim/genesis/origin.js';
 import { historyAfter } from '../sim/genesis/history.js';
 import type { Being, GenesisState, HistoryEvent } from '../sim/genesis/model.js';
 import { alive } from '../sim/genesis/model.js';
@@ -28,10 +29,21 @@ export function openingProfile(b: Being): string {
   );
 }
 
+export function openingTitle(state: GenesisState): string {
+  return originForSeed(state.seed)?.name ?? 'Ocho vidas, un hogar';
+}
+
 export function openingPremise(state: GenesisState): string {
   const village = state.economy.villages[0]!;
   const living = state.beings.filter(alive).length;
-  return `${living} habitantes se reúnen en ${village.name}. Tienen un fogón y ${village.food} raciones comunes. Tendrán que encontrar alimento, construir un hogar y aprender a convivir.`;
+  const origin = originForSeed(state.seed);
+  const stores = origin
+    ? `Tienen un fogón, ${village.food} raciones comunes y ${village.wood} de madera.`
+    : `Tienen un fogón y ${village.food} raciones comunes.`;
+  const stakes = origin
+    ? origin.premise
+    : 'Tendrán que encontrar alimento, construir un hogar y aprender a convivir.';
+  return `${living} habitantes se reúnen en ${village.name}. ${stores} ${stakes}`;
 }
 
 /** First meaningful encounter is among the people introduced, not a civic headline. */

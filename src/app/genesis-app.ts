@@ -1,7 +1,13 @@
 import { openChapter, advanceChapter, chapterEvents } from './genesis-chapters.js';
 import { MomentAudio } from './genesis-audio.js';
 import { castActivity, castPortraitKey } from './genesis-cast.js';
-import { openingBeat, openingCast, openingPremise, openingProfile } from './genesis-opening.js';
+import {
+  openingBeat,
+  openingCast,
+  openingPremise,
+  openingProfile,
+  openingTitle,
+} from './genesis-opening.js';
 import { rememberFocus } from './genesis-focus.js';
 import { MapGestures } from './genesis-map-gestures.js';
 import {
@@ -49,7 +55,7 @@ import {
 } from '../sim/genesis/chronicle.js';
 import { alive, DAY_TICKS } from '../sim/genesis/model.js';
 import type { Being, BeingId, GenesisState, HistoryEvent } from '../sim/genesis/model.js';
-import { buildWorldUrl, generateSeedFromEntropy } from './seed.js';
+import { buildWorldUrl, generateGenesisSeed } from './seed.js';
 import { GenesisRenderer, drawPortrait, palette } from '../render/genesis-renderer.js';
 import {
   actionLabel,
@@ -303,7 +309,7 @@ export class GenesisApp {
     const page = el('div', 'g-opening-page');
     page.append(
       el('p', 'g-kicker', 'El primer día'),
-      el('h1', '', 'Ocho vidas, un hogar'),
+      el('h1', '', openingTitle(this.state)),
       el('p', 'g-opening-premise', openingPremise(this.state)),
     );
     const cast = el('div', 'g-opening-cast');
@@ -522,7 +528,7 @@ export class GenesisApp {
       this.button('Crear mundo', () => {
         confirmation.hidden = true;
         this.worldMenu.open = false;
-        this.state = createWorld(generateSeedFromEntropy(performance.now() + this.state.tick), 8);
+        this.state = createWorld(generateGenesisSeed(performance.now() + this.state.tick), 8);
         this.selected = this.state.beings.find(alive)?.id ?? null;
         this.selectedPlace = null;
         this.favorites.clear();

@@ -1,3 +1,4 @@
+import { applyOrigin } from './origin.js';
 import { validateCheckpointValues } from './checkpoint-validation.js';
 import { makePersonhood, rememberLoss } from './personhood.js';
 import { Rng } from '../../engine/prng.js';
@@ -54,7 +55,7 @@ export function createWorld(seed: string, founders = 16): GenesisState {
     nextEventId: 1,
     beings: [],
     history: [],
-    economy: newEconomy(founders),
+    economy: applyOrigin(newEconomy(founders), seed),
     director: newDirector(),
     culture: newCulture(),
     civilization: newCivilization(),
