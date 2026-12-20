@@ -150,6 +150,7 @@ export function advanceStories(state: GenesisState): void {
   }
   consumeStoryEvents(state);
   recoverHungry(state);
+  recoverCostlyPromises(state);
   consumeStoryEvents(state);
 }
 
@@ -162,35 +163,16 @@ export function consumeStoryEvents(state: GenesisState): void {
     openThreadsForEvent(state, e);
     for (const t of d.threads) {
       if (t.kind === 'faith') foldFaith(state, t, e);
-      else if (t.kind === 'promise') foldPromise(state, t, e);
-      else foldActive(state, t, e);
+      else if (t.kind === 'promise') {
+        if (!settlePromiseRecovery(state, t, e)) foldPromise(state, t, e);
+      } else foldActive(state, t, e);
     }
   }
 }
 
 function openThreadsForEvent(state: GenesisState, e: HistoryEvent): void {
   const d = state.director;
-  if (['foundation', 'departure', 'agreement', 'faith', 'commitment'].includes(e.kind)) {
-    const b = state.beings.find((b) => b.id === e.actor);
-    const target = state.beings.find((b) => b.id === e.target) ?? null;
-    if (b) {
-      const kind =
-        e.kind === 'departure'
-          ? 'migration'
-          : e.kind === 'agreement'
-            ? 'exchange'
-            : e.kind === 'faith'
-              ? 'faith'
-              : e.kind === 'commitment'
-                ? 'promise'
-                : 'construction';
-      const t = open(state, kind, b, kind === 'promise' ? target : null, e);
-      if (kind === 'faith' || kind === 'promise') {
-        t.state = 'resolved';
-        t.outcome = e.kind;
-      }
-    }
-  }
+  openOriginThread(state, e);
   if (e.kind === 'separation' && e.target !== null) {
     const actor = state.beings.find((b) => b.id === e.actor);
     const target = state.beings.find((b) => b.id === e.target);
@@ -216,6 +198,48 @@ function openThreadsForEvent(state: GenesisState, e: HistoryEvent): void {
     )
       open(state, 'rivalry', actor, target, e);
   }
+}
+
+function openOriginThread(state: GenesisState, e: HistoryEvent): void {
+  if (['foundation', 'departure', 'agreement', 'faith', 'commitment'].includes(e.kind)) {
+    const b = state.beings.find((b) => b.id === e.actor);
+    const target = state.beings.find((b) => b.id === e.target) ?? null;
+    if (b) {
+      const kind =
+        e.kind === 'departure'
+          ? 'migration'
+          : e.kind === 'agreement'
+            ? 'exchange'
+            : e.kind === 'faith'
+              ? 'faith'
+              : e.kind === 'commitment'
+                ? 'promise'
+                : 'construction';
+      const existing = findReciprocalPromise(state, kind, e);
+      if (existing) {
+        existing.events.push(e.id);
+        existing.lastChecked = state.tick;
+        return;
+      }
+      const t = open(state, kind, b, kind === 'promise' ? target : null, e);
+      if (kind === 'faith' || kind === 'promise') {
+        t.state = 'resolved';
+        t.outcome = e.kind;
+      }
+    }
+  }
+}
+
+function findReciprocalPromise(
+  state: GenesisState,
+  kind: StoryThread['kind'],
+  event: HistoryEvent,
+): StoryThread | undefined {
+  return kind === 'promise'
+    ? state.director.threads.find(
+        (t) => t.kind === 'promise' && t.state !== 'loss' && sameParticipants(t, event),
+      )
+    : undefined;
 }
 
 function foldFaith(state: GenesisState, t: StoryThread, e: HistoryEvent): void {
@@ -265,7 +289,7 @@ function foldPromise(state: GenesisState, t: StoryThread, e: HistoryEvent): void
     t.lastChecked = state.tick;
   } else if (e.kind === 'pressure' && (e.actor === t.actor || e.actor === t.target)) {
     t.events.push(e.id);
-    if (!['refusal', 'separated'].includes(t.outcome)) {
+    if (!['refusal', 'separated', 'sacrifice'].includes(t.outcome)) {
       t.state = 'pressure';
       t.outcome = 'hunger';
     }
@@ -285,6 +309,45 @@ function foldPromise(state: GenesisState, t: StoryThread, e: HistoryEvent): void
   }
 }
 
+/** A shared safety event belongs only to its exact pair. Never erase a refusal or distance. */
+function settlePromiseRecovery(state: GenesisState, t: StoryThread, e: HistoryEvent): boolean {
+  if (e.kind !== 'recovery' || e.detail !== 'promise-safety') return false;
+  if (sameParticipants(t, e) && t.outcome === 'sacrifice') {
+    t.events.push(e.id);
+    t.state = 'resolved';
+    t.outcome = 'recovered';
+    t.lastChecked = state.tick;
+  }
+  return true;
+}
+
+/** Close the cost, not the relationship; later hunger can reopen pressure.
+ * The record is an observation of two actual health/food states, not a claim that
+ * the earlier sacrifice caused their recovery. Keep that earlier event as context.
+ */
+function recoverCostlyPromises(state: GenesisState): void {
+  const seen = new Set<string>();
+  for (const t of state.director.threads) {
+    if (t.kind !== 'promise' || t.outcome !== 'sacrifice' || t.state !== 'choice') continue;
+    const cost = [...t.events]
+      .reverse()
+      .map((id) => eventById(state.history, id))
+      .find((e) => e?.kind === 'sacrifice');
+    if (!cost || state.tick - cost.tick < DAY_TICKS) continue;
+    const a = state.beings.find((b) => b.id === t.actor);
+    const b = state.beings.find((b) => b.id === t.target);
+    if (
+      !a ||
+      !b ||
+      ![a, b].every((person) => alive(person) && person.hunger < 45 && person.health >= 60)
+    )
+      continue;
+    const key = [a.id, b.id].sort((x, y) => x - y).join(':');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    record(state, 'recovery', a, b, 'promise-safety', [], [cost.id]);
+  }
+}
 function foldActive(state: GenesisState, t: StoryThread, e: HistoryEvent): void {
   if (t.state !== 'pressure' && t.state !== 'choice') return;
   if (

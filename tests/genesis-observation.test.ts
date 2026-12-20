@@ -52,3 +52,11 @@ it('edits routine help, duplicate promises and mourning out of pauses, but keeps
   expect(scenes).toEqual([risk, rescue, first]);
   expect(s.history.filter((e) => e.kind === 'help')).toHaveLength(2);
 });
+
+it('retains a shared costly-promise recovery as a milestone without a watch list', () => {
+  const s = createWorld('recovery-moment', 2);
+  const [a, b] = s.beings;
+  const before = s.nextEventId - 1;
+  const recovery = record(s, 'recovery', a!, b!, 'promise-safety');
+  expect(sceneMoments(s.history, before, new Set())).toContain(recovery);
+});
