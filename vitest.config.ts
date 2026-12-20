@@ -36,10 +36,10 @@ export default defineConfig({
       ],
       reporter: ['text', 'json-summary', 'lcov'],
       thresholds: {
-        lines: 83,
-        statements: 83,
+        lines: 91,
+        statements: 91,
         branches: 90,
-        functions: 88,
+        functions: 92,
         'src/sim/genesis/**': { lines: 85, branches: 80 },
       },
     },
