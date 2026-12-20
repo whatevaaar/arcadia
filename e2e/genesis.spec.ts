@@ -53,7 +53,21 @@ test('real canvas, observer navigation, and save/resume', async ({ page }, info)
     true,
   );
   await page.getByRole('button', { name: 'Siguiente hito', exact: true }).click();
-  await expect(page.locator('.g-event-detail h2')).toBeInViewport();
+  const moment = page.locator('.g-event-detail h2');
+  await expect(moment).toBeInViewport();
+  await expect(page.locator('.g-event-detail')).toHaveAttribute('data-chapter', /.+/);
+  await expect(page.locator('.g-moment-heading .g-kicker')).toContainText('Día');
+  expect(
+    await moment.evaluate((heading) => {
+      const aside = heading.closest('.g-aside')!;
+      const secondary = Array.from(aside.querySelectorAll('.g-stakes, .g-watch')).filter(
+        (panel) => panel.getBoundingClientRect().height > 0,
+      );
+      return secondary.every(
+        (panel) => heading.getBoundingClientRect().top < panel.getBoundingClientRect().top,
+      );
+    }),
+  ).toBe(true);
   await info.attach('moment', {
     body: await page.screenshot({ animations: 'disabled' }),
     contentType: 'image/png',

@@ -21,6 +21,7 @@ import { createWorld } from '../sim/genesis/world.js';
 import { readCheckpoint, writeCheckpoint } from './genesis-checkpoint.js';
 import type { Building } from '../sim/genesis/economy.js';
 import { stepWorld } from '../sim/genesis/life.js';
+import type { StoryThread } from '../sim/genesis/stories.js';
 import { rationEligibility, reserveRation, rationCandidates } from '../sim/genesis/observer.js';
 import {
   HABITS,
@@ -50,6 +51,7 @@ import {
   reasonLabel,
   eventText,
   BUILDING,
+  EVENT_CHAPTER,
 } from '../ui/genesis-strings.js';
 import { faith, OATHS } from '../sim/genesis/culture.js';
 import { capacity, season } from '../sim/genesis/economy.js';
@@ -107,6 +109,20 @@ function portrait(b: Being): HTMLCanvasElement {
   const ctx = canvas.getContext('2d');
   if (ctx) drawPortrait(ctx, b, 2, 4, 1.8);
   return canvas;
+}
+
+function threadStateLabel(t: StoryThread): string {
+  if (t.state === 'loss') return 'Pérdida';
+  if (t.state === 'resolved') {
+    if (t.kind === 'promise') return t.outcome === 'reconciled' ? 'Reconciliación' : 'Promesa viva';
+    return t.kind === 'faith' ? 'Tradición viva' : 'Resuelta';
+  }
+  if (t.state === 'choice') {
+    if (t.kind === 'promise') return 'Decisión con un costo';
+    if (t.outcome === 'observer-ration') return 'Intervención del observador';
+    return t.outcome === 'refusal' ? 'Petición rechazada' : 'Recibió ayuda';
+  }
+  return 'En desarrollo';
 }
 
 export class GenesisApp {
@@ -263,15 +279,15 @@ export class GenesisApp {
     }
     this.aside.append(
       navigation,
-      this.watch,
       this.opportunity,
-      this.stakes,
+      this.eventDetail,
       this.detail,
       this.storyHeading,
+      this.stakes,
       this.stories,
       this.archiveHeading,
       this.feed,
-      this.eventDetail,
+      this.watch,
     );
     this.body.append(stage, this.aside);
     root.append(this.header, this.body, this.status, this.mobileNavigation());
@@ -600,10 +616,17 @@ export class GenesisApp {
       );
       return;
     }
-    this.eventDetail.append(
-      el('p', 'g-kicker', 'Día ' + (Math.floor(e.tick / DAY_TICKS) + 1)),
+    this.eventDetail.dataset.chapter = EVENT_CHAPTER[e.kind];
+    const heading = el('div', 'g-moment-heading');
+    heading.append(
+      el(
+        'p',
+        'g-kicker',
+        'Día ' + (Math.floor(e.tick / DAY_TICKS) + 1) + ' · ' + EVENT_CHAPTER[e.kind],
+      ),
       el('h2', '', eventText(this.state, e)),
     );
+    this.eventDetail.append(heading);
     if (e.scene) {
       const canvas = el('canvas', 'g-scene');
       canvas.width = 240;
@@ -613,12 +636,6 @@ export class GenesisApp {
       if (ctx) drawScene(ctx, e);
       this.eventDetail.append(canvas);
     }
-    if (this.pendingScenes.length)
-      this.eventDetail.append(
-        this.button('Siguiente escena (' + this.pendingScenes.length + ')', () => {
-          this.nextScene();
-        }),
-      );
     const participants = el('div', 'g-participants');
     for (const id of eventParticipants(this.state, e)) {
       const b = this.state.beings.find((b) => b.id === id)!;
@@ -636,6 +653,12 @@ export class GenesisApp {
         this.refresh();
       }),
     );
+    if (this.pendingScenes.length)
+      this.eventDetail.append(
+        this.button('Siguiente escena (' + this.pendingScenes.length + ')', () => {
+          this.nextScene();
+        }),
+      );
     const causes = verifiedCauses(this.state, e);
     if (causes.length) {
       this.eventDetail.append(el('h3', '', 'Hechos vinculados'));
@@ -680,6 +703,7 @@ export class GenesisApp {
     this.body.dataset.view = this.mobileView;
     for (const [key, button] of this.mobileTabs)
       button.setAttribute('aria-pressed', String(key === this.mobileView));
+    this.aside.dataset.lens = this.lens;
     this.detail.hidden = this.lens !== 'person';
     this.storyHeading.hidden = this.stories.hidden = this.lens !== 'stories';
     this.archiveHeading.hidden = this.feed.hidden = this.lens !== 'archive';
@@ -1040,7 +1064,7 @@ export class GenesisApp {
       progress.max = 100;
       progress.value = value;
       progress.setAttribute('aria-label', name);
-      line.append(progress);
+      line.append(progress, el('span', 'g-vital-value', String(Math.round(value))));
       meters.append(line);
     }
     if (alive(b))
@@ -1162,83 +1186,69 @@ export class GenesisApp {
     const threads = rankedThreads(this.state, this.storyWatch());
     const tracked = this.state.director.threads.find((t) => t.id === this.trackedThread);
     if (tracked && !threads.some((t) => t.id === tracked.id)) threads.unshift(tracked);
-    this.stories.replaceChildren(
-      ...threads.map((t) => {
-        const panel = el('article', 'g-thread');
-        const names = this.state.beings
-          .filter((b) => b.id === t.actor || b.id === t.target)
-          .map((b) => b.name)
-          .join(' y ');
-        const title = {
-          hunger: 'Una vida en riesgo',
-          rivalry: 'Una relación en tensión',
-          construction: 'El pueblo toma forma',
-          migration: 'Un nuevo hogar',
-          exchange: 'Provisiones en camino',
-          faith: 'Una tradición nace',
-          promise: 'Una promesa entre dos vidas',
-          separation: 'Vidas separadas',
-        }[t.kind];
-        panel.append(
-          this.button(title + ' · ' + names, () => {
-            this.selectedThread = this.selectedThread === t.id ? null : t.id;
-            this.refresh();
-          }),
-          el(
-            'small',
-            '',
-            t.state === 'resolved'
-              ? t.kind === 'promise'
-                ? t.outcome === 'reconciled'
-                  ? 'Reconciliación'
-                  : 'Promesa viva'
-                : t.kind === 'faith'
-                  ? 'Tradición viva'
-                  : 'Resuelta'
-              : t.state === 'loss'
-                ? 'Pérdida'
-                : t.state === 'choice'
-                  ? t.kind === 'promise'
-                    ? 'Decisión con un costo'
-                    : t.outcome === 'observer-ration'
-                      ? 'Intervención del observador'
-                      : t.outcome === 'refusal'
-                        ? 'Petición rechazada'
-                        : 'Recibió ayuda'
-                  : 'En desarrollo',
-          ),
-        );
-        const question = threadQuestion(t);
-        if (question) panel.append(el('p', 'g-action', question));
-        const timeline = threadTimeline(this.state, t);
-        const beats = this.selectedThread === t.id ? timeline : threadHighlights(this.state, t);
-        for (const e of beats)
-          panel.append(
-            this.button(
-              'Día ' + (Math.floor(e.tick / DAY_TICKS) + 1) + ' · ' + eventText(this.state, e),
-              () => this.inspectEvent(e),
-            ),
-          );
-        if (timeline.length > 5)
-          panel.append(
-            this.button(
-              this.selectedThread === t.id
-                ? 'Ver momentos clave'
-                : 'Ver todos los hechos (' + timeline.length + ')',
-              () => {
-                this.selectedThread = this.selectedThread === t.id ? null : t.id;
-                this.refresh();
-              },
-            ),
-          );
-        return panel;
-      }),
-    );
+    this.stories.replaceChildren(...threads.map((t) => this.renderThread(t)));
     if (!threads.length)
       this.stories.append(
         el('p', 'g-muted', 'Conoce a los habitantes mientras aparecen sus primeras historias.'),
       );
     this.stories.append(timeline);
+  }
+  private renderThread(t: StoryThread): HTMLElement {
+    const panel = el('article', 'g-thread');
+    const names = this.state.beings
+      .filter((b) => b.id === t.actor || b.id === t.target)
+      .map((b) => b.name)
+      .join(' y ');
+    const title = {
+      hunger: 'Una vida en riesgo',
+      rivalry: 'Una relación en tensión',
+      construction: 'El pueblo toma forma',
+      migration: 'Un nuevo hogar',
+      exchange: 'Provisiones en camino',
+      faith: 'Una tradición nace',
+      promise: 'Una promesa entre dos vidas',
+      separation: 'Vidas separadas',
+    }[t.kind];
+    const expanded = this.selectedThread === t.id;
+    const heading = this.button(title + ' · ' + names, () => {
+      this.selectedThread = expanded ? null : t.id;
+      this.refresh();
+    });
+    heading.setAttribute('aria-expanded', String(expanded));
+    panel.dataset.state = t.state;
+    panel.dataset.expanded = String(expanded);
+    panel.append(heading, el('small', '', threadStateLabel(t)));
+    const question = threadQuestion(t);
+    if (question) panel.append(el('p', 'g-action', question));
+    const timeline = threadTimeline(this.state, t);
+    const beats = expanded ? timeline : threadHighlights(this.state, t);
+    const count = el(
+      'p',
+      'g-thread-count',
+      expanded ? timeline.length + ' hechos registrados' : 'Momentos clave',
+    );
+    panel.append(count);
+    for (const e of beats) {
+      const beat = this.button(
+        'Día ' + (Math.floor(e.tick / DAY_TICKS) + 1) + ' · ' + eventText(this.state, e),
+        () => this.inspectEvent(e),
+      );
+      beat.classList.add('g-beat');
+      panel.append(beat);
+    }
+    if (timeline.length > beats.length || expanded)
+      panel.append(
+        this.button(
+          this.selectedThread === t.id
+            ? 'Ver momentos clave'
+            : 'Ver todos los hechos (' + timeline.length + ')',
+          () => {
+            this.selectedThread = this.selectedThread === t.id ? null : t.id;
+            this.refresh();
+          },
+        ),
+      );
+    return panel;
   }
   private renderArchive(): void {
     const events =
@@ -1264,10 +1274,11 @@ export class GenesisApp {
       ...events.map((e) => {
         const article = el('button', 'g-event');
         article.append(
-          el('small', '', `Día ${1 + Math.floor(e.tick / DAY_TICKS)}`),
+          el('small', '', `Día ${1 + Math.floor(e.tick / DAY_TICKS)} · ${EVENT_CHAPTER[e.kind]}`),
           el('span', '', eventText(this.state, e)),
         );
         article.dataset.weight = String(eventWeight(e));
+        article.dataset.chapter = EVENT_CHAPTER[e.kind];
         if (e.causes.length) {
           const cause = verifiedCauses(this.state, e)[0];
           if (cause && !['birth', 'play'].includes(cause.kind))
@@ -1277,11 +1288,14 @@ export class GenesisApp {
         return article;
       }),
     );
-    this.feed.append(
-      this.button('Ver más recuerdos', () => {
-        this.archiveLimit += 24;
-        this.refresh();
-      }),
-    );
+    if (!events.length)
+      this.feed.append(el('p', 'g-muted', 'Todavía no hay recuerdos en esta selección.'));
+    if (events.length >= this.archiveLimit)
+      this.feed.append(
+        this.button('Ver más recuerdos', () => {
+          this.archiveLimit += 24;
+          this.refresh();
+        }),
+      );
   }
 }
