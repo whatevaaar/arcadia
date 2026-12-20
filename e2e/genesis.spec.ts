@@ -7,6 +7,11 @@ import { DAY_TICKS } from '../src/sim/genesis/model.js';
 const SEED = '/?seed=ogfbmuitc2hr';
 const SAVE = 'arcadia-genesis-checkpoint-v2';
 
+async function openWorld(page: Page, url: string = SEED): Promise<void> {
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Explorar a mi ritmo' }).click();
+}
+
 async function menuAction(page: Page, name: string): Promise<void> {
   const menu = page.locator('.g-world-menu');
   if (!(await menu.evaluate((node: HTMLDetailsElement) => node.open)))
@@ -17,7 +22,7 @@ async function menuAction(page: Page, name: string): Promise<void> {
 test('real canvas, observer navigation, and save/resume', async ({ page }, info) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto(SEED);
+  await openWorld(page);
   await expect(page.locator('.g-cast')).toBeVisible();
   await page.getByRole('button', { name: 'Pausa', exact: true }).click();
   if (info.project.name === 'mobile') {
@@ -80,6 +85,7 @@ test('real canvas, observer navigation, and save/resume', async ({ page }, info)
   expect(checkpoint.seed).toBe('ogfbmuitc2hr');
   expect(checkpoint.tick).toBeGreaterThan(0);
   await page.reload();
+  await page.getByRole('button', { name: 'Explorar a mi ritmo' }).click();
   await page.getByRole('button', { name: 'Pausa', exact: true }).click();
   await menuAction(page, 'Continuar guardado');
   await expect(page.locator('.g-status')).toHaveText('Mundo recuperado.');
@@ -95,7 +101,7 @@ test('real canvas, observer navigation, and save/resume', async ({ page }, info)
 });
 
 test('corrupt save does not replace the running world', async ({ page }) => {
-  await page.goto(SEED);
+  await openWorld(page);
   await page.getByRole('button', { name: 'Pausa', exact: true }).click();
   await menuAction(page, 'Guardar');
   await page.evaluate((key) => {
@@ -121,7 +127,7 @@ test('deterministic canvas visual baseline', async ({ page }, info) => {
     key: SAVE,
     raw: saveWorld(state),
   });
-  await page.goto(SEED);
+  await openWorld(page);
   await page.getByRole('button', { name: 'Pausa', exact: true }).click();
   await menuAction(page, 'Continuar guardado');
   await expect(page.locator('.g-status')).toHaveText('Mundo recuperado.');
@@ -143,7 +149,7 @@ test('deterministic canvas visual baseline', async ({ page }, info) => {
 });
 
 test('map pan and zoom do not accidentally select a resident', async ({ page }, info) => {
-  await page.goto(SEED);
+  await openWorld(page);
   await page.getByRole('button', { name: 'Pausa', exact: true }).click();
   const canvas = page.locator('canvas.g-world');
   await expect(canvas).toBeVisible();
@@ -213,7 +219,7 @@ test('responsive controls, reading and world reset at small and large sizes', as
           { width: 768, height: 1024 },
           { width: 1440, height: 900 },
         ];
-  await page.goto(SEED);
+  await openWorld(page);
   await page.getByRole('button', { name: 'Pausa', exact: true }).click();
   for (const size of sizes) {
     await page.setViewportSize(size);
@@ -278,6 +284,7 @@ test('responsive controls, reading and world reset at small and large sizes', as
   await menuAction(page, 'Nuevo mundo');
   await page.getByRole('button', { name: 'Crear mundo', exact: true }).click();
   await expect(page).not.toHaveURL(previous);
+  await page.getByRole('button', { name: 'Explorar a mi ritmo' }).click();
   await menuAction(page, 'Continuar guardado');
   await expect(page).toHaveURL(previous);
 });
@@ -290,7 +297,7 @@ test('a real ration decision is visible and persists only once', async ({ page }
     key: SAVE,
     raw: saveWorld(state),
   });
-  await page.goto('/?seed=intervention-ui');
+  await openWorld(page, '/?seed=intervention-ui');
   await page.getByRole('button', { name: 'Pausa', exact: true }).click();
   await menuAction(page, 'Continuar guardado');
   const prompt = page.locator('.g-opportunity');
@@ -311,4 +318,22 @@ test('a real ration decision is visible and persists only once', async ({ page }
   expect(saved.history.filter((e: { kind: string }) => e.kind === 'observer-ration')).toHaveLength(
     1,
   );
+});
+
+test('first encounter pauses time, introduces contrasting actual founders and opens a moment', async ({
+  page,
+}, info) => {
+  await page.goto(SEED);
+  const opening = page.locator('.g-opening');
+  await expect(opening).toBeVisible();
+  await expect(opening.locator('.g-opening-person')).toHaveCount(2);
+  await expect(opening).toContainText('Numa');
+  await expect(opening).toContainText('11 raciones');
+  await expect(page.locator('.g-clock')).toContainText('Día 1');
+  await info.attach('first-encounter', { body: await page.screenshot(), contentType: 'image/png' });
+  const start = opening.getByRole('button', { name: 'Ver primera historia' });
+  await start.click();
+  await expect(opening).toBeHidden();
+  await expect(page.locator('.g-event-detail h2')).toBeInViewport();
+  await info.attach('first-moment', { body: await page.screenshot(), contentType: 'image/png' });
 });

@@ -5,6 +5,8 @@ import { GenesisApp } from '../src/app/genesis-app.js';
 import { createWorld, saveWorld, loadWorld } from '../src/sim/genesis/world.js';
 class NodeDouble {
   children: NodeDouble[] = [];
+  parentElement: NodeDouble | null = null;
+  inert = false;
   className = '';
   textContent = '';
   hidden = false;
@@ -17,6 +19,7 @@ class NodeDouble {
   style = { setProperty: () => undefined };
   append(...children: NodeDouble[]) {
     this.children.push(...children);
+    children.forEach((child) => (child.parentElement = this));
   }
   prepend(...children: NodeDouble[]) {
     this.children.unshift(...children);
@@ -207,4 +210,21 @@ it('allows following an unresolved story across lenses and checkpoints', async (
   expect(heading.attributes.get('aria-expanded')).toBe('true');
   heading.click();
   expect(root.byClass('g-thread').children[0]!.attributes.get('aria-expanded')).toBe('false');
+});
+
+it('opens a seeded introduction and presents an actual moment when the observer is ready', () => {
+  const { root, storage } = boot('ogfbmuitc2hr');
+  expect(root.byClass('g-opening').hidden).toBe(false);
+  expect(root.byClass('g-body').inert).toBe(true);
+  root.find('Guardar').click();
+  expect(loadWorld(storage.get('arcadia-genesis-checkpoint-v2')!).tick).toBe(0);
+  root.find('Ver primera historia').click();
+  expect(root.byClass('g-opening').hidden).toBe(true);
+  expect(root.byClass('g-body').inert).toBe(false);
+  expect(root.byClass('g-event-detail').hidden).toBe(false);
+  root.find('Nuevo mundo').click();
+  root.find('Crear mundo').click();
+  expect(root.byClass('g-opening').hidden).toBe(false);
+  root.find('Explorar a mi ritmo').click();
+  expect(root.byClass('g-opening').hidden).toBe(true);
 });
