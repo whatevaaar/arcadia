@@ -1154,3 +1154,172 @@ body {
     padding-block: 3px;
   }
 }
+
+/* The selected scene is the page; supporting material follows it. */
+.g-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.g-aside > * {
+  flex-shrink: 0;
+  min-width: 0;
+}
+.g-aside .g-lenses {
+  margin-bottom: 0;
+}
+.g-aside[data-lens='stories'] .g-stakes {
+  order: 0;
+}
+.g-aside[data-lens='archive'] .g-stakes {
+  order: 2;
+}
+.g-aside[data-lens='archive'] .g-watch {
+  order: 3;
+}
+.g-event-detail {
+  padding: 8px 0 16px;
+  border-bottom: 1px solid var(--g-border);
+  --g-chapter: #dfbe84;
+}
+.g-event-detail[data-chapter='Familia'],
+.g-event-detail[data-chapter='Vínculos'],
+.g-event-detail[data-chapter='Cuidados'] {
+  --g-chapter: #c2d8aa;
+}
+.g-event-detail[data-chapter='Pérdida'] {
+  --g-chapter: #b9c7d5;
+}
+.g-event-detail[data-chapter='Crisis'] {
+  --g-chapter: #f1ab8d;
+}
+.g-event-detail[data-chapter='Tradiciones'] {
+  --g-chapter: #d5b5dc;
+}
+.g-moment-heading {
+  border-top: 3px solid var(--g-chapter);
+  padding-top: 14px;
+  margin-bottom: 12px;
+}
+.g-moment-heading .g-kicker {
+  color: var(--g-chapter);
+  font-size: 12px !important;
+  margin: 0 0 8px;
+}
+.g-moment-heading h2 {
+  font-size: clamp(26px, 2.2vw, 32px);
+  line-height: 1.18;
+}
+.g-event-detail .g-scene {
+  border-color: var(--g-chapter);
+  margin-bottom: 12px;
+}
+.g-participants {
+  margin: 8px 0 14px;
+}
+.g-participants .g-button {
+  border: 1px solid var(--g-border);
+  background: #314337;
+  padding: 6px 8px;
+  min-height: 65px;
+  gap: 3px;
+  font-size: 13px !important;
+}
+.g-participants .g-portrait {
+  width: 48px;
+  height: 48px;
+}
+.g-event-detail h3 {
+  margin-top: 19px;
+}
+.g-event-detail > .g-button {
+  background: #2e4034;
+}
+.g-thread {
+  gap: 6px;
+}
+.g-thread[data-state='loss'] {
+  border-left-color: #b9c7d5;
+}
+.g-thread[data-state='choice'] {
+  border-left-color: #f1ab8d;
+}
+.g-thread[data-state='resolved'] {
+  border-left-color: #c2d8aa;
+}
+.g-thread > .g-button:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 5px 0;
+}
+.g-thread > .g-button:first-child::after {
+  content: '+';
+  font: 19px var(--g-reading);
+  color: var(--g-gold);
+}
+.g-thread > .g-button[aria-expanded='true']:first-child::after {
+  content: '−';
+}
+.g-thread[data-expanded='true'] {
+  outline: 1px solid var(--g-gold);
+}
+.g-thread-count {
+  font-size: 11px !important;
+  color: var(--g-muted);
+  letter-spacing: 0.03em;
+  margin: 2px 0 !important;
+}
+.g-thread .g-beat {
+  border-left: 2px solid #788568;
+  padding-left: 10px;
+}
+.g-event[data-chapter='Pérdida'] {
+  border-left-color: #b9c7d5;
+}
+.g-event[data-chapter='Crisis'] {
+  border-left-color: #f1ab8d;
+}
+.g-event[data-chapter='Familia'] {
+  border-left-color: #c2d8aa;
+}
+.g-event[data-chapter='Tradiciones'] {
+  border-left-color: #d5b5dc;
+}
+.g-meter {
+  grid-template-columns: 68px minmax(0, 1fr) 30px;
+}
+.g-vital-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.g-stakes {
+  margin-top: 0;
+}
+.g-watch {
+  border-top: 1px solid var(--g-border);
+  border-bottom: 0;
+  padding-top: 10px;
+}
+.g-section-title {
+  margin: 8px 0 0 !important;
+  padding-top: 0;
+  border-top: 0;
+}
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
+  .g-body[data-view='world'] .g-aside {
+    display: none;
+  }
+  .g-aside {
+    gap: 14px;
+  }
+  .g-moment-heading h2 {
+    font-size: 30px;
+    line-height: 1.15;
+  }
+  .g-moment-heading {
+    margin-bottom: 10px;
+  }
+}

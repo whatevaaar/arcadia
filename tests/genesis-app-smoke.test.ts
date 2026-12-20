@@ -103,6 +103,7 @@ it('opens a single eight-founder world, pins a life, inspects an important momen
   ).toBe(true);
   root.find('Siguiente hito').click();
   expect(root.byClass('g-event-detail').hidden).toBe(false);
+  expect(root.byClass('g-event-detail').dataset.chapter).toBeTruthy();
   expect(root.byClass('g-body').dataset.view).toBe('event');
   expect(
     root
@@ -202,4 +203,8 @@ it('allows following an unresolved story across lenses and checkpoints', async (
   expect(root.find('Dejar de seguir historia')).toBeDefined();
   root.find('Abrir historia').click();
   expect(root.byClass('g-stories').hidden).toBe(false);
+  const heading = root.byClass('g-thread').children[0]!;
+  expect(heading.attributes.get('aria-expanded')).toBe('true');
+  heading.click();
+  expect(root.byClass('g-thread').children[0]!.attributes.get('aria-expanded')).toBe('false');
 });
