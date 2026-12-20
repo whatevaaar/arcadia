@@ -197,3 +197,118 @@ test('map pan and zoom do not accidentally select a resident', async ({ page }, 
     contentType: 'image/png',
   });
 });
+
+test('responsive controls, reading and world reset at small and large sizes', async ({
+  page,
+}, info) => {
+  const sizes =
+    info.project.name === 'mobile'
+      ? [
+          { width: 320, height: 640 },
+          { width: 390, height: 844 },
+          { width: 430, height: 932 },
+          { width: 844, height: 390 },
+        ]
+      : [
+          { width: 768, height: 1024 },
+          { width: 1440, height: 900 },
+        ];
+  await page.goto(SEED);
+  await page.getByRole('button', { name: 'Pausa', exact: true }).click();
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    const mobile = page.locator('.g-mobile-nav');
+    const isMobile = await mobile.isVisible();
+    if (isMobile) await mobile.getByRole('button', { name: 'Mundo', exact: true }).click();
+    const canvas = page.locator('canvas.g-world');
+    await expect(canvas).toBeInViewport();
+    const toolbar = page.locator('.g-map-toolbar');
+    await expect(toolbar).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    if (isMobile) {
+      const controls = mobile.locator('button');
+      expect(await controls.count()).toBe(5);
+      for (const item of await controls.all()) {
+        const box = (await item.boundingBox())!;
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        await expect(item).toBeInViewport({ ratio: 1 });
+      }
+    }
+    if (size.width <= 360) {
+      const toolbarRows = await toolbar
+        .locator('button')
+        .evaluateAll(
+          (buttons) => new Set(buttons.map((button) => button.getBoundingClientRect().top)).size,
+        );
+      expect(toolbarRows).toBe(1);
+      expect(
+        await mobile
+          .locator('button')
+          .evaluateAll((buttons) =>
+            buttons.every((button) => button.scrollWidth <= button.clientWidth),
+          ),
+      ).toBe(true);
+    }
+    await info.attach('world-' + size.width + 'x' + size.height, {
+      body: await page.screenshot({ animations: 'disabled' }),
+      contentType: 'image/png',
+    });
+    await page.getByRole('button', { name: 'Habitante', exact: true }).click();
+    const subject = page.locator('.g-subject h2');
+    await expect(subject).toBeInViewport();
+    const favorite = page.getByRole('button', { name: 'Fijar a Numa' });
+    const unfavorite = page.getByRole('button', { name: 'Dejar de seguir a Numa' });
+    if (await unfavorite.isVisible()) await unfavorite.click();
+    await favorite.focus();
+    await favorite.press('Enter');
+    await expect(unfavorite).toBeFocused();
+    await info.attach('person-' + size.width + 'x' + size.height, {
+      body: await page.screenshot({ animations: 'disabled' }),
+      contentType: 'image/png',
+    });
+  }
+  await menuAction(page, 'Guardar');
+  const previous = page.url();
+  await menuAction(page, 'Nuevo mundo');
+  await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  expect(page.url()).toBe(previous);
+  await menuAction(page, 'Nuevo mundo');
+  await page.getByRole('button', { name: 'Crear mundo', exact: true }).click();
+  await expect(page).not.toHaveURL(previous);
+  await menuAction(page, 'Continuar guardado');
+  await expect(page).toHaveURL(previous);
+});
+
+test('a real ration decision is visible and persists only once', async ({ page }, info) => {
+  const state = createWorld('intervention-ui', 8);
+  state.economy.villages[0]!.food = 1;
+  Object.assign(state.beings[0]!, { hunger: 90, food: 0 });
+  await page.addInitScript(({ key, raw }) => localStorage.setItem(key, raw), {
+    key: SAVE,
+    raw: saveWorld(state),
+  });
+  await page.goto('/?seed=intervention-ui');
+  await page.getByRole('button', { name: 'Pausa', exact: true }).click();
+  await menuAction(page, 'Continuar guardado');
+  const prompt = page.locator('.g-opportunity');
+  await expect(prompt).toBeInViewport();
+  await expect(prompt).toContainText('quedarán 0 para la comunidad');
+  const choice = prompt.getByRole('button', { name: 'Apartar 1 ración para Numa' });
+  await expect(choice).toBeInViewport();
+  await info.attach('ration-decision', {
+    body: await page.screenshot({ animations: 'disabled' }),
+    contentType: 'image/png',
+  });
+  await choice.click();
+  await expect(choice).toHaveCount(0);
+  await menuAction(page, 'Guardar');
+  const saved = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), SAVE);
+  expect(saved.economy.villages[0].food).toBe(0);
+  expect(saved.beings[0].food).toBe(1);
+  expect(saved.history.filter((e: { kind: string }) => e.kind === 'observer-ration')).toHaveLength(
+    1,
+  );
+});
