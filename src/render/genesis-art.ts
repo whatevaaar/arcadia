@@ -69,33 +69,39 @@ export function beingPose(b: SceneSubject): BeingPose {
       return 'calm';
   }
 }
-export function drawBeing(
-  c: CanvasRenderingContext2D,
-  b: SceneSubject,
-  x: number,
-  y: number,
-  s: number,
-  frame = 0,
-  pose = beingPose(b),
-): void {
-  const size = b.age < 4 ? 0.57 : b.age < 12 ? 0.76 : b.age < 18 ? 0.9 : 1;
-  x += 12 * s * (1 - size);
-  y += 22 * s * (1 - size);
-  s *= size;
-  const [base, light, shade, cloth] = COLORS[b.hue % 8] ?? COLORS[0];
-  const p = (a: number, z: number, w: number, h: number, t: string) =>
-    px(c, x + a * s, y + z * s, w * s, h * s, t);
-  const morph = b.appearance % 8;
-  const crouch = pose === 'sleep' ? 4 : pose === 'grief' || pose === 'hungry' ? 2 : 0;
-  // The same idle frame has a stable individual rhythm, even in the cast.
-  const idleFrame = pose === 'calm' ? (frame + (b.id % 3)) % 4 : frame;
-  const bob = crouch - (pose === 'play' ? frame % 3 : idleFrame % 2);
+type SpritePixel = (x: number, y: number, w: number, h: number, color: string) => void;
+
+function bodyProportions(morph: number) {
   const broad = morph === 3 || morph === 6;
   const skinny = morph === 2 || morph === 5;
   const left = broad ? 2 : skinny ? 7 : 5;
   const width = broad ? 20 : skinny ? 11 : 15;
   const coatLeft = broad ? 4 : skinny ? 9 : 6;
   const coatWidth = broad ? 16 : skinny ? 8 : 12;
+  return { broad, skinny, left, width, coatLeft, coatWidth };
+}
+
+interface SpritePaint {
+  p: SpritePixel;
+  b: SceneSubject;
+  pose: BeingPose;
+  frame: number;
+  morph: number;
+  bob: number;
+  crouch: number;
+  palette: readonly [string, string, string, string];
+  shape: ReturnType<typeof bodyProportions>;
+}
+
+function drawBody({
+  p,
+  b,
+  pose,
+  frame,
+  crouch,
+  palette: [, light, , cloth],
+  shape: { coatLeft, coatWidth },
+}: SpritePaint): void {
   p(2, 21, 20, 2, '#292b3150');
   p(coatLeft, 18, 4, pose === 'sleep' ? 2 : 4 - (frame % 2), INK);
   p(coatLeft + coatWidth - 4, 18 + (frame % 2), 4, pose === 'sleep' ? 2 : 4 - (frame % 2), INK);
@@ -108,6 +114,9 @@ export function drawBeing(
     b.age > 80 || pose === 'grief' ? '#75697a' : cloth,
   );
   p(coatLeft + 2, 14 + crouch, 3, 3, light);
+}
+
+function drawSilhouette({ p, morph, bob, palette: [base, light, shade] }: SpritePaint): void {
   // Inherited silhouettes: ear, crest and body proportions change the outline.
   if (morph === 0) {
     p(3, 1 + bob, 6, 8, INK);
@@ -149,6 +158,16 @@ export function drawBeing(
     p(1, 6 + bob, 3, 5, light);
     p(20, 6 + bob, 3, 5, light);
   }
+}
+
+function drawEyesAndHead({
+  p,
+  pose,
+  frame,
+  bob,
+  palette: [base, light],
+  shape: { skinny, broad, left, width },
+}: SpritePaint): number {
   const top = skinny ? 2 : broad ? 6 : 4;
   p(left, top + bob, width, 13 - top + 4, INK);
   p(left + 1, top + 1 + bob, width - 2, 15 - top, base);
@@ -163,6 +182,13 @@ export function drawBeing(
     p(eyeX, 8 + bob, 1, 1, '#fff8dd');
     p(eyeR, 8 + bob, 1, 1, '#fff8dd');
   }
+  return eyeR;
+}
+
+function drawExpression(
+  { p, b, pose, bob, palette: [, , shade] }: SpritePaint,
+  eyeR: number,
+): void {
   p(11, 11 + bob, 2, 1, shade);
   if (pose === 'grief' || pose === 'hungry' || b.mood < 35) {
     p(10, 14 + bob, 1, 1, INK);
@@ -174,6 +200,9 @@ export function drawBeing(
     p(11, 13 + bob, 3, 1, INK);
     p(14, 12 + bob, 1, 1, INK);
   } else p(11, 13 + bob, 3, 1, INK);
+}
+
+function drawKeepsake({ p, b, bob, crouch }: SpritePaint): void {
   // Personal keepsakes are large, stable silhouettes across childhood and adulthood.
   switch (b.person.keepsake % 8) {
     case 0:
@@ -209,6 +238,16 @@ export function drawBeing(
       p(13, 1 + bob, 3, 3, '#a86450');
       break;
   }
+}
+
+function drawArms({
+  p,
+  pose,
+  frame,
+  crouch,
+  palette: [, , shade],
+  shape: { coatLeft, coatWidth },
+}: SpritePaint): void {
   const arm =
     pose === 'play'
       ? 10 - (frame % 2) * 3
@@ -219,6 +258,9 @@ export function drawBeing(
           : 14 + crouch;
   p(Math.max(0, coatLeft - 3), arm, 4, 4, shade);
   p(Math.min(20, coatLeft + coatWidth - 1), arm, 4, 4, shade);
+}
+
+function drawHeldItem({ p, b, pose, frame }: SpritePaint): void {
   if (pose === 'craft') {
     p(18, 14, 5, 5, '#a7774e');
     p(19, 15, 3, 2, '#f4d59b');
@@ -237,6 +279,37 @@ export function drawBeing(
     p(18, 12, 6, 8, '#79553f');
     p(19, 13, 4, 2, '#d6b17a');
   }
+}
+
+export function drawBeing(
+  c: CanvasRenderingContext2D,
+  b: SceneSubject,
+  x: number,
+  y: number,
+  s: number,
+  frame = 0,
+  pose = beingPose(b),
+): void {
+  const size = b.age < 4 ? 0.57 : b.age < 12 ? 0.76 : b.age < 18 ? 0.9 : 1;
+  x += 12 * s * (1 - size);
+  y += 22 * s * (1 - size);
+  s *= size;
+  const palette = COLORS[b.hue % 8] ?? COLORS[0];
+  const p = (a: number, z: number, w: number, h: number, t: string) =>
+    px(c, x + a * s, y + z * s, w * s, h * s, t);
+  const morph = b.appearance % 8;
+  const crouch = pose === 'sleep' ? 4 : pose === 'grief' || pose === 'hungry' ? 2 : 0;
+  // The same idle frame has a stable individual rhythm, even in the cast.
+  const idleFrame = pose === 'calm' ? (frame + (b.id % 3)) % 4 : frame;
+  const bob = crouch - (pose === 'play' ? frame % 3 : idleFrame % 2);
+  const sprite = { p, b, pose, frame, morph, bob, crouch, palette, shape: bodyProportions(morph) };
+  drawBody(sprite);
+  drawSilhouette(sprite);
+  const eyeR = drawEyesAndHead(sprite);
+  drawExpression(sprite, eyeR);
+  drawKeepsake(sprite);
+  drawArms(sprite);
+  drawHeldItem(sprite);
   if (pose === 'hungry') {
     p(7, 11 + bob, 2, 1, '#ad7371');
     p(16, 11 + bob, 2, 1, '#ad7371');

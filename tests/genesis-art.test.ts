@@ -239,3 +239,115 @@ it('renders every building kind, ruin, construction and winter palette', async (
       expect(calls.length).toBeGreaterThan(3);
     }
 });
+
+it('preserves ordered pixel commands across inherited looks, poses and animation frames', async () => {
+  const { createHash } = await import('node:crypto');
+  const { drawBeing } = await import('../src/render/genesis-art.js');
+  const being = createWorld('pixel-contract', 2).beings[0]!;
+  const poses = [
+    'sleep',
+    'grief',
+    'hungry',
+    'offer',
+    'work',
+    'play',
+    'travel',
+    'calm',
+    'quiet',
+    'warm',
+    'craft',
+  ] as const;
+  const results = poses.map((pose) => {
+    const hash = createHash('sha256');
+    const ctx = {
+      fillStyle: '',
+      fillRect(...coords: number[]) {
+        hash.update(JSON.stringify([this.fillStyle, ...coords]));
+      },
+    };
+    for (let appearance = 0; appearance < 8; appearance++)
+      for (let frame = 0; frame < 4; frame++)
+        for (const age of [2, 8, 15, 40, 81])
+          for (const mood of [20, 50, 80]) {
+            const subject = {
+              ...being,
+              appearance,
+              hue: (appearance + frame) % 8,
+              age,
+              mood,
+              wood: frame % 2,
+              intention: {
+                kind:
+                  frame === 0
+                    ? ('eat' as const)
+                    : frame === 1
+                      ? ('forage' as const)
+                      : ('chop' as const),
+                point: being,
+                target: null,
+                remaining: 0,
+                reason: 'fixture',
+              },
+              person: { ...being.person, keepsake: (appearance + frame * 2) % 8 },
+            };
+            drawBeing(
+              ctx as unknown as CanvasRenderingContext2D,
+              subject,
+              3.7,
+              6.4,
+              1.8,
+              frame,
+              pose,
+            );
+          }
+    return [pose, hash.digest('hex')];
+  });
+  expect(results).toMatchInlineSnapshot(`
+    [
+      [
+        "sleep",
+        "6fa3ffa95fcfcb7ee1d10614e8d7e35fd00472a4fdb7af4015d550257bec30b9",
+      ],
+      [
+        "grief",
+        "f13a26eca8373da7b59e09cb396ca64f2e90e56ca0c56d31d82824c044756dae",
+      ],
+      [
+        "hungry",
+        "df038050e36872a8bca1a4c5ee6d83cc2e1c628838f9a1efe5e443ccf6346c7f",
+      ],
+      [
+        "offer",
+        "fe5ddccd4f4a0e3792324cdf7d5fe86bd558fe6d77100d829c52e033eb0b83bf",
+      ],
+      [
+        "work",
+        "d10cd264a168b3402fb4f203979c86198e3ff3bf5762190dc08c8bcf13354d78",
+      ],
+      [
+        "play",
+        "2878ee9c5c652fea4ed7e512202edb5baadf6222efb151a8030a7d6f593e3d45",
+      ],
+      [
+        "travel",
+        "340fa9c3becbaa7ced9d9010c584654b457599afb7a1fea368a17db155c1cc14",
+      ],
+      [
+        "calm",
+        "377d42d24842d217a97b67f4df555c48057540980c52fbf82691cbe0fc808853",
+      ],
+      [
+        "quiet",
+        "b65de4003314ad21f26772f1c5d27648a7e33d3d11635f3153a8296a7cfb95de",
+      ],
+      [
+        "warm",
+        "240332201e0b667a59bd604ba8f3909fc7288020ff135038731087d05a573730",
+      ],
+      [
+        "craft",
+        "14c83c850d9bf583ae9c57a46da9d32234c1f02e30897bff7771d6210ac96d89",
+      ],
+    ]
+  `);
+});
