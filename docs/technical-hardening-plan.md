@@ -43,3 +43,20 @@ verified separately; workflow configuration is not branch protection.
 The Sonar job fails closed if setup is missing. It waits for the actual gate,
 not simply scanner upload. Scheduled classic regression remains separate;
 all new production-critical invariants must run on every PR.
+
+## Completion criteria and residual debt
+
+The final FAST baseline covers 419 tests, including seeded invariants and
+180-day replay/checkpoint checks. Active-scope coverage floors are 91% lines and
+statements, 90% branches, and 92% functions. Three targeted mutation probes must
+fail by assertion; they are not a comprehensive mutation score. The browser
+gate checks desktop and mobile behavior and reviewed canvas snapshots.
+
+The active import boundary and recorded complexity baseline cover 31 TypeScript
+modules. The architectural ratchet prevents additional measured violations;
+existing functions such as `drawBeing` (74 cyclomatic complexity),
+`loadWorld` (66), and `completeIntention` (60) remain refactoring candidates.
+A baseline change is an explicit review decision, not a way to silence CI.
+Classic sources are retained and their FAST and SLOW regressions remain
+available. Require the browser and behavioral mutation jobs alongside the
+fast and Sonar jobs in repository rules once all four checks are provisioned.

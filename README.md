@@ -13,6 +13,19 @@ that happens to narrate: most of the effort lives in the **Director** and the **
 **▶ Live: https://arcadia-snowy.vercel.app** — open it, use Nuevo mundo for a new world, share the
 `?seed=` URL. Deployed as a static client-side bundle on Vercel (no backend; ADR-0001).
 
+## Quality gates
+
+- `npm run test:genesis` — active Second Genesis and shared deterministic primitives.
+- `npm run test:classic` — fast historical/classic regressions; `npm run test:slow` — heavy classic suite.
+- `npm run test:coverage` — active source only (LCOV, JSON summary and enforced floors).
+- `npm run test:e2e` — real desktop/mobile browser and fixed-canvas visual snapshots (build first).
+- `npm run test:mutation` — three targeted behavioral mutants, not a full mutation score.
+- `npm run check:architecture` — no active import of classic modules; measured complexity debt may not increase.
+- `npm run genesis:baseline` — current engine's 30/90/180-day report; `npm run classic:baseline` — original benchmark.
+
+See [the hardening plan](docs/technical-hardening-plan.md) for the Sonar setup, required
+checks and coverage baseline. Legacy stays under regression tests, not in active coverage.
+
 ## Current game — Second Genesis
 
 The active browser experience follows eight named founders and their descendants.
@@ -39,7 +52,7 @@ coverage; the classic UI is no longer an active mode.
 ```sh
 npm install        # install toolchain (Vite, TypeScript, ESLint, Prettier, Vitest)
 npm run dev        # start the dev server; open the printed localhost URL
-npm run verify     # format check + lint (incl. determinism rule) + typecheck + FAST tests
+npm run verify     # format, lint, strict TS, suite partition, architecture, coverage
 npm run test       # Vitest — the whole suite (fast + slow; ~10 min)
 npm run test:fast  # Vitest — unit/property suite only (< ~10s); the CI fast gate
 npm run test:slow  # Vitest — heavy headless-sim regressions only (~10 min)
