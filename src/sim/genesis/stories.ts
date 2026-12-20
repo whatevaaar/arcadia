@@ -161,199 +161,205 @@ export function consumeStoryEvents(state: GenesisState): void {
   const events = state.history.filter((e) => e.id > d.lastEvent);
   for (const e of events) {
     d.lastEvent = e.id;
-    if (['foundation', 'departure', 'agreement', 'faith', 'commitment'].includes(e.kind)) {
-      const b = state.beings.find((b) => b.id === e.actor);
-      const target = state.beings.find((b) => b.id === e.target) ?? null;
-      if (b) {
-        const kind =
-          e.kind === 'departure'
-            ? 'migration'
-            : e.kind === 'agreement'
-              ? 'exchange'
-              : e.kind === 'faith'
-                ? 'faith'
-                : e.kind === 'commitment'
-                  ? 'promise'
-                  : 'construction';
-        const t = open(state, kind, b, kind === 'promise' ? target : null, e);
-        if (kind === 'faith' || kind === 'promise') {
-          t.state = 'resolved';
-          t.outcome = e.kind;
-        }
-      }
-    }
-    if (e.kind === 'separation' && e.target !== null) {
-      const actor = state.beings.find((b) => b.id === e.actor);
-      const target = state.beings.find((b) => b.id === e.target);
-      const existing = d.threads.find(
-        (t) =>
-          ['promise', 'separation'].includes(t.kind) &&
-          t.state !== 'loss' &&
-          sameParticipants(t, e),
-      );
-      if (actor && target && !existing) open(state, 'separation', actor, target, e);
-    }
-    if (['argument', 'refusal'].includes(e.kind) && e.target !== null) {
-      const actor = state.beings.find((b) => b.id === e.actor),
-        target = state.beings.find((b) => b.id === e.target);
-      if (
-        actor &&
-        target &&
-        !d.threads.some(
-          (t) =>
-            t.kind === 'rivalry' &&
-            [t.actor, t.target].includes(actor.id) &&
-            [t.actor, t.target].includes(target.id) &&
-            t.state === 'pressure',
-        )
-      )
-        open(state, 'rivalry', actor, target, e);
-    }
+    openThreadsForEvent(state, e);
     for (const t of d.threads) {
-      if (t.kind === 'faith') {
-        if (
-          e.causes.some(
-            (id) =>
-              t.events.includes(id) ||
-              state.history.find((f) => f.id === t.events[0])?.causes.includes(id),
-          ) &&
-          ['conversion', 'succession', 'apostasy', 'schism'].includes(e.kind)
-        ) {
-          t.events.push(e.id);
-          t.lastChecked = state.tick;
-          t.outcome = e.kind;
-        }
-        continue;
-      }
-      if (t.kind === 'promise') {
-        if (t.state === 'loss') continue;
-        const samePair = sameParticipants(t, e);
-        if (e.kind === 'separation' && samePair) {
-          t.events.push(e.id);
-          t.state = 'pressure';
-          t.outcome = 'separated';
-          t.lastChecked = state.tick;
-        } else if (e.kind === 'reconciliation' && samePair) {
-          t.events.push(e.id);
-          t.state = 'resolved';
-          t.outcome = 'reconciled';
-          t.lastChecked = state.tick;
-        } else if (['sacrifice', 'refusal'].includes(e.kind) && samePair) {
-          t.events.push(e.id);
-          t.state = 'choice';
-          t.outcome = e.kind;
-          t.lastChecked = state.tick;
-        } else if (e.kind === 'death' && (e.actor === t.actor || e.actor === t.target)) {
-          t.events.push(e.id);
-          t.state = 'loss';
-          t.outcome = 'death';
-          t.lastChecked = state.tick;
-        } else if (e.kind === 'observer-ration' && (e.actor === t.actor || e.actor === t.target)) {
-          // A real observer intervention is part of this life, without implying that it saved them.
-          t.events.push(e.id);
-          t.lastChecked = state.tick;
-        } else if (e.kind === 'pressure' && (e.actor === t.actor || e.actor === t.target)) {
-          t.events.push(e.id);
-          if (!['refusal', 'separated'].includes(t.outcome)) {
-            t.state = 'pressure';
-            t.outcome = 'hunger';
-          }
-          t.lastChecked = state.tick;
-        } else if (
-          e.kind === 'recovery' &&
-          (e.actor === t.actor || e.actor === t.target) &&
-          t.state !== 'resolved'
-        ) {
-          t.events.push(e.id);
-          const togetherAndSafe = state.beings.filter((b) => b.id === t.actor || b.id === t.target);
-          if (t.outcome === 'hunger' && togetherAndSafe.every((b) => alive(b) && b.hunger < 65)) {
-            t.state = 'resolved';
-            t.outcome = 'recovered';
-          }
-          t.lastChecked = state.tick;
-        }
-        continue;
-      }
-      if (t.state !== 'pressure' && t.state !== 'choice') continue;
-      if (
-        t.kind === 'separation' &&
-        e.kind === 'separation' &&
-        sameParticipants(t, e) &&
-        !t.events.includes(e.id)
-      ) {
-        t.events.push(e.id);
-        t.lastChecked = state.tick;
-      }
-      if (
-        ((t.kind === 'migration' && e.kind === 'settled') ||
-          (t.kind === 'exchange' && ['trade', 'breach'].includes(e.kind))) &&
-        e.causes.includes(t.events[0]!)
-      ) {
-        t.events.push(e.id);
-        t.state = e.kind === 'breach' ? 'loss' : 'resolved';
-        t.outcome = e.kind;
-        t.lastChecked = state.tick;
-      }
-      if (
-        t.kind === 'hunger' &&
-        ((e.kind === 'refusal' && e.target === t.actor) ||
-          (e.kind === 'request' && e.actor === t.actor))
-      ) {
-        t.events.push(e.id);
-        t.state = 'choice';
-        t.outcome = e.kind;
-        t.lastChecked = state.tick;
-      }
-      if (e.kind === 'observer-ration' && e.actor === t.actor && t.kind === 'hunger') {
-        t.events.push(e.id);
-        t.state = 'choice';
-        t.outcome = 'observer-ration';
-        t.lastChecked = state.tick;
-      }
-      if (e.kind === 'help' && e.target === t.actor && t.kind === 'hunger') {
-        t.events.push(e.id);
-        t.target = e.actor;
-        t.state = 'choice';
-      }
-      if (
-        e.kind === 'construction' &&
-        t.kind === 'construction' &&
-        e.causes.includes(t.events[0]!)
-      ) {
-        t.events.push(e.id);
-        t.state = 'resolved';
-        t.outcome = 'completed';
-        t.lastChecked = state.tick;
-      }
-      if (
-        t.kind === 'rivalry' &&
-        e.target !== null &&
-        [t.actor, t.target].includes(e.actor) &&
-        [t.actor, t.target].includes(e.target)
-      ) {
-        if (['argument', 'refusal'].includes(e.kind) && !t.events.includes(e.id)) {
-          t.events.push(e.id);
-          t.lastChecked = state.tick;
-        }
-        if (e.kind === 'reconciliation') {
-          t.events.push(e.id);
-          t.state = 'resolved';
-          t.outcome = 'reconciled';
-        }
-      }
-      if (
-        e.kind === 'death' &&
-        (e.actor === t.actor || (t.kind !== 'hunger' && e.actor === t.target)) &&
-        ['hunger', 'rivalry', 'separation'].includes(t.kind)
-      ) {
-        t.events.push(e.id);
-        t.state = 'loss';
-        t.outcome = 'death';
-        t.lastChecked = state.tick;
-      }
+      if (t.kind === 'faith') foldFaith(state, t, e);
+      else if (t.kind === 'promise') foldPromise(state, t, e);
+      else foldActive(state, t, e);
     }
   }
 }
+
+function openThreadsForEvent(state: GenesisState, e: HistoryEvent): void {
+  const d = state.director;
+  if (['foundation', 'departure', 'agreement', 'faith', 'commitment'].includes(e.kind)) {
+    const b = state.beings.find((b) => b.id === e.actor);
+    const target = state.beings.find((b) => b.id === e.target) ?? null;
+    if (b) {
+      const kind =
+        e.kind === 'departure'
+          ? 'migration'
+          : e.kind === 'agreement'
+            ? 'exchange'
+            : e.kind === 'faith'
+              ? 'faith'
+              : e.kind === 'commitment'
+                ? 'promise'
+                : 'construction';
+      const t = open(state, kind, b, kind === 'promise' ? target : null, e);
+      if (kind === 'faith' || kind === 'promise') {
+        t.state = 'resolved';
+        t.outcome = e.kind;
+      }
+    }
+  }
+  if (e.kind === 'separation' && e.target !== null) {
+    const actor = state.beings.find((b) => b.id === e.actor);
+    const target = state.beings.find((b) => b.id === e.target);
+    const existing = d.threads.find(
+      (t) =>
+        ['promise', 'separation'].includes(t.kind) && t.state !== 'loss' && sameParticipants(t, e),
+    );
+    if (actor && target && !existing) open(state, 'separation', actor, target, e);
+  }
+  if (['argument', 'refusal'].includes(e.kind) && e.target !== null) {
+    const actor = state.beings.find((b) => b.id === e.actor),
+      target = state.beings.find((b) => b.id === e.target);
+    if (
+      actor &&
+      target &&
+      !d.threads.some(
+        (t) =>
+          t.kind === 'rivalry' &&
+          [t.actor, t.target].includes(actor.id) &&
+          [t.actor, t.target].includes(target.id) &&
+          t.state === 'pressure',
+      )
+    )
+      open(state, 'rivalry', actor, target, e);
+  }
+}
+
+function foldFaith(state: GenesisState, t: StoryThread, e: HistoryEvent): void {
+  if (
+    e.causes.some(
+      (id) =>
+        t.events.includes(id) ||
+        state.history.find((f) => f.id === t.events[0])?.causes.includes(id),
+    ) &&
+    ['conversion', 'succession', 'apostasy', 'schism'].includes(e.kind)
+  ) {
+    t.events.push(e.id);
+    t.lastChecked = state.tick;
+    t.outcome = e.kind;
+  }
+}
+
+function foldPromise(state: GenesisState, t: StoryThread, e: HistoryEvent): void {
+  if (t.state === 'loss') return;
+  const samePair = sameParticipants(t, e);
+  if (e.kind === 'separation' && samePair) {
+    t.events.push(e.id);
+    t.state = 'pressure';
+    t.outcome = 'separated';
+    t.lastChecked = state.tick;
+  } else if (e.kind === 'reconciliation' && samePair) {
+    t.events.push(e.id);
+    t.state = 'resolved';
+    t.outcome = 'reconciled';
+    t.lastChecked = state.tick;
+  } else if (['sacrifice', 'refusal'].includes(e.kind) && samePair) {
+    t.events.push(e.id);
+    t.state = 'choice';
+    t.outcome = e.kind;
+    t.lastChecked = state.tick;
+  } else if (e.kind === 'death' && (e.actor === t.actor || e.actor === t.target)) {
+    t.events.push(e.id);
+    t.state = 'loss';
+    t.outcome = 'death';
+    t.lastChecked = state.tick;
+  } else if (e.kind === 'observer-ration' && (e.actor === t.actor || e.actor === t.target)) {
+    // A real observer intervention is part of this life, without implying that it saved them.
+    t.events.push(e.id);
+    t.lastChecked = state.tick;
+  } else if (e.kind === 'pressure' && (e.actor === t.actor || e.actor === t.target)) {
+    t.events.push(e.id);
+    if (!['refusal', 'separated'].includes(t.outcome)) {
+      t.state = 'pressure';
+      t.outcome = 'hunger';
+    }
+    t.lastChecked = state.tick;
+  } else if (
+    e.kind === 'recovery' &&
+    (e.actor === t.actor || e.actor === t.target) &&
+    t.state !== 'resolved'
+  ) {
+    t.events.push(e.id);
+    const togetherAndSafe = state.beings.filter((b) => b.id === t.actor || b.id === t.target);
+    if (t.outcome === 'hunger' && togetherAndSafe.every((b) => alive(b) && b.hunger < 65)) {
+      t.state = 'resolved';
+      t.outcome = 'recovered';
+    }
+    t.lastChecked = state.tick;
+  }
+}
+
+function foldActive(state: GenesisState, t: StoryThread, e: HistoryEvent): void {
+  if (t.state !== 'pressure' && t.state !== 'choice') return;
+  if (
+    t.kind === 'separation' &&
+    e.kind === 'separation' &&
+    sameParticipants(t, e) &&
+    !t.events.includes(e.id)
+  ) {
+    t.events.push(e.id);
+    t.lastChecked = state.tick;
+  }
+  if (
+    ((t.kind === 'migration' && e.kind === 'settled') ||
+      (t.kind === 'exchange' && ['trade', 'breach'].includes(e.kind))) &&
+    e.causes.includes(t.events[0]!)
+  ) {
+    t.events.push(e.id);
+    t.state = e.kind === 'breach' ? 'loss' : 'resolved';
+    t.outcome = e.kind;
+    t.lastChecked = state.tick;
+  }
+  if (
+    t.kind === 'hunger' &&
+    ((e.kind === 'refusal' && e.target === t.actor) ||
+      (e.kind === 'request' && e.actor === t.actor))
+  ) {
+    t.events.push(e.id);
+    t.state = 'choice';
+    t.outcome = e.kind;
+    t.lastChecked = state.tick;
+  }
+  if (e.kind === 'observer-ration' && e.actor === t.actor && t.kind === 'hunger') {
+    t.events.push(e.id);
+    t.state = 'choice';
+    t.outcome = 'observer-ration';
+    t.lastChecked = state.tick;
+  }
+  if (e.kind === 'help' && e.target === t.actor && t.kind === 'hunger') {
+    t.events.push(e.id);
+    t.target = e.actor;
+    t.state = 'choice';
+  }
+  if (e.kind === 'construction' && t.kind === 'construction' && e.causes.includes(t.events[0]!)) {
+    t.events.push(e.id);
+    t.state = 'resolved';
+    t.outcome = 'completed';
+    t.lastChecked = state.tick;
+  }
+  if (
+    t.kind === 'rivalry' &&
+    e.target !== null &&
+    [t.actor, t.target].includes(e.actor) &&
+    [t.actor, t.target].includes(e.target)
+  ) {
+    if (['argument', 'refusal'].includes(e.kind) && !t.events.includes(e.id)) {
+      t.events.push(e.id);
+      t.lastChecked = state.tick;
+    }
+    if (e.kind === 'reconciliation') {
+      t.events.push(e.id);
+      t.state = 'resolved';
+      t.outcome = 'reconciled';
+    }
+  }
+  if (
+    e.kind === 'death' &&
+    (e.actor === t.actor || (t.kind !== 'hunger' && e.actor === t.target)) &&
+    ['hunger', 'rivalry', 'separation'].includes(t.kind)
+  ) {
+    t.events.push(e.id);
+    t.state = 'loss';
+    t.outcome = 'death';
+    t.lastChecked = state.tick;
+  }
+}
+
 function sameParticipants(t: StoryThread, e: HistoryEvent): boolean {
   return (
     e.target !== null &&

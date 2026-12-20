@@ -144,6 +144,29 @@ export class GenesisRenderer {
     c.scale(scale, scale);
     c.drawImage(this.ground(state), 0, 0);
     this.positions = layoutBeings(state.beings, selected);
+    this.drawResources(state);
+    this.drawRoutes(state);
+    const labels = this.drawVillages(state, place);
+    this.drawMemorials(state, selected);
+    this.drawBeings(state, selected);
+    this.drawLabels(state, selected, labels);
+    if (place) {
+      c.strokeStyle = '#fff1bd';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.arc(place.x, place.y, 15, 0, Math.PI * 2);
+      c.stroke();
+      pix(c, place.x - 3, place.y - 3, 6, 6, '#f3d99a');
+    }
+    const cycle = (state.tick % DAY_TICKS) / DAY_TICKS;
+    if (cycle > 0.76) {
+      c.fillStyle = `rgba(43,54,83,${Math.min(0.24, (cycle - 0.76) * 1.1)})`;
+      c.fillRect(0, 0, WORLD_SIZE.x, WORLD_SIZE.y);
+    }
+    c.restore();
+  }
+  private drawResources(state: GenesisState): void {
+    const c = this.ctx;
     for (const p of state.economy.sites) {
       if (p.building) continue;
       if (p.kind === 'wood') {
@@ -165,6 +188,9 @@ export class GenesisRenderer {
         }
       }
     }
+  }
+  private drawRoutes(state: GenesisState): void {
+    const c = this.ctx;
     for (const route of [
       ...state.civilization.expeditions.filter((x) => x.founded),
       ...state.civilization.agreements.filter((a) => a.status === 'fulfilled'),
@@ -181,6 +207,9 @@ export class GenesisRenderer {
       c.stroke();
       c.setLineDash([]);
     }
+  }
+  private drawVillages(state: GenesisState, place: Point | undefined): MapLabel[] {
+    const c = this.ctx;
     const labels: MapLabel[] = [];
     for (const village of state.economy.villages) {
       const look = settlementLook(state, village);
@@ -244,6 +273,10 @@ export class GenesisRenderer {
       c.fillStyle = '#252c2a';
       c.fillText(label, village.x, village.y - 39);
     }
+    return labels;
+  }
+  private drawMemorials(state: GenesisState, selected: BeingId | null): void {
+    const c = this.ctx;
     for (const i of state.culture.institutions) {
       const { x, y } = i.marker;
       pix(c, x - 13, y + 5, 26, 6, '#53594a');
@@ -276,6 +309,9 @@ export class GenesisRenderer {
         c.strokeRect(point.x - 9, point.y - 15, 18, 27);
       }
     }
+  }
+  private drawBeings(state: GenesisState, selected: BeingId | null): void {
+    const c = this.ctx;
     for (const b of [...state.beings]
       .filter(alive)
       .sort(
@@ -321,6 +357,9 @@ export class GenesisRenderer {
         pix(c, pos.x - 11, pos.y + 13, (22 * b.health) / 100, 3, '#e68261');
       }
     }
+  }
+  private drawLabels(state: GenesisState, selected: BeingId | null, labels: MapLabel[]): void {
+    const c = this.ctx;
     const byPriority = state.beings
       .filter(alive)
       .sort(
@@ -382,19 +421,5 @@ export class GenesisRenderer {
         }
       }
     }
-    if (place) {
-      c.strokeStyle = '#fff1bd';
-      c.lineWidth = 2;
-      c.beginPath();
-      c.arc(place.x, place.y, 15, 0, Math.PI * 2);
-      c.stroke();
-      pix(c, place.x - 3, place.y - 3, 6, 6, '#f3d99a');
-    }
-    const cycle = (state.tick % DAY_TICKS) / DAY_TICKS;
-    if (cycle > 0.76) {
-      c.fillStyle = `rgba(43,54,83,${Math.min(0.24, (cycle - 0.76) * 1.1)})`;
-      c.fillRect(0, 0, WORLD_SIZE.x, WORLD_SIZE.y);
-    }
-    c.restore();
   }
 }

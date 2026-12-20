@@ -93,7 +93,7 @@ function validateBeing(b: Being, s: GenesisState, ids: ReadonlySet<number>): voi
     !range(b.appearance, 0, 7) ||
     !range(b.hue, 0, 7) ||
     !Array.isArray(b.explored) ||
-    !b.explored.every(positiveId)
+    !b.explored.every((id) => clock(id) && id >= 0)
   )
     throw new Error('Invalid being state');
   for (const r of b.relationships) {
