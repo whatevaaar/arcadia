@@ -9,3 +9,9 @@ Compared the previous and new simulation at days 28 and 180, for seeds `ogfbmuit
 ## Browser playtest
 
 Desktop and iPhone 13 viewport, seed `zquipk1pjryeb`: friendship, mutual promise, last ration sacrificed on day 7, shared recovery on day 8. Reached the recovery at the twelfth manual milestone; the complete story card preserved the relevant chronology. No horizontal overflow on either viewport. The scene is still too static and the detours before the payoff motivate phase 4 and 5.
+
+## Verification report
+
+- 433 fast tests passed; line coverage 92.30%, branch coverage 91.44%, function coverage 92.91%.
+- 14 desktop and mobile browser checks passed, including the canvas regression baseline.
+- After phase 1 was merged, this PR was retargeted to main; the owner authorized CI-only merging while the sole Sonar failure is the confirmed missing token.
